@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <title>Табель Успішності</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Cpath fill='%230d6efd' d='M470.4 135.5c-2.3-1.6-5.1-2.2-7.8-1.5L202.4 195v167.3c-14.8-10.3-33-16.3-52.4-16.3-48.6 0-88 39.4-88 88s39.4 88 88 88 88-39.4 88-88V237.3l232-55.5v116.5c-14.8-10.3-33-16.3-52.4-16.3-48.6 0-88 39.4-88 88s39.4 88 88 88 88-39.4 88-88V143c0-3.3-1.6-6.4-4.4-8.2z'/%3E%3C/svg%3E">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link href="/css/style.css" rel="stylesheet">
+</head>
+<body>
+
+<nav class="navbar navbar-expand-lg mb-4 sticky-top">
+    <div class="container">
+        <span class="navbar-brand text-primary">
+            <i class="fas fa-user-shield me-2"></i>
+            <span>Кабінет Батьків: </span> 
+            <span class="fw-bold" th:text="${parentName}">ПІБ</span>
+        </span>
+        <div class="d-flex gap-2 ms-auto">
+            <a th:href="@{/parent/dashboard(childId=${selectedChildId})}" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-bold">
+                <i class="fas fa-arrow-left me-1"></i> Назад
+            </a>
+            <a th:href="@{/logout}" class="btn btn-outline-danger btn-sm rounded-pill px-3 fw-bold">
+                <i class="fas fa-sign-out-alt me-1"></i> Вийти
+            </a>
+        </div>
+    </div>
+</nav>
+
+<div class="container pb-5">
+    
+    <div class="card p-4 border-0 shadow-sm mb-4 bg-primary bg-opacity-10">
+        <div class="d-flex align-items-center">
+            <div class="me-3">
+                <div class="bg-white rounded-circle d-flex align-items-center justify-content-center text-primary shadow-sm" style="width: 50px; height: 50px;">
+                    <i class="fas fa-child fa-lg"></i>
+                </div>
+            </div>
+            <div class="flex-grow-1">
+                <h6 class="text-uppercase text-primary fw-bold mb-1 small text-label">Табель учня:</h6>
+                <form th:action="@{/parent/gradebook}" method="get">
+                    <select name="childId" class="form-select form-select-lg border-0 bg-white shadow-sm fw-bold text-dark form-select-clean" 
+                            onchange="this.form.submit()" style="max-width: 300px;">
+                        <option th:each="child : ${children}" 
+                                th:value="${child.id}" 
+                                th:text="${child.fullName}"
+                                th:selected="${child.id == selectedChildId}">
+                        </option>
+                    </select>
+                </form>
+            </div>
+            <div class="bg-white p-2 rounded-pill shadow-sm px-4 border">
+                <small class="fw-bold text-muted text-uppercase me-2 text-07">Предметів:</small>
+                <span class="h5 fw-bold text-primary mb-0" th:text="${#lists.size(reportCard)}">0</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="bg-light">
+                    <tr>
+                        <th class="ps-4 w-25-pct">
+                            <a th:href="@{/parent/gradebook(childId=${selectedChildId}, sort='subject', dir=${reverseSortDir})}" 
+                               class="text-decoration-none text-muted d-flex align-items-center gap-1">
+                                Предмет / Вчитель
+                                <i class="fas fa-sort text-black-50 small" th:if="${sortField != 'subject'}"></i>
+                                <i th:class="${'fas fa-sort-' + (sortDir == 'asc' ? 'up' : 'down') + ' text-primary'}" th:if="${sortField == 'subject'}"></i>
+                            </a>
+                        </th>
+                        <th class="text-center w-15-pct">
+                            <a th:href="@{/parent/gradebook(childId=${selectedChildId}, sort='attendance', dir=${reverseSortDir})}" 
+                               class="text-decoration-none text-muted d-flex align-items-center justify-content-center gap-1">
+                                Відвідування
+                                <i class="fas fa-sort text-black-50 small" th:if="${sortField != 'attendance'}"></i>
+                                <i th:class="${'fas fa-sort-' + (sortDir == 'asc' ? 'up' : 'down') + ' text-primary'}" th:if="${sortField == 'attendance'}"></i>
+                            </a>
+                        </th>
+                        <th class="w-40-pct">Оцінки</th>
+                        <th class="text-center w-10-pct">
+                            <a th:href="@{/parent/gradebook(childId=${selectedChildId}, sort='grade', dir=${reverseSortDir})}" 
+                               class="text-decoration-none text-muted d-flex align-items-center justify-content-center gap-1">
+                                Сер. бал
+                                <i class="fas fa-sort text-black-50 small" th:if="${sortField != 'grade'}"></i>
+                                <i th:class="${'fas fa-sort-' + (sortDir == 'asc' ? 'up' : 'down') + ' text-primary'}" th:if="${sortField == 'grade'}"></i>
+                            </a>
+                        </th>
+                        <th class="text-end pe-4 w-10-pct">Дії</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="row : ${reportCard}">
+                        <td class="ps-4">
+                            <div class="d-flex align-items-center">
+                                <div class="bg-success bg-opacity-10 rounded-circle d-flex align-items-center justify-content-center me-3 text-success fw-bold icon-circle-md">
+                                    <i class="fas fa-book"></i>
+                                </div>
+                                <div>
+                                    <div class="fw-bold text-dark" th:text="${row.subject}">Предмет</div>
+                                    <div class="small text-muted text-uppercase text-07" style="letter-spacing: 0.5px;">
+                                        <i class="fas fa-chalkboard-teacher me-1"></i> <span th:text="${row.studentName}">Вчитель</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </td>
+
+                        <td class="text-center">
+                            <div class="d-flex flex-column align-items-center">
+                                <span class="fw-bold small mb-1" th:text="${row.attendancePct} + '%'">95%</span>
+                                <div class="progress w-100 progress-custom progress-w-80">
+                                    <div class="progress-bar" role="progressbar" 
+                                         th:classappend="${row.attendancePct >= 90 ? 'bg-success' : (row.attendancePct >= 70 ? 'bg-warning' : 'bg-danger')}"
+                                         th:style="'width: ' + ${row.attendancePct} + '%'"></div>
+                                </div>
+                                <small class="text-muted mt-1 text-07" th:text="${row.totalLessons} + ' занять'">10 занять</small>
+                            </div>
+                        </td>
+
+                        <td>
+                            <div class="d-flex gap-1 overflow-auto py-2 grades-scroll">
+                                <span th:each="g : ${row.recentGrades}" 
+                                      class="grade-circle shadow-sm flex-shrink-0 grade-circle-xs"
+                                      th:classappend="${g >= 10 ? 'bg-success' : (g >= 7 ? 'bg-primary' : (g >= 4 ? 'bg-warning text-dark' : 'bg-danger'))}"
+                                      th:text="${g}">
+                                </span>
+                                <span th:if="${#lists.isEmpty(row.recentGrades)}" class="text-muted small fst-italic">Оцінок немає</span>
+                            </div>
+                        </td>
+
+                        <td class="text-center">
+                            <div class="d-inline-flex align-items-center justify-content-center">
+                                <h4 class="mb-0 fw-bold" 
+                                    th:classappend="'text-' + ${row.performanceColor}"
+                                    th:text="${row.averageGrade}">0.0</h4>
+                            </div>
+                        </td>
+
+                        <td class="text-end pe-4">
+                            <a th:href="@{/parent/dashboard(childId=${selectedChildId}, enrollmentId=${row.enrollmentId})}" 
+                               class="btn btn-sm btn-light border text-muted rounded-pill px-3 hover-primary"
+                               title="Детальна історія">
+                                <i class="fas fa-list"></i>
+                            </a>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

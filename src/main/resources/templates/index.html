@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <title>Harmony</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Cpath fill='%230d6efd' d='M470.4 135.5c-2.3-1.6-5.1-2.2-7.8-1.5L202.4 195v167.3c-14.8-10.3-33-16.3-52.4-16.3-48.6 0-88 39.4-88 88s39.4 88 88 88 88-39.4 88-88V237.3l232-55.5v116.5c-14.8-10.3-33-16.3-52.4-16.3-48.6 0-88 39.4-88 88s39.4 88 88 88 88-39.4 88-88V143c0-3.3-1.6-6.4-4.4-8.2z'/%3E%3C/svg%3E">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link href="/css/style.css" rel="stylesheet">
+    <style>
+        .hero-section {
+            background: linear-gradient(135deg, #4361ee 0%, #3f37c9 100%);
+            color: white;
+            padding: 120px 0 150px;
+            border-radius: 0 0 50% 50% / 40px;
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .hero-decor-1 {
+            position: absolute;
+            top: -50px; right: -50px;
+            font-size: 300px;
+            opacity: 0.05;
+            transform: rotate(15deg);
+        }
+        
+        .feature-icon-box {
+            width: 80px;
+            height: 80px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 24px;
+            margin-bottom: 1.5rem;
+            transition: transform 0.3s ease;
+        }
+        
+        .card:hover .feature-icon-box {
+            transform: scale(1.1) rotate(-5deg);
+        }
+        
+        .cta-section {
+            background-color: #f8f9fa;
+            border-radius: 24px;
+            padding: 4rem;
+            margin-top: 4rem;
+        }
+    </style>
+</head>
+<body>
+
+<nav class="navbar navbar-expand-lg sticky-top">
+    <div class="container">
+        <a class="navbar-brand d-flex align-items-center gap-2" href="#">
+            <div class="bg-primary text-white rounded-circle d-flex align-items-center justify-content-center" style="width: 35px; height: 35px;">
+                <i class="fas fa-music fa-sm"></i>
+            </div>
+            <span>Harmony</span>
+        </a>
+        <div class="ms-auto">
+            <a th:href="@{/login}" class="btn btn-nav shadow-sm">
+                <i class="fas fa-sign-in-alt me-2"></i>Увійти
+            </a>
+        </div>
+    </div>
+</nav>
+
+<header class="hero-section text-center mb-5">
+    <div class="hero-decor-1"><i class="fas fa-guitar"></i></div>
+    <div class="container position-relative" style="z-index: 2;">
+        <div class="row justify-content-center">
+            <div class="col-lg-8">
+                <span class="badge bg-white bg-opacity-25 text-white mb-3 rounded-pill px-3 py-2 border border-white border-opacity-50 backdrop-blur">
+                    Сучасна музична освіта
+                </span>
+                <h1 class="display-3 fw-bold mb-4">Твій шлях до <br/>музичної майстерності</h1>
+                <p class="lead mb-5 opacity-75 fs-5">
+                    Інноваційна платформа для навчання, де традиції зустрічаються з технологіями. 
+                    Слідкуй за розкладом, оцінками та досягненнями онлайн.
+                </p>
+                <div class="d-flex justify-content-center gap-3">
+                    <a th:href="@{/login}" class="btn btn-light btn-lg rounded-pill px-5 py-3 fw-bold shadow-lg text-primary">
+                        Розпочати навчання
+                    </a>
+                    <a href="#features" class="btn btn-outline-light btn-lg rounded-pill px-5 py-3 fw-bold border-2">
+                        Дізнатись більше
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+</header>
+
+<section id="features" class="container py-5">
+    <div class="text-center mb-5">
+        <h6 class="text-primary fw-bold text-uppercase letter-spacing-1">Чому ми?</h6>
+        <h2 class="fw-bold">Все необхідне для навчання</h2>
+    </div>
+    
+    <div class="row g-4">
+        <div class="col-md-4">
+            <div class="card h-100 p-4 text-center border-0 shadow-sm hover-elevate">
+                <div class="card-body">
+                    <div class="feature-icon-box bg-primary bg-opacity-10 text-primary mx-auto">
+                        <i class="fas fa-laptop-file fa-2x"></i>
+                    </div>
+                    <h4 class="fw-bold mb-3">Цифровий щоденник</h4>
+                    <p class="text-muted">Забудь про паперові журнали. Всі оцінки, коментарі та домашні завдання доступні 24/7 з будь-якого пристрою.</p>
+                </div>
+            </div>
+        </div>
+        
+        <div class="col-md-4">
+            <div class="card h-100 p-4 text-center border-0 shadow-sm hover-elevate">
+                <div class="card-body">
+                    <div class="feature-icon-box bg-danger bg-opacity-10 text-danger mx-auto">
+                        <i class="fas fa-calendar-check fa-2x"></i>
+                    </div>
+                    <h4 class="fw-bold mb-3">Розумний розклад</h4>
+                    <p class="text-muted">Планування уроків, академконцертів та іспитів в одному зручному календарі. Жодних накладок.</p>
+                </div>
+            </div>
+        </div>
+        
+        <div class="col-md-4">
+            <div class="card h-100 p-4 text-center border-0 shadow-sm hover-elevate">
+                <div class="card-body">
+                    <div class="feature-icon-box bg-success bg-opacity-10 text-success mx-auto">
+                        <i class="fas fa-chart-line fa-2x"></i>
+                    </div>
+                    <h4 class="fw-bold mb-3">Аналітика прогресу</h4>
+                    <p class="text-muted">Прозора система успішності допомагає учням та батькам бачити реальний прогрес та досягати нових вершин.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<footer class="bg-white py-5 mt-5 border-top">
+    <div class="container text-center">
+        <div class="mb-4">
+            <span class="text-primary fw-bold fs-4"><i class="fas fa-music me-2"></i>Harmony</span>
+        </div>
+        <p class="text-muted small mb-0">&copy; 2026 Music School.</p>
+    </div>
+</footer>
+
+</body>
+</html>

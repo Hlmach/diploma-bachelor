@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <title>Адмін Панель</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Cpath fill='%230d6efd' d='M470.4 135.5c-2.3-1.6-5.1-2.2-7.8-1.5L202.4 195v167.3c-14.8-10.3-33-16.3-52.4-16.3-48.6 0-88 39.4-88 88s39.4 88 88 88 88-39.4 88-88V237.3l232-55.5v116.5c-14.8-10.3-33-16.3-52.4-16.3-48.6 0-88 39.4-88 88s39.4 88 88 88 88-39.4 88-88V143c0-3.3-1.6-6.4-4.4-8.2z'/%3E%3C/svg%3E">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link href="/css/style.css" rel="stylesheet">
+    <style>
+        .badge-parent { background-color: #e0cffc; color: #6610f2; border: 1px solid #b197fc; }
+
+        .form-select[multiple] {
+            height: 100px;
+            border-radius: 12px;
+            padding: 10px;
+            background-color: #f8f9fa;
+        }
+
+        .reassign-box {
+            background-color: #fff3cd;
+            border: 1px solid #ffecb5;
+            color: #856404;
+        }
+        
+        .grades-scroll {
+            max-width: 200px;
+        }
+    </style>
+</head>
+<body>
+
+<nav class="navbar navbar-expand-lg mb-4 sticky-top">
+    <div class="container">
+        <span class="navbar-brand text-primary">
+            <i class="fas fa-cogs me-2"></i>
+            <span>Панель Администратора: </span>
+            <span class="fw-bold" th:text="${adminName}">ПІБ</span>
+        </span>
+        <div class="d-flex ms-auto">
+            <a th:href="@{/logout}" class="btn btn-outline-danger btn-sm rounded-pill px-3 fw-bold">
+                <i class="fas fa-sign-out-alt me-1"></i> Вийти
+            </a>
+        </div>
+    </div>
+</nav>
+
+<div class="container pb-5">
+
+    <div class="alert alert-danger shadow-sm border-0 rounded-3 d-flex align-items-center mb-4" role="alert" 
+         th:if="${param.error != null && param.error[0] == 'last_admin'}">
+        <i class="fas fa-exclamation-triangle fa-lg me-3"></i>
+        <div>
+            <strong>Помилка!</strong> Неможливо видалити, деактивувати або змінити роль останнього адміністратора системи.
+        </div>
+        <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert"></button>
+    </div>
+
+    <ul class="nav nav-pills mb-4 gap-2 justify-content-center" id="adminTabs">
+        <li class="nav-item">
+            <a th:href="@{/admin/dashboard(activeTab='analytics')}" class="btn rounded-pill px-4 fw-bold shadow-sm" 
+               th:classappend="${activeTab == 'analytics' || activeTab == null ? 'btn-primary text-white' : 'btn-light'}">
+                <i class="fas fa-chart-pie me-2"></i> Аналітика
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/admin/dashboard(activeTab='performance')}" class="btn rounded-pill px-4 fw-bold shadow-sm" 
+               th:classappend="${activeTab == 'performance' ? 'btn-primary text-white' : 'btn-light'}">
+                <i class="fas fa-star me-2"></i> Успішність
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/admin/dashboard(activeTab='users')}" class="btn rounded-pill px-4 fw-bold shadow-sm" 
+               th:classappend="${activeTab == 'users' ? 'btn-primary text-white' : 'btn-light'}">
+                <i class="fas fa-users me-2"></i> Користувачі
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/admin/dashboard(activeTab='enrollments')}" class="btn rounded-pill px-4 fw-bold shadow-sm" 
+               th:classappend="${activeTab == 'enrollments' ? 'btn-primary text-white' : 'btn-light'}">
+                <i class="fas fa-graduation-cap me-2"></i> Навчальний план
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/admin/dashboard(activeTab='subjects')}" class="btn rounded-pill px-4 fw-bold shadow-sm" 
+               th:classappend="${activeTab == 'subjects' ? 'btn-primary text-white' : 'btn-light'}">
+                <i class="fas fa-music me-2"></i> Предмети
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/admin/dashboard(activeTab='audit')}" class="btn rounded-pill px-4 fw-bold shadow-sm" 
+               th:classappend="${activeTab == 'audit' ? 'btn-primary text-white' : 'btn-light'}">
+                <i class="fas fa-clipboard-list me-2"></i> Події
+            </a>
+        </li>
+    </ul>
+
+    <div class="tab-content" id="adminTabsContent">
+
+        <div th:if="${activeTab == 'audit'}" class="tab-pane fade show active">
+            <div class="card shadow-sm border-0 bg-white">
+                <div class="card-body p-4">
+                    <h4 class="card-title fw-bold text-dark mb-4">Журнал подій системи</h4>
+                    <div class="table-responsive">
+                        <table class="table table-striped table-hover align-middle mb-0">
+                            <thead class="table-dark">
+                                <tr>
+                                    <th style="width: 10%;">ID логу</th>
+                                    <th style="width: 25%;">Дата та час події</th>
+                                    <th style="width: 65%;">Опис виконаної дії</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr th:if="${#lists.isEmpty(auditLogs)}">
+                                    <td colspan="3" class="text-center py-4 text-muted">Журнал аудиту порожній. Події ще не реєструвалися.</td>
+                                end
+                                <tr th:each="log : ${auditLogs}">
+                                    <td class="fw-bold text-secondary" th:text="${log.id}">1</td>
+                                    <td class="text-dark fw-medium" th:text="${#temporals.format(log.createdAt, 'dd.MM.yyyy HH:mm:ss')}">18.05.2026 00:00:00</td>
+                                    <td class="text-dark" th:text="${log.message}">Опис дії</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <div th:if="${activeTab == 'analytics' || activeTab == null}" class="tab-pane fade show active">
+            <div class="row g-4 mb-5">
+                <div class="col-md-3"><div class="card border-0 shadow-sm h-100 text-white bg-primary stats-card"><div class="stats-decor"><i class="fas fa-user-graduate"></i></div><div class="card-body p-4 stats-content"><h6 class="text-uppercase opacity-75 mb-2 text-label">Всього учнів</h6><h2 class="fw-bold mb-0" th:text="${totalStudents}">0</h2></div></div></div>
+                <div class="col-md-3"><div class="card border-0 shadow-sm h-100 text-white bg-success stats-card"><div class="stats-decor"><i class="fas fa-check-circle"></i></div><div class="card-body p-4 stats-content"><h6 class="text-uppercase opacity-75 mb-2 text-label">Відвідуваність</h6><h2 class="fw-bold mb-0" th:text="${schoolAttendance} + '%'">0%</h2></div></div></div>
+                <div class="col-md-3"><div class="card border-0 shadow-sm h-100 text-white bg-info stats-card"><div class="stats-decor"><i class="fas fa-graduation-cap"></i></div><div class="card-body p-4 stats-content"><h6 class="text-uppercase opacity-75 mb-2 text-label">Середній бал</h6><h2 class="fw-bold mb-0" th:text="${schoolAverage}">0.0</h2></div></div></div>
+                <div class="col-md-3"><div class="card border-0 shadow-sm h-100 text-white bg-warning stats-card"><div class="stats-decor"><i class="fas fa-link"></i></div><div class="card-body p-4 stats-content"><h6 class="text-uppercase opacity-75 mb-2 text-label">Активних курсів</h6><h2 class="fw-bold mb-0" th:text="${totalEnrollments}">0</h2></div></div></div>
+            </div>
+
+            <div class="row g-4">
+                <div class="col-md-6">
+                    <div class="card border-0 shadow-sm h-100">
+                        <div class="card-header border-0 bg-white py-3"><h5 class="fw-bold mb-0"><i class="fas fa-trophy me-2 text-warning"></i>Топ-5 Учнів</h5></div>
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead class="bg-light"><tr><th class="ps-4">Учень</th><th>Предмет</th><th class="text-center">Бал</th></tr></thead>
+                                <tbody>
+                                    <tr th:each="st : ${topStudents}">
+                                        <td class="ps-4 fw-bold text-dark" th:text="${st.studentName}"></td>
+                                        <td class="text-muted small text-uppercase" th:text="${st.subject}"></td>
+                                        <td class="text-center"><span class="badge rounded-pill" th:classappend="'bg-' + ${st.performanceColor}" th:text="${st.averageGrade}"></span></td>
+                                    </tr>
+                                    <tr th:if="${#lists.isEmpty(topStudents)}"><td colspan="3" class="text-center text-muted py-4">Немає даних</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="card border-0 shadow-sm h-100">
+                        <div class="card-header border-0 bg-white py-3"><h5 class="fw-bold mb-0"><i class="fas fa-chart-bar me-2 text-primary"></i>Популярні предмети</h5></div>
+                        <div class="card-body">
+                            <div th:each="sub : ${subjectStats}" class="mb-4">
+                                <div class="d-flex justify-content-between small mb-1">
+                                    <span class="fw-bold text-dark" th:text="${sub.name}"></span>
+                                    <span class="text-muted"><span th:text="${sub.count}"></span> учнів (<span th:text="${sub.percentage}"></span>%)</span>
+                                </div>
+                                <div class="progress progress-custom bg-light"><div class="progress-bar bg-primary" role="progressbar" th:style="'width: ' + ${sub.percentage} + '%'"></div></div>
+                            </div>
+                            <div th:if="${#lists.isEmpty(subjectStats)}" class="text-center text-muted py-4">Немає активних курсів</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="card border-0 shadow-sm p-4 mt-4 mb-4">
+                <h5 class="fw-bold mb-4"><i class="fas fa-chart-area me-2 text-muted"></i>Розподіл успішності</h5>
+                <div class="mb-3"><div class="d-flex justify-content-between small mb-1"><span class="fw-bold text-success">Відмінно (10-12)</span><span th:text="${pctHigh} + '%'"></span></div><div class="progress progress-custom bg-light"><div class="progress-bar bg-success" role="progressbar" th:style="'width: ' + ${pctHigh} + '%'"></div></div></div>
+                <div class="mb-3"><div class="d-flex justify-content-between small mb-1"><span class="fw-bold text-primary">Добре (7-9)</span><span th:text="${pctGood} + '%'"></span></div><div class="progress progress-custom bg-light"><div class="progress-bar bg-primary" role="progressbar" th:style="'width: ' + ${pctGood} + '%'"></div></div></div>
+                <div class="mb-3"><div class="d-flex justify-content-between small mb-1"><span class="fw-bold text-warning">Задовільно (4-6)</span><span th:text="${pctMid} + '%'"></span></div><div class="progress progress-custom bg-light"><div class="progress-bar bg-warning" role="progressbar" th:style="'width: ' + ${pctMid} + '%'"></div></div></div>
+                <div><div class="d-flex justify-content-between small mb-1"><span class="fw-bold text-danger">Потребує уваги (1-3)</span><span th:text="${pctLow} + '%'"></span></div><div class="progress progress-custom bg-light"><div class="progress-bar bg-danger" role="progressbar" th:style="'width: ' + ${pctLow} + '%'"></div></div></div>
+            </div>
+        </div>
+
+        <div th:if="${activeTab == 'performance'}" class="tab-pane fade show active">
+            <div class="card p-4 border-0 shadow-sm mb-4">
+                <form th:action="@{/admin/dashboard}" method="get" class="row g-2 align-items-end">
+                    <input type="hidden" name="activeTab" value="performance">
+                    <div class="col-md-9">
+                        <label class="small text-muted fw-bold ms-2 mb-1">Пошук учня або предмету</label>
+                        <input type="text" name="perfSearch" class="form-control bg-light border-0 rounded-pill ps-3 shadow-sm filter-input" placeholder="Введіть ім'я..." th:value="${perfSearch}">
+                    </div>
+                    <div class="col-md-3 d-flex gap-2">
+                        <button type="submit" class="btn btn-dark rounded-pill w-100 shadow-sm filter-input"><i class="fas fa-search me-1"></i> Знайти</button>
+                        <a th:href="@{/admin/dashboard(activeTab='performance')}" class="btn btn-light border rounded-pill shadow-sm d-flex align-items-center justify-content-center filter-input px-3"><i class="fas fa-times"></i></a>
+                    </div>
+                </form>
+            </div>
+
+            <div class="card shadow-sm border-0">
+                <div class="card-header border-0 bg-white py-3">
+                    <h5 class="fw-bold mb-0"><i class="fas fa-star me-2 text-warning"></i>Глобальний журнал успішності</h5>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="bg-light">
+                            <tr>
+                                <th class="ps-4"><a th:href="@{/admin/dashboard(activeTab='performance', perfSort='student', perfDir=${perfReverseDir}, perfSearch=${perfSearch})}" class="text-decoration-none text-muted d-flex align-items-center gap-1">Учень <i class="fas fa-sort text-black-50 small" th:if="${perfSort != 'student'}"></i><i th:class="${'fas fa-sort-' + (perfDir == 'asc' ? 'up' : 'down') + ' text-primary'}" th:if="${perfSort == 'student'}"></i></a></th>
+                                <th><a th:href="@{/admin/dashboard(activeTab='performance', perfSort='subject', perfDir=${perfReverseDir}, perfSearch=${perfSearch})}" class="text-decoration-none text-muted d-flex align-items-center gap-1">Предмет (Вчитель) <i class="fas fa-sort text-black-50 small" th:if="${perfSort != 'subject'}"></i><i th:class="${'fas fa-sort-' + (perfDir == 'asc' ? 'up' : 'down') + ' text-primary'}" th:if="${perfSort == 'subject'}"></i></a></th>
+                                <th class="text-center"><a th:href="@{/admin/dashboard(activeTab='performance', perfSort='attendance', perfDir=${perfReverseDir}, perfSearch=${perfSearch})}" class="text-decoration-none text-muted d-flex align-items-center justify-content-center gap-1">Відвідування <i class="fas fa-sort text-black-50 small" th:if="${perfSort != 'attendance'}"></i><i th:class="${'fas fa-sort-' + (perfDir == 'asc' ? 'up' : 'down') + ' text-primary'}" th:if="${perfSort == 'attendance'}"></i></a></th>
+                                <th class="text-center"><a th:href="@{/admin/dashboard(activeTab='performance', perfSort='grade', perfDir=${perfReverseDir}, perfSearch=${perfSearch})}" class="text-decoration-none text-muted d-flex align-items-center justify-content-center gap-1">Сер. бал <i class="fas fa-sort text-black-50 small" th:if="${perfSort != 'grade'}"></i><i th:class="${'fas fa-sort-' + (perfDir == 'asc' ? 'up' : 'down') + ' text-primary'}" th:if="${perfSort == 'grade'}"></i></a></th>
+                                <th>Останні оцінки</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr th:each="row : ${globalGradebook}">
+                                <td class="ps-4 fw-bold text-dark" th:text="${row.studentName}"></td>
+                                <td class="text-muted small text-uppercase" th:text="${row.subject}"></td>
+                                <td class="text-center">
+                                    <div class="d-flex flex-column align-items-center" style="width: 100px; margin: 0 auto;">
+                                        <span class="fw-bold small mb-1" th:text="${row.attendancePct} + '%'"></span>
+                                        <div class="progress w-100 progress-custom" style="height: 6px;">
+                                            <div class="progress-bar" role="progressbar" 
+                                                 th:classappend="${row.attendancePct >= 90 ? 'bg-success' : (row.attendancePct >= 70 ? 'bg-warning' : 'bg-danger')}"
+                                                 th:style="'width: ' + ${row.attendancePct} + '%'"></div>
+                                        </div>
+                                        <small class="text-muted mt-1" style="font-size: 0.65rem;" th:text="${row.totalLessons} + ' занять'"></small>
+                                    </div>
+                                </td>
+                                <td class="text-center"><span class="fw-bold" th:classappend="'text-' + ${row.performanceColor}" th:text="${row.averageGrade}"></span></td>
+                                <td>
+                                    <div class="d-flex gap-1 overflow-auto py-1 grades-scroll">
+                                        <span th:each="g : ${row.recentGrades}" class="grade-circle shadow-sm flex-shrink-0 grade-circle-xs" 
+                                              th:classappend="${g >= 10 ? 'bg-success' : (g >= 7 ? 'bg-primary' : (g >= 4 ? 'bg-warning text-dark' : 'bg-danger'))}" 
+                                              th:text="${g}"></span>
+                                    </div>
+                                </td>
+                            </tr>
+                            <tr th:if="${#lists.isEmpty(globalGradebook)}"><td colspan="5" class="text-center py-5 text-muted"><i class="fas fa-folder-open fa-2x mb-3 text-light"></i><p>Даних не знайдено</p></td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div th:if="${activeTab == 'users'}" class="tab-pane fade show active">
+            <div class="card p-4 border-0 shadow-sm mb-4">
+                <div class="d-flex justify-content-between align-items-end flex-wrap gap-3">
+                    <form th:action="@{/admin/dashboard}" method="get" class="d-flex gap-2 align-items-end flex-grow-1 flex-wrap">
+                        <input type="hidden" name="activeTab" value="users">
+                        <div class="col-md-3">
+                            <label class="small text-muted fw-bold ms-2 mb-1">Пошук</label>
+                            <input type="text" name="userSearch" class="form-control bg-light border-0 rounded-pill ps-3 shadow-sm filter-input" placeholder="Ім'я або логін..." th:value="${userSearch}">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="small text-muted fw-bold ms-2 mb-1">Роль</label>
+                            <select name="roleFilter" class="form-select bg-light border-0 rounded-pill ps-3 shadow-sm filter-input" onchange="this.form.submit()">
+                                <option value="">Всі користувачі</option>
+                                <option value="TEACHER" th:selected="${selectedRole == 'TEACHER'}">Вчителі</option>
+                                <option value="STUDENT" th:selected="${selectedRole == 'STUDENT'}">Учні</option>
+                                <option value="PARENT" th:selected="${selectedRole == 'PARENT'}">Батьки</option>
+                                <option value="ADMIN" th:selected="${selectedRole == 'ADMIN'}">Адміни</option>
+                            </select>
+                        </div>
+                        <div class="col-auto d-flex gap-2">
+                             <button type="submit" class="btn btn-dark rounded-pill shadow-sm filter-input px-4"><i class="fas fa-search"></i></button>
+                             <a th:href="@{/admin/dashboard(activeTab='users')}" class="btn btn-light border rounded-pill shadow-sm d-flex align-items-center justify-content-center filter-input px-3" title="Скинути"><i class="fas fa-sync-alt"></i></a>
+                        </div>
+                    </form>
+                    <button class="btn btn-primary btn-lg rounded-pill shadow-lg px-4" onclick="openNewUserModal()">
+                        <i class="fas fa-user-plus me-2"></i>Додати
+                    </button>
+                </div>
+            </div>
+
+            <div class="card shadow-sm border-0">
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="bg-light">
+                            <tr>
+                                <th class="ps-4">ID</th>
+                                <th><a th:href="@{/admin/dashboard(activeTab='users', sort='user', dir=${reverseSortDir}, roleFilter=${selectedRole}, userSearch=${userSearch})}" class="text-decoration-none text-muted d-flex align-items-center gap-1">Користувач <i class="fas fa-sort text-black-50 small" th:if="${sortField != 'user'}"></i><i th:class="${'fas fa-sort-' + (sortDir == 'asc' ? 'up' : 'down') + ' text-primary'}" th:if="${sortField == 'user'}"></i></a></th>
+                                <th>Логін / Пароль</th>
+                                <th><a th:href="@{/admin/dashboard(activeTab='users', sort='role', dir=${reverseSortDir}, roleFilter=${selectedRole}, userSearch=${userSearch})}" class="text-decoration-none text-muted d-flex align-items-center gap-1">Роль <i class="fas fa-sort text-black-50 small" th:if="${sortField != 'role'}"></i><i th:class="${'fas fa-sort-' + (sortDir == 'asc' ? 'up' : 'down') + ' text-primary'}" th:if="${sortField == 'role'}"></i></a></th>
+                                <th><a th:href="@{/admin/dashboard(activeTab='users', sort='spec', dir=${reverseSortDir}, roleFilter=${selectedRole}, userSearch=${userSearch})}" class="text-decoration-none text-muted d-flex align-items-center gap-1">Спеціалізація <i class="fas fa-sort text-black-50 small" th:if="${sortField != 'spec'}"></i><i th:class="${'fas fa-sort-' + (sortDir == 'asc' ? 'up' : 'down') + ' text-primary'}" th:if="${sortField == 'spec'}"></i></a></th>
+                                <th>Телефон</th>
+                                <th class="text-end pe-4">Дії</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr th:each="u : ${users}" th:classappend="${!u.isActive} ? 'table-secondary text-muted' : ''">
+                                <td class="ps-4 text-muted" th:text="${u.id}">1</td>
+                                <td>
+                                    <div class="d-flex align-items-center">
+                                        <div class="rounded-circle d-flex align-items-center justify-content-center me-3 fw-bold border icon-circle-md" th:classappend="${!u.isActive} ? 'bg-secondary text-white' : 'bg-light text-dark'"><span th:text="${#strings.substring(u.fullName, 0, 1)}">A</span></div>
+                                        <div>
+                                            <span class="fw-bold" th:text="${u.fullName}">ПІБ</span>
+                                            <span th:if="${!u.isActive}" class="badge bg-secondary ms-2" style="font-size: 0.6rem;">Звільнено</span>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td><div class="small"><i class="fas fa-user me-1 text-muted"></i> <span th:text="${u.username}"></span></div><div class="small text-success"><i class="fas fa-lock me-1"></i> <span>Захищено</span></div></td>
+                                <td>
+                                    <span th:if="${u.role == 'ADMIN'}" class="badge bg-danger bg-opacity-10 text-danger border border-danger rounded-pill">Адмін</span>
+                                    <span th:if="${u.role == 'TEACHER'}" class="badge bg-warning bg-opacity-10 text-warning border border-warning rounded-pill">Вчитель</span>
+                                    <span th:if="${u.role == 'STUDENT'}" class="badge bg-success bg-opacity-10 text-success border border-success rounded-pill">Учень</span>
+                                    <span th:if="${u.role == 'PARENT'}" class="badge badge-parent rounded-pill">Батьки</span>
+                                </td>
+                                <td><span th:text="${u.specialization != null ? u.specialization : '—'}" class="small text-muted"></span></td>
+                                <td><span th:if="${u.phoneNumber != null}" class="small"><i class="fas fa-phone-alt me-1 text-muted"></i><span th:text="${u.phoneNumber}"></span></span></td>
+                                <td class="text-end pe-4">
+                                    <button class="btn btn-sm btn-outline-primary rounded-circle shadow-sm btn-edit"
+                                            th:data-id="${u.id}" 
+                                            th:data-username="${u.username}"
+                                            th:data-fullname="${u.fullName}" th:data-role="${u.role}" th:data-spec="${u.specialization}" 
+                                            th:data-phone="${u.phoneNumber}" th:data-is-active="${u.isActive}" 
+                                            th:data-parent-id="${studentParentMap.get(u.id)}" th:data-children-ids="${parentChildrenMap.get(u.id)}"
+                                            onclick="editUser(this)"><i class="fas fa-pen fa-sm"></i></button>
+                                    <button class="btn btn-sm btn-outline-danger rounded-circle shadow-sm btn-edit" th:data-id="${u.id}" th:data-role="${u.role}" onclick="confirmDeleteUser(this)"><i class="fas fa-trash fa-sm"></i></button>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div th:if="${activeTab == 'enrollments'}" class="tab-pane fade show active">
+            <div class="card p-4 border-0 shadow-sm mb-4">
+                <div class="d-flex justify-content-between align-items-end flex-wrap gap-3">
+                    <form th:action="@{/admin/dashboard}" method="get" class="row g-2 align-items-end flex-grow-1">
+                        <input type="hidden" name="activeTab" value="enrollments">
+                        <div class="col-md-3"><label class="small text-muted fw-bold ms-2 mb-1">Учень</label><select name="enStudentId" class="form-select bg-light border-0 rounded-pill ps-3 shadow-sm filter-input"><option value="">Всі учні</option><option th:each="st : ${allStudents}" th:value="${st.id}" th:text="${st.fullName}" th:selected="${st.id == filterEnStudent}"></option></select></div>
+                        <div class="col-md-3"><label class="small text-muted fw-bold ms-2 mb-1">Вчитель</label><select name="enTeacherId" class="form-select bg-light border-0 rounded-pill ps-3 shadow-sm filter-input"><option value="">Всі вчителі</option><option th:each="tc : ${allTeachers}" th:value="${tc.id}" th:text="${tc.fullName}" th:selected="${tc.id == filterEnTeacher}"></option></select></div>
+                        <div class="col-md-3"><label class="small text-muted fw-bold ms-2 mb-1">Предмет</label><select name="enSubjectId" class="form-select bg-light border-0 rounded-pill ps-3 shadow-sm filter-input"><option value="">Всі предмети</option><option th:each="sb : ${allSubjects}" th:value="${sb.id}" th:text="${sb.name}" th:selected="${sb.id == filterEnSubject}"></option></select></div>
+                        <div class="col-md-3 d-flex gap-2"><button type="submit" class="btn btn-dark rounded-pill w-100 shadow-sm filter-input"><i class="fas fa-filter me-1"></i> Знайти</button><a th:href="@{/admin/dashboard(activeTab='enrollments')}" class="btn btn-light border rounded-pill shadow-sm d-flex align-items-center justify-content-center filter-input px-3"><i class="fas fa-sync-alt"></i></a></div>
+                    </form>
+                    <div class="w-100 d-md-none"></div>
+                    <button class="btn btn-success text-white btn-lg rounded-pill shadow-lg px-4" onclick="openNewEnrollmentModal()"><i class="fas fa-link me-2"></i>Створити</button>
+                </div>
+            </div>
+            <div class="card shadow-sm border-0">
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="bg-light">
+                            <tr>
+                                <th class="ps-4">ID</th>
+                                <th><a th:href="@{/admin/dashboard(activeTab='enrollments', enSort='student', enDir=${enReverseSortDir}, enStudentId=${filterEnStudent}, enTeacherId=${filterEnTeacher}, enSubjectId=${filterEnSubject})}" class="text-decoration-none text-muted d-flex align-items-center gap-1">Учень <i class="fas fa-sort text-black-50 small" th:if="${enSortField != 'student'}"></i><i th:class="${'fas fa-sort-' + (enSortDir == 'asc' ? 'up' : 'down') + ' text-primary'}" th:if="${enSortField == 'student'}"></i></a></th>
+                                <th><a th:href="@{/admin/dashboard(activeTab='enrollments', enSort='teacher', enDir=${enReverseSortDir}, enStudentId=${filterEnStudent}, enTeacherId=${filterEnTeacher}, enSubjectId=${filterEnSubject})}" class="text-decoration-none text-muted d-flex align-items-center gap-1">Вчитель <i class="fas fa-sort text-black-50 small" th:if="${enSortField != 'teacher'}"></i><i th:class="${'fas fa-sort-' + (enSortDir == 'asc' ? 'up' : 'down') + ' text-primary'}" th:if="${enSortField == 'teacher'}"></i></a></th>
+                                <th><a th:href="@{/admin/dashboard(activeTab='enrollments', enSort='subject', enDir=${enReverseSortDir}, enStudentId=${filterEnStudent}, enTeacherId=${filterEnTeacher}, enSubjectId=${filterEnSubject})}" class="text-decoration-none text-muted d-flex align-items-center gap-1">Предмет <i class="fas fa-sort text-black-50 small" th:if="${enSortField != 'subject'}"></i><i th:class="${'fas fa-sort-' + (enSortDir == 'asc' ? 'up' : 'down') + ' text-primary'}" th:if="${enSortField == 'subject'}"></i></a></th>
+                                <th class="text-end pe-4">Дії</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr th:each="en : ${enrollments}">
+                                <td class="ps-4 text-muted" th:text="${en.id}">1</td>
+                                <td><div class="fw-bold text-dark"><i class="fas fa-user-graduate me-2 text-success"></i><span th:text="${en.student.fullName}"></span></div></td>
+                                <td><div class="text-dark"><i class="fas fa-chalkboard-teacher me-2 text-warning"></i><span th:text="${en.teacher.fullName}"></span></div></td>
+                                <td><span class="badge bg-light text-dark border"><i class="fas fa-music me-1"></i> <span th:text="${en.subject.name}"></span></span></td>
+                                <td class="text-end pe-4">
+                                    <div class="d-flex gap-2 justify-content-end">
+                                        <button class="btn btn-sm btn-outline-primary rounded-circle shadow-sm btn-edit" th:data-id="${en.id}" th:data-student="${en.student.id}" th:data-teacher="${en.teacher.id}" th:data-subject="${en.subject.id}" onclick="editEnrollment(this)"><i class="fas fa-pen fa-sm"></i></button>
+                                        <button class="btn btn-sm btn-outline-danger rounded-circle shadow-sm btn-edit" th:data-id="${en.id}" onclick="confirmDeleteEnrollment(this)"><i class="fas fa-trash-alt fa-sm"></i></button>
+                                    </div>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div th:if="${activeTab == 'subjects'}" class="tab-pane fade show active">
+            <div class="card p-4 border-0 shadow-sm mb-4">
+                <div class="d-flex justify-content-between align-items-center">
+                    <h5 class="mb-0 fw-bold">Список предметів</h5>
+                    <button class="btn btn-info text-white btn-lg rounded-pill shadow-lg px-4" onclick="openNewSubjectModal()"><i class="fas fa-plus-circle me-2"></i>Додати предмет</button>
+                </div>
+            </div>
+            <div class="card shadow-sm border-0">
+                <div class="card-header border-0 bg-white py-3"><h5 class="fw-bold mb-0"><i class="fas fa-music me-2 text-info"></i>Перелік інструментів</h5></div>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="bg-light">
+                            <tr><th class="ps-4" style="width: 100px;">ID</th><th>Назва предмету</th><th class="text-end pe-4" style="width: 150px;">Дії</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr th:each="s : ${subjects}">
+                                <td class="ps-4 text-muted" th:text="${s.id}">1</td>
+                                <td><div class="fw-bold text-dark fs-5"><i class="fas fa-music me-2 text-info"></i><span th:text="${s.name}"></span></div></td>
+                                <td class="text-end pe-4">
+                                    <button class="btn btn-sm btn-outline-primary rounded-circle shadow-sm btn-edit" th:data-id="${s.id}" th:data-name="${s.name}" onclick="editSubject(this)"><i class="fas fa-pen fa-sm"></i></button>
+                                    <button class="btn btn-sm btn-outline-danger rounded-circle shadow-sm btn-edit" th:data-id="${s.id}" onclick="confirmDeleteSubject(this)"><i class="fas fa-trash fa-sm"></i></button>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="userModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-header border-0 pb-0 px-4 pt-4"><h5 class="modal-title fw-bold" id="modalTitle">Новий користувач</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body p-4">
+                <form th:action="@{/admin/user/save}" method="post" id="userForm">
+                    <input type="hidden" id="userId" name="id">
+                    <div class="mb-3"><label class="form-label small fw-bold text-muted text-uppercase">ПІБ</label><input type="text" id="fullName" name="fullName" class="form-control bg-light border-0" required></div>
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6"><label class="form-label small fw-bold text-muted text-uppercase">Логін</label><input type="text" id="username" name="username" class="form-control bg-light border-0" required></div>
+                        <div class="col-md-6"><label class="form-label small fw-bold text-muted text-uppercase">Пароль</label><input type="text" id="password" name="password" class="form-control bg-light border-0"></div>
+                    </div>
+                    <div class="mb-3"><label class="form-label small fw-bold text-muted text-uppercase">Роль</label><select id="role" name="role" class="form-select bg-light border-0" onchange="toggleFields()"><option value="STUDENT">Учень</option><option value="TEACHER">Вчитель</option><option value="PARENT">Батьки</option><option value="ADMIN">Адміністратор</option></select></div>
+                    <div class="mb-3" id="phoneBlock"><label class="form-label small fw-bold text-muted text-uppercase">Номер телефону</label><input type="text" id="phoneNumber" name="phoneNumber" class="form-control bg-light border-0" placeholder="+380..."></div>
+                    <div class="mb-4" id="specBlock" style="display: none;"><label class="form-label small fw-bold text-muted text-uppercase">Спеціалізація</label><input type="text" id="specialization" name="specialization" class="form-control bg-light border-0" placeholder="Напр: Фортепіано"></div>
+                    <div class="mb-4" id="parentBlock" style="display: none;"><label class="form-label small fw-bold text-muted text-uppercase">Прив'язати до батьків</label><select id="parentId" name="parentId" class="form-select bg-light border-0"><option value="">-- Оберіть батьків --</option><option th:each="p : ${allParents}" th:value="${p.id}" th:text="${p.fullName}"></option></select></div>
+                    <div class="mb-4" id="childrenBlock" style="display: none;"><label class="form-label small fw-bold text-muted text-uppercase">Діти (Ctrl для вибору кількох)</label><select id="childrenIds" name="childrenIds" class="form-select bg-light border-0" multiple><option th:each="st : ${allStudents}" th:value="${st.id}" th:text="${st.fullName} + ' (' + ${st.username} + ')'"></option></select></div>
+                    <div class="form-check form-switch mb-4"><input class="form-check-input form-switch-lg" type="checkbox" id="isActive" name="isActive" checked><label class="form-check-label ms-2" for="isActive">Активний акаунт (Дозволено вхід)</label></div>
+                    <button type="submit" class="btn btn-primary w-100 rounded-pill py-3 fw-bold shadow-sm">Зберегти</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="subjectModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered"><div class="modal-content border-0 shadow-lg rounded-4"><div class="modal-header border-0 pb-0 px-4 pt-4"><h5 class="modal-title fw-bold" id="subjectModalTitle">Новий предмет</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body p-4"><form th:action="@{/admin/subject/save}" method="post" id="subjectForm"><input type="hidden" id="subjectId" name="id"><div class="mb-4"><label class="form-label small fw-bold text-muted text-uppercase">Назва предмету</label><input type="text" id="subjectName" name="name" class="form-control bg-light border-0" required></div><button type="submit" class="btn btn-info text-white w-100 rounded-pill py-3 fw-bold shadow-sm">Зберегти</button></form></div></div></div>
+</div>
+
+<div class="modal fade" id="enrollmentModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered"><div class="modal-content border-0 shadow-lg rounded-4"><div class="modal-header border-0 pb-0 px-4 pt-4"><h5 class="modal-title fw-bold" id="enrollmentModalTitle">Нове призначення</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body p-4"><form th:action="@{/admin/enrollment/save}" method="post" id="enrollmentForm"><input type="hidden" id="enrollmentId" name="id"><div class="mb-3"><label class="form-label small fw-bold text-muted text-uppercase">Учень</label><select id="enStudent" name="studentId" class="form-select bg-light border-0" required><option th:each="st : ${allStudents}" th:value="${st.id}" th:text="${st.fullName}"></option></select></div><div class="mb-3"><label class="form-label small fw-bold text-muted text-uppercase">Вчитель</label><select id="enTeacher" name="teacherId" class="form-select bg-light border-0" required><option th:each="tc : ${allTeachers}" th:value="${tc.id}" th:text="${tc.fullName}"></option></select></div><div class="mb-4"><label class="form-label small fw-bold text-muted text-uppercase">Предмет</label><select id="enSubject" name="subjectId" class="form-select bg-light border-0" required><option th:each="sub : ${allSubjects}" th:value="${sub.id}" th:text="${sub.name}"></option></select></div><button type="submit" class="btn btn-success w-100 rounded-pill py-3 fw-bold shadow-sm">Зберегти зв'язок</button></form></div></div></div>
+</div>
+
+<div class="modal fade" id="deleteModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered"><div class="modal-content border-0 shadow-lg rounded-4"><div class="modal-body p-5 text-center"><div class="mb-4"><div class="d-inline-flex align-items-center justify-content-center rounded-circle bg-danger bg-opacity-10 text-danger icon-circle-xl"><i class="fas fa-trash-alt fa-3x"></i></div></div><h4 class="fw-bold mb-3">Видалити запис?</h4><p class="text-muted mb-4">Цю дію неможливо відмінити.</p><form id="deleteForm" method="post" th:action="@{/admin/user/delete}"><input type="hidden" id="deleteRecordId" name="id"><div id="reassignBlock" class="reassign-box p-3 rounded-3 mb-4 text-start" style="display: none;"><label class="form-label small fw-bold text-warning text-uppercase mb-2"><i class="fas fa-exchange-alt me-1"></i> Передати учнів вчителю:</label><select name="reassignTeacherId" id="reassignTeacherId" class="form-select border-warning"><option value="" disabled selected>-- Оберіть наступника --</option><option th:each="t : ${allTeachers}" th:value="${t.id}" th:text="${t.fullName} + ' (' + ${t.specialization} + ')'"></option></select><div class="form-text small mt-1 text-muted">Історія оцінок буде збережена і передана новому вчителю.</div></div><div class="d-flex justify-content-center gap-3"><button type="button" class="btn btn-light btn-lg rounded-pill px-4 fw-bold" data-bs-dismiss="modal">Скасувати</button><button type="submit" class="btn btn-danger btn-lg rounded-pill px-4 fw-bold shadow-sm">Видалити</button></div></form></div></div></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script th:inline="javascript">
+    const userModal = new bootstrap.Modal(document.getElementById('userModal'));
+    const subjectModal = new bootstrap.Modal(document.getElementById('subjectModal'));
+    const enrollmentModal = new bootstrap.Modal(document.getElementById('enrollmentModal'));
+    const deleteModal = new bootstrap.Modal(document.getElementById('deleteModal'));
+
+    function openNewUserModal() { document.getElementById('userId').value = ''; document.getElementById('userForm').reset(); document.getElementById('modalTitle').innerText = 'Новий користувач'; document.getElementById('isActive').checked = true; toggleFields(); userModal.show(); }
+    function editUser(btn) { 
+        document.getElementById('userId').value = btn.getAttribute('data-id'); 
+        document.getElementById('username').value = btn.getAttribute('data-username'); 
+        document.getElementById('password').value = ''; 
+        document.getElementById('fullName').value = btn.getAttribute('data-fullname'); 
+        const role = btn.getAttribute('data-role');
+        document.getElementById('role').value = role;
+        document.getElementById('specialization').value = btn.getAttribute('data-spec'); 
+        document.getElementById('phoneNumber').value = btn.getAttribute('data-phone');
+        const isActive = btn.getAttribute('data-is-active') === 'true';
+        document.getElementById('isActive').checked = isActive;
+        const parentId = btn.getAttribute('data-parent-id');
+        document.getElementById('parentId').value = parentId ? parentId : "";
+        const childrenIdsStr = btn.getAttribute('data-children-ids'); 
+        const childrenSelect = document.getElementById('childrenIds');
+        for (let i = 0; i < childrenSelect.options.length; i++) childrenSelect.options[i].selected = false;
+        if (childrenIdsStr && role === 'PARENT') {
+            const ids = childrenIdsStr.replace('[', '').replace(']', '').split(',').map(s => s.trim());
+            for (let i = 0; i < childrenSelect.options.length; i++) {
+                if (ids.includes(childrenSelect.options[i].value)) childrenSelect.options[i].selected = true;
+            }
+        }
+        document.getElementById('modalTitle').innerText = 'Редагування користувача'; 
+        toggleFields(); 
+        userModal.show(); 
+    }
+    
+    function confirmDeleteUser(button) {
+        const id = button.getAttribute('data-id');
+        const role = button.getAttribute('data-role');
+        document.getElementById('deleteRecordId').value = id;
+        document.getElementById('deleteForm').action = '/admin/user/delete';
+        const reassignBlock = document.getElementById('reassignBlock');
+        const reassignSelect = document.getElementById('reassignTeacherId');
+        if (role === 'TEACHER') {
+            reassignBlock.style.display = 'block';
+            reassignSelect.required = true;
+            for (let i = 0; i < reassignSelect.options.length; i++) {
+                reassignSelect.options[i].disabled = (reassignSelect.options[i].value == id);
+            }
+        } else {
+            reassignBlock.style.display = 'none';
+            reassignSelect.required = false;
+        }
+        deleteModal.show();
+    }
+    
+    function toggleFields() { 
+        const role = document.getElementById('role').value; 
+        document.getElementById('specBlock').style.display = (role === 'TEACHER') ? 'block' : 'none'; 
+        document.getElementById('parentBlock').style.display = (role === 'STUDENT') ? 'block' : 'none';
+        document.getElementById('childrenBlock').style.display = (role === 'PARENT') ? 'block' : 'none';
+        const phoneBlock = document.getElementById('phoneBlock');
+        if(role === 'ADMIN') { phoneBlock.style.display = 'none'; } else { phoneBlock.style.display = 'block'; }
+    }
+
+    function openNewSubjectModal() { document.getElementById('subjectId').value = ''; document.getElementById('subjectForm').reset(); document.getElementById('subjectModalTitle').innerText = 'Новий предмет'; subjectModal.show(); }
+    function editSubject(btn) { document.getElementById('subjectId').value = btn.getAttribute('data-id'); document.getElementById('subjectName').value = btn.getAttribute('data-name'); document.getElementById('subjectModalTitle').innerText = 'Редагування'; subjectModal.show(); }
+    function confirmDeleteSubject(btn) { document.getElementById('deleteRecordId').value = btn.getAttribute('data-id'); document.getElementById('deleteForm').action = '/admin/subject/delete'; document.getElementById('reassignBlock').style.display = 'none'; document.getElementById('reassignTeacherId').required = false; deleteModal.show(); }
+    function openNewEnrollmentModal() { document.getElementById('enrollmentId').value = ''; document.getElementById('enrollmentForm').reset(); document.getElementById('enrollmentModalTitle').innerText = 'Нове призначення'; enrollmentModal.show(); }
+    function editEnrollment(btn) { document.getElementById('enrollmentId').value = btn.getAttribute('data-id'); document.getElementById('enStudent').value = btn.getAttribute('data-student'); document.getElementById('enTeacher').value = btn.getAttribute('data-teacher'); document.getElementById('enSubject').value = btn.getAttribute('data-subject'); document.getElementById('enrollmentModalTitle').innerText = 'Змінити'; enrollmentModal.show(); }
+    function confirmDeleteEnrollment(btn) { document.getElementById('deleteRecordId').value = btn.getAttribute('data-id'); document.getElementById('deleteForm').action = '/admin/enrollment/delete'; document.getElementById('reassignBlock').style.display = 'none'; document.getElementById('reassignTeacherId').required = false; deleteModal.show(); }
+</script>
+
+</body>
+</html>

@@ -59,7 +59,7 @@
 
 ### 1. Клонування репозиторію
 ```bash
-git clone [https://github.com/your-username/music-school-diary.git](https://github.com/your-username/music-school-diary.git)
+git clone [git clone https://github.com/Hlmach/coursework_music_school.git
 cd music-school-diary
 ```
 

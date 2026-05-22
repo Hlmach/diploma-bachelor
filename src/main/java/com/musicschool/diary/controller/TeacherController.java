@@ -52,7 +52,6 @@ public class TeacherController {
             Enrollment enrollment = lesson.getEnrollment();
             lessonRepo.deleteById(lessonId);
 
-            // Логування видалення для Адміністратора
             String dateStr = lesson.getLessonDate() != null ? lesson.getLessonDate().format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")) : "без дати";
             String auditMsg = String.format("Вчитель %s видалив заняття учня %s. Предмет: %s. Тема: %s (%s).", 
                     teacher.getFullName(), enrollment.getStudent().getFullName(), 
@@ -266,7 +265,6 @@ public class TeacherController {
         
         rabbitTemplate.convertAndSend("admin-audit-queue", auditMsg);
 
-        // Сповіщення Учню
         if (savedLesson.getGrade() != null) {
             String studentId = String.valueOf(enrollment.getStudent().getId());
             String subjectName = enrollment.getSubject().getName();

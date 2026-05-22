@@ -183,7 +183,6 @@ public class ParentController {
             model.addAttribute("statusColor", "secondary");
         }
 
-        // Відображення сповіщень дитини для інтерфейсу батьків
         List<Notification> childNotes = notificationRepo.findByUserIdAndIsReadFalseOrderByIdDesc(activeChild.getId());
         model.addAttribute("unreadNotifications", childNotes);
         model.addAttribute("notificationsCount", childNotes.size());

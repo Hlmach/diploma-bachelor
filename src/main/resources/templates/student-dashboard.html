@@ -11,10 +11,15 @@
 
 <nav class="navbar navbar-expand-lg mb-4 sticky-top">
     <div class="container">
-        <span class="navbar-brand text-primary">
-            <i class="fas fa-graduation-cap me-2"></i>
-            <span>Привіт, </span> 
-            <span class="fw-bold" th:text="${studentName}">Ім'я</span>
+        <span class="navbar-brand text-primary d-flex align-items-center flex-wrap gap-2">
+            <span>
+                <i class="fas fa-graduation-cap me-2"></i>
+                <span>Привіт, </span> 
+                <span class="fw-bold" th:text="${studentName}">Ім'я</span>
+            </span>
+            <span th:each="gr : ${myGroups}" class="badge bg-info bg-opacity-10 text-info border border-info rounded-pill fs-6 fw-normal">
+                <i class="fas fa-users me-1"></i><span th:text="${gr.name}">1-А клас</span>
+            </span>
         </span>
         
         <div class="d-flex align-items-center gap-3 ms-auto">
@@ -127,7 +132,7 @@
                     <option value="">Всі предмети</option>
                     <option th:each="en : ${myEnrollments}" 
                             th:value="${en.id}" 
-                            th:text="${en.subject.name}"
+                            th:text="${en.groupEnrollment ? en.subject.name + ' (' + en.studyGroup.name + ')' : en.subject.name}"
                             th:selected="${en.id == filterEnrollmentId}">
                     </option>
                 </select>
@@ -173,9 +178,9 @@
                 <thead class="bg-light">
                     <tr>
                         <th class="ps-4">
-                            <a th:href="@{/student/dashboard(sort='date', dir=${reverseSortDir}, enrollmentId=${filterEnrollmentId}, type=${filterType}, dateFrom=${filterDateFrom}, dateTo=${filterDateTo})}" 
+                            <a th:href="@{/student/dashboard(sort='lessonDate', dir=${reverseSortDir}, enrollmentId=${filterEnrollmentId}, type=${filterType}, dateFrom=${filterDateFrom}, dateTo=${filterDateTo})}" 
                                class="text-decoration-none text-muted d-flex align-items-center gap-1">
-                                Дата <i class="fas fa-sort text-black-50 small" th:if="${sortField != 'date'}"></i><i th:class="${'fas fa-sort-' + (sortDir == 'asc' ? 'up' : 'down') + ' text-primary'}" th:if="${sortField == 'date'}"></i>
+                                Дата <i class="fas fa-sort text-black-50 small" th:if="${sortField != 'lessonDate'}"></i><i th:class="${'fas fa-sort-' + (sortDir == 'asc' ? 'up' : 'down') + ' text-primary'}" th:if="${sortField == 'lessonDate'}"></i>
                             </a>
                         </th>
                         <th>
@@ -214,7 +219,12 @@
                         </td>
 
                         <td>
-                            <div class="fw-bold text-primary" th:text="${l.enrollment.subject.name}">Предмет</div>
+                            <div class="fw-bold text-primary d-flex align-items-center gap-2 flex-wrap">
+                                <span th:text="${l.enrollment.subject.name}">Предмет</span>
+                                <span th:if="${l.enrollment.groupEnrollment}" class="badge bg-info bg-opacity-10 text-info border border-info rounded-pill" style="font-size: 0.65rem;">
+                                    <i class="fas fa-users me-1"></i><span th:text="${l.enrollment.studyGroup.name}">Група</span>
+                                </span>
+                            </div>
                             <div class="small text-muted text-uppercase text-07">
                                 <i class="fas fa-chalkboard-teacher me-1"></i> <span th:text="${l.enrollment.teacher.fullName}">Вчитель</span>
                             </div>
@@ -249,7 +259,7 @@
                         <td class="text-end pe-4">
                             <button class="btn btn-sm btn-light border rounded-circle shadow-sm text-primary btn-edit" 
                                     th:data-date="${#temporals.format(l.lessonDate, 'dd.MM.yyyy HH:mm')}"
-                                    th:data-subject="${l.enrollment.subject.name}"
+                                    th:data-subject="${l.enrollment.groupEnrollment ? l.enrollment.subject.name + ' [' + l.enrollment.studyGroup.name + ']' : l.enrollment.subject.name}"
                                     th:data-teacher="${l.enrollment.teacher.fullName}"
                                     th:data-type-ukr="${l.lessonType == 'PRACTICAL' ? 'Практичне' : (l.lessonType == 'THEORY' ? 'Теорія' : (l.lessonType == 'CONCERT' ? 'Концерт' : 'Іспит'))}"
                                     th:data-topic="${l.topic}"

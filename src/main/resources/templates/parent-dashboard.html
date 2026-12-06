@@ -73,24 +73,31 @@
 <div class="container pb-5">
     
     <div class="card p-4 border-0 shadow-sm mb-4 bg-primary bg-opacity-10">
-        <div class="d-flex align-items-center">
-            <div class="me-3">
+        <div class="d-flex align-items-center flex-wrap gap-3">
+            <div class="me-1">
                 <div class="bg-white rounded-circle d-flex align-items-center justify-content-center text-primary shadow-sm" style="width: 50px; height: 50px;">
                     <i class="fas fa-child fa-lg"></i>
                 </div>
             </div>
             <div class="flex-grow-1">
                 <h6 class="text-uppercase text-primary fw-bold mb-1 small text-label">Перегляд успішності учня:</h6>
-                <form th:action="@{/parent/dashboard}" method="get">
-                    <select name="childId" class="form-select form-select-lg border-0 bg-white shadow-sm fw-bold text-dark form-select-clean" 
-                            onchange="this.form.submit()" style="max-width: 300px;">
-                        <option th:each="child : ${children}" 
-                                th:value="${child.id}" 
-                                th:text="${child.fullName}"
-                                th:selected="${child.id == selectedChildId}">
-                        </option>
-                    </select>
-                </form>
+                <div class="d-flex align-items-center flex-wrap gap-3">
+                    <form th:action="@{/parent/dashboard}" method="get">
+                        <select name="childId" class="form-select form-select-lg border-0 bg-white shadow-sm fw-bold text-dark form-select-clean" 
+                                onchange="this.form.submit()" style="max-width: 300px;">
+                            <option th:each="child : ${children}" 
+                                    th:value="${child.id}" 
+                                    th:text="${child.fullName}"
+                                    th:selected="${child.id == selectedChildId}">
+                            </option>
+                        </select>
+                    </form>
+                    <div th:if="${!#lists.isEmpty(childGroups)}" class="d-flex gap-2 flex-wrap">
+                        <span th:each="gr : ${childGroups}" class="badge bg-white text-info border border-info rounded-pill px-3 py-2 shadow-sm">
+                            <i class="fas fa-users me-1"></i><span th:text="${gr.name}">1-А клас</span>
+                        </span>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
@@ -151,7 +158,7 @@
                     <option value="">Всі предмети</option>
                     <option th:each="en : ${childEnrollments}" 
                             th:value="${en.id}" 
-                            th:text="${en.subject.name}"
+                            th:text="${en.groupEnrollment ? en.subject.name + ' (' + en.studyGroup.name + ')' : en.subject.name}"
                             th:selected="${en.id == filterEnrollmentId}">
                     </option>
                 </select>
@@ -248,7 +255,12 @@
                         </td>
 
                         <td>
-                            <div class="fw-bold text-primary" th:text="${l.enrollment.subject.name}">Предмет</div>
+                            <div class="fw-bold text-primary d-flex align-items-center gap-2 flex-wrap">
+                                <span th:text="${l.enrollment.subject.name}">Предмет</span>
+                                <span th:if="${l.enrollment.groupEnrollment}" class="badge bg-info bg-opacity-10 text-info border border-info rounded-pill" style="font-size: 0.65rem;">
+                                    <i class="fas fa-users me-1"></i><span th:text="${l.enrollment.studyGroup.name}">Група</span>
+                                </span>
+                            </div>
                             <div class="small text-muted text-uppercase text-07">
                                 <i class="fas fa-chalkboard-teacher me-1"></i> <span th:text="${l.enrollment.teacher.fullName}">Вчитель</span>
                             </div>
@@ -283,7 +295,7 @@
                         <td class="text-end pe-4">
                             <button class="btn btn-sm btn-light border rounded-circle shadow-sm text-primary btn-edit" 
                                     th:data-date="${#temporals.format(l.lessonDate, 'dd.MM.yyyy HH:mm')}"
-                                    th:data-subject="${l.enrollment.subject.name}"
+                                    th:data-subject="${l.enrollment.groupEnrollment ? l.enrollment.subject.name + ' [' + l.enrollment.studyGroup.name + ']' : l.enrollment.subject.name}"
                                     th:data-teacher="${l.enrollment.teacher.fullName}"
                                     th:data-type-ukr="${l.lessonType == 'PRACTICAL' ? 'Практичне' : (l.lessonType == 'THEORY' ? 'Теорія' : (l.lessonType == 'CONCERT' ? 'Концерт' : 'Іспит'))}"
                                     th:data-topic="${l.topic}"

@@ -4,6 +4,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -16,12 +17,13 @@ import org.springframework.web.bind.annotation.RequestParam;
 
 import com.musicschool.diary.dto.StudentPerformanceDTO;
 import com.musicschool.diary.entity.Enrollment;
-import com.musicschool.diary.entity.Lesson;
+import com.musicschool.diary.entity.LessonRecord;
 import com.musicschool.diary.entity.Notification;
 import com.musicschool.diary.entity.User;
 import com.musicschool.diary.repository.EnrollmentRepository;
-import com.musicschool.diary.repository.LessonRepository;
+import com.musicschool.diary.repository.LessonRecordRepository;
 import com.musicschool.diary.repository.NotificationRepository;
+import com.musicschool.diary.repository.StudyGroupRepository;
 
 import jakarta.servlet.http.HttpSession;
 
@@ -29,13 +31,18 @@ import jakarta.servlet.http.HttpSession;
 @RequestMapping("/student")
 public class StudentController {
 
-    private final LessonRepository lessonRepo;
+    private final LessonRecordRepository recordRepo;
     private final EnrollmentRepository enrollmentRepo;
+    private final StudyGroupRepository groupRepo;
     private final NotificationRepository notificationRepo;
 
-    public StudentController(LessonRepository lessonRepo, EnrollmentRepository enrollmentRepo, NotificationRepository notificationRepo) {
-        this.lessonRepo = lessonRepo;
+    public StudentController(LessonRecordRepository recordRepo,
+                             EnrollmentRepository enrollmentRepo,
+                             StudyGroupRepository groupRepo,
+                             NotificationRepository notificationRepo) {
+        this.recordRepo = recordRepo;
         this.enrollmentRepo = enrollmentRepo;
+        this.groupRepo = groupRepo;
         this.notificationRepo = notificationRepo;
     }
 
@@ -43,61 +50,66 @@ public class StudentController {
     public String gradebook(
             @RequestParam(defaultValue = "subject") String sort,
             @RequestParam(defaultValue = "asc") String dir,
-            HttpSession session, 
+            HttpSession session,
             Model model) {
-        
+
         User user = (User) session.getAttribute("user");
         if (user == null || !"STUDENT".equals(user.getRole())) {
             return "redirect:/login";
         }
-        
-        model.addAttribute("studentName", user.getFullName());
 
-        List<Enrollment> enrollments = enrollmentRepo.findByStudentId(user.getId());
+        model.addAttribute("studentName", user.getFullName());
+        model.addAttribute("myGroups", groupRepo.findActiveGroupsByStudentId(user.getId()));
+
+        List<Enrollment> enrollments = enrollmentRepo.findAllForStudent(user.getId());
         List<StudentPerformanceDTO> reportCard = new ArrayList<>();
 
         for (Enrollment en : enrollments) {
-            List<Lesson> lessons = lessonRepo.findByEnrollmentId(en.getId(), Sort.by(Sort.Direction.ASC, "lessonDate"));
+            List<LessonRecord> records = recordRepo.findByEnrollmentIdAndStudentIdOrderByLessonDateAsc(en.getId(), user.getId());
 
-            double avg = lessons.stream()
-                    .filter(l -> l.getGrade() != null)
-                    .mapToInt(Lesson::getGrade)
+            double avg = records.stream()
+                    .filter(r -> r.getGrade() != null)
+                    .mapToInt(LessonRecord::getGrade)
                     .average()
                     .orElse(0.0);
 
             String color = "secondary";
-            if (avg >= 10) color = "success"; 
-            else if (avg >= 7) color = "primary"; 
-            else if (avg >= 4) color = "warning"; 
+            if (avg >= 10) color = "success";
+            else if (avg >= 7) color = "primary";
+            else if (avg >= 4) color = "warning";
             else if (avg > 0) color = "danger";
 
-            List<Integer> allGrades = lessons.stream()
-                    .filter(l -> l.getGrade() != null)
-                    .map(Lesson::getGrade)
+            List<Integer> allGrades = records.stream()
+                    .filter(r -> r.getGrade() != null)
+                    .map(LessonRecord::getGrade)
                     .collect(Collectors.toList());
-            
-            long presentCount = lessons.stream().filter(l -> Boolean.TRUE.equals(l.getIsPresent())).count();
-            int attendancePct = (lessons.size() > 0) ? (int)((presentCount * 100) / lessons.size()) : 0;
+
+            long presentCount = records.stream().filter(r -> Boolean.TRUE.equals(r.getIsPresent())).count();
+            int attendancePct = (!records.isEmpty()) ? (int) ((presentCount * 100) / records.size()) : 0;
+
+            String subjectDisplay = en.isGroupEnrollment()
+                    ? en.getSubject().getName() + " [" + en.getStudyGroup().getName() + "]"
+                    : en.getSubject().getName();
 
             reportCard.add(new StudentPerformanceDTO(
-                en.getId(), 
-                en.getTeacher().getFullName(), 
-                en.getSubject().getName(), 
-                String.format("%.1f", avg), 
-                color, 
-                lessons.size(), 
-                allGrades,
-                attendancePct
+                    en.getId(),
+                    en.getTeacher().getFullName(),
+                    subjectDisplay,
+                    String.format("%.1f", avg),
+                    color,
+                    records.size(),
+                    allGrades,
+                    attendancePct
             ));
         }
 
-        java.util.Comparator<StudentPerformanceDTO> comparator = switch (sort) {
-            case "attendance" -> java.util.Comparator.comparingInt(StudentPerformanceDTO::getAttendancePct);
-            case "grade" -> java.util.Comparator.comparingDouble(dto -> 
-                Double.parseDouble(dto.getAverageGrade().replace(',', '.'))
+        Comparator<StudentPerformanceDTO> comparator = switch (sort) {
+            case "attendance" -> Comparator.comparingInt(StudentPerformanceDTO::getAttendancePct);
+            case "grade" -> Comparator.comparingDouble(dto ->
+                    Double.parseDouble(dto.getAverageGrade().replace(',', '.'))
             );
-            default -> java.util.Comparator.comparing(StudentPerformanceDTO::getSubject)
-                        .thenComparing(StudentPerformanceDTO::getStudentName);
+            default -> Comparator.comparing(StudentPerformanceDTO::getSubject)
+                    .thenComparing(StudentPerformanceDTO::getStudentName);
         };
 
         if ("desc".equalsIgnoreCase(dir)) {
@@ -106,7 +118,6 @@ public class StudentController {
         reportCard.sort(comparator);
 
         model.addAttribute("reportCard", reportCard);
-
         model.addAttribute("sortField", sort);
         model.addAttribute("sortDir", dir);
         model.addAttribute("reverseSortDir", dir.equals("asc") ? "desc" : "asc");
@@ -122,23 +133,25 @@ public class StudentController {
             @RequestParam(required = false) String type,
             @RequestParam(defaultValue = "lessonDate") String sort,
             @RequestParam(defaultValue = "desc") String dir,
-            HttpSession session, 
+            HttpSession session,
             Model model) {
-        
+
         User user = (User) session.getAttribute("user");
         if (user == null || !"STUDENT".equals(user.getRole())) return "redirect:/login";
 
         model.addAttribute("studentName", user.getFullName());
-        List<Enrollment> enrollments = enrollmentRepo.findByStudentId(user.getId());
+        model.addAttribute("myGroups", groupRepo.findActiveGroupsByStudentId(user.getId()));
+
+        List<Enrollment> enrollments = enrollmentRepo.findAllForStudent(user.getId());
         model.addAttribute("myEnrollments", enrollments);
 
         String sortProperty = switch (sort) {
-            case "subject" -> "enrollment.subject.name";
-            case "teacher" -> "enrollment.teacher.fullName"; 
-            case "type" -> "lessonType";
+            case "subject" -> "session.enrollment.subject.name";
+            case "teacher" -> "session.enrollment.teacher.fullName";
+            case "type" -> "session.lessonType";
             case "status" -> "isPresent";
             case "grade" -> "grade";
-            default -> "lessonDate";
+            default -> "session.lessonDate";
         };
 
         Sort.Direction direction = dir.equalsIgnoreCase("asc") ? Sort.Direction.ASC : Sort.Direction.DESC;
@@ -147,21 +160,24 @@ public class StudentController {
         LocalDateTime from = (dateFrom != null && !dateFrom.isEmpty()) ? LocalDate.parse(dateFrom).atStartOfDay() : null;
         LocalDateTime to = (dateTo != null && !dateTo.isEmpty()) ? LocalDate.parse(dateTo).atTime(LocalTime.MAX) : null;
 
-        List<Lesson> lessons = lessonRepo.findStudentLessonsWithFilters(user.getId(), enrollmentId, type, from, to, sortObj);
+        List<LessonRecord> lessons = recordRepo.findStudentRecordsWithFilters(user.getId(), enrollmentId, type, from, to, sortObj);
         model.addAttribute("lessons", lessons);
 
         if (!lessons.isEmpty()) {
-            double avg = lessons.stream().filter(l -> l.getGrade() != null).mapToInt(Lesson::getGrade).average().orElse(0.0);
+            double avg = lessons.stream().filter(r -> r.getGrade() != null).mapToInt(LessonRecord::getGrade).average().orElse(0.0);
             model.addAttribute("averageGrade", String.format("%.1f", avg));
 
             long total = lessons.size();
-            long present = lessons.stream().filter(l -> Boolean.TRUE.equals(l.getIsPresent())).count();
-            int attendancePct = (total > 0) ? (int)((present * 100) / total) : 0;
+            long present = lessons.stream().filter(r -> Boolean.TRUE.equals(r.getIsPresent())).count();
+            int attendancePct = (total > 0) ? (int) ((present * 100) / total) : 0;
             model.addAttribute("attendancePct", attendancePct);
             model.addAttribute("totalLessons", total);
-            
+
             String statusColor = "secondary";
-            if (avg >= 10) statusColor = "success"; else if (avg >= 7) statusColor = "primary"; else if (avg >= 4) statusColor = "warning"; else if (avg > 0) statusColor = "danger";
+            if (avg >= 10) statusColor = "success";
+            else if (avg >= 7) statusColor = "primary";
+            else if (avg >= 4) statusColor = "warning";
+            else if (avg > 0) statusColor = "danger";
             model.addAttribute("statusColor", statusColor);
         } else {
             model.addAttribute("averageGrade", "0.0");
@@ -181,7 +197,7 @@ public class StudentController {
         model.addAttribute("sortField", sort);
         model.addAttribute("sortDir", dir);
         model.addAttribute("reverseSortDir", dir.equals("asc") ? "desc" : "asc");
-        
+
         return "student-dashboard";
     }
 

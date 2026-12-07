@@ -29,7 +29,7 @@
             </span>
         </span>
 
-        <div class="d-flex align-items-center gap-3 ms-auto">
+        <div class="d-flex align-items-center gap-3 ms-auto flex-wrap">
 
             <div class="dropdown">
                 <button class="btn btn-light text-primary border-0 position-relative shadow-sm rounded-circle d-flex align-items-center justify-content-center"
@@ -69,7 +69,10 @@
                 </ul>
             </div>
 
-            <div class="d-flex gap-2">
+            <div class="d-flex gap-2 flex-wrap">
+                <a th:href="@{/student/schedule}" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-bold d-flex align-items-center">
+                    <i class="fas fa-calendar-alt me-1"></i> Мій розклад
+                </a>
                 <a th:href="@{/student/gradebook}" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-bold d-flex align-items-center">
                     <i class="fas fa-star me-1"></i> Мій Табель
                 </a>
@@ -82,6 +85,70 @@
 </nav>
 
 <div class="container pb-5">
+
+    <!-- МІЙ РОЗКЛАД НА СЬОГОДНІ -->
+    <div th:if="${todaySchedule != null}" class="card border-0 shadow-sm mb-4">
+        <div class="card-body p-3 px-4">
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge bg-primary bg-opacity-10 text-primary border border-primary rounded-pill px-3 py-2">
+                        <i class="fas fa-calendar-day me-1"></i>
+                        <span th:text="${todaySchedule.dayName} + ', ' + ${#temporals.format(todaySchedule.date, 'dd.MM.yyyy')}">Понеділок</span>
+                    </span>
+                    <span class="fw-bold text-dark">Мій розклад на сьогодні</span>
+                    <span class="badge bg-light text-muted border rounded-pill"
+                          th:text="${#lists.size(todaySchedule.slots)} + ' занять'">0 занять</span>
+                </div>
+                <a th:href="@{/student/schedule}" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-bold">
+                    <i class="fas fa-calendar-week me-1"></i> Повний розклад тижня
+                </a>
+            </div>
+
+            <div th:if="${#lists.isEmpty(todaySchedule.slots)}" class="text-muted small py-2">
+                <i class="fas fa-check-circle text-success me-1"></i>
+                На сьогодні занять у розкладі немає.
+            </div>
+
+            <div th:if="${!#lists.isEmpty(todaySchedule.slots)}" class="row g-2">
+                <div th:each="slot : ${todaySchedule.slots}" class="col-md-6 col-xl-4">
+                    <a th:href="@{/student/dashboard(enrollmentId=${slot.enrollmentId})}"
+                       class="text-decoration-none d-block h-100">
+                        <div class="p-3 rounded-3 border h-100 d-flex flex-column justify-content-between"
+                             th:classappend="${slot.enrollmentId == filterEnrollmentId ? 'border-primary bg-primary bg-opacity-10' : (slot.substituted ? 'border-warning bg-warning bg-opacity-10' : 'bg-light bg-opacity-50')}">
+                            <div>
+                                <div class="d-flex justify-content-between align-items-center gap-2 mb-1">
+                                    <span class="fw-bold text-primary small">
+                                        <i class="far fa-clock me-1"></i>
+                                        <span th:text="${#temporals.format(slot.startTime, 'HH:mm')} + ' – ' + ${#temporals.format(slot.endTime, 'HH:mm')}">09:00 – 09:45</span>
+                                        <span th:if="${slot.lessonNumber != null}" class="text-muted fw-normal" th:text="'(№' + ${slot.lessonNumber} + ')'"></span>
+                                    </span>
+                                    <span th:if="${slot.room != null && !#strings.isEmpty(slot.room)}"
+                                          class="badge bg-white text-dark border rounded-pill"
+                                          th:text="${slot.room}">Каб. 101</span>
+                                </div>
+                                <div class="fw-bold text-dark d-flex align-items-center gap-2">
+                                    <span class="text-truncate" th:text="${slot.subjectName}">Предмет</span>
+                                    <span th:if="${slot.groupEnrollment && slot.groupName != null}"
+                                          class="badge bg-info bg-opacity-10 text-info border border-info rounded-pill flex-shrink-0"
+                                          style="font-size: 0.65rem;"
+                                          th:text="${slot.groupName}">Група</span>
+                                </div>
+                                <div class="small text-muted text-truncate mt-1">
+                                    <i class="fas fa-chalkboard-teacher me-1 text-primary"></i>
+                                    <span th:text="${slot.teacherName}">Вчитель</span>
+                                </div>
+                            </div>
+                            <div th:if="${slot.substituted}" class="mt-2 pt-1 border-top">
+                                <span class="badge bg-warning text-dark rounded-pill">
+                                    <i class="fas fa-user-clock me-1"></i> Заміна (осн. <span th:text="${slot.originalTeacherName}">ПІБ</span>)
+                                </span>
+                            </div>
+                        </div>
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
 
     <div class="row g-4 mb-4">
         <div class="col-md-6 col-lg-4">

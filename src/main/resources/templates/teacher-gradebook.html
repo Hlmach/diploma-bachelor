@@ -1,23 +1,41 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org">
 <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Зведений журнал</title>
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Cpath fill='%230d6efd' d='M470.4 135.5c-2.3-1.6-5.1-2.2-7.8-1.5L202.4 195v167.3c-14.8-10.3-33-16.3-52.4-16.3-48.6 0-88 39.4-88 88s39.4 88 88 88 88-39.4 88-88V237.3l232-55.5v116.5c-14.8-10.3-33-16.3-52.4-16.3-48.6 0-88 39.4-88 88s39.4 88 88 88 88-39.4 88-88V143c0-3.3-1.6-6.4-4.4-8.2z'/%3E%3C/svg%3E">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     <link href="/css/style.css" rel="stylesheet">
 </head>
-<body>
+<body th:with="maxG=${school != null && school.maxGrade != null ? school.maxGrade : 12},
+               highThreshold=${maxG * 0.8},
+               goodThreshold=${maxG * 0.58},
+               midThreshold=${maxG * 0.33},
+               subEnIds=${substituteEnrollmentIds != null ? substituteEnrollmentIds : #lists.emptyList()}">
 
 <nav class="navbar navbar-expand-lg mb-4 sticky-top">
     <div class="container">
-        <span class="navbar-brand text-primary">
-            <i class="fas fa-chalkboard-teacher me-2"></i>
-            <span>Кабінет Вчителя: </span> 
-            <span class="fw-bold" th:text="${teacherName}">ПІБ</span>
+        <span class="navbar-brand text-primary d-flex align-items-center flex-wrap gap-2">
+            <span>
+                <i class="fas fa-chalkboard-teacher me-2"></i>
+                <span>Кабінет Вчителя: </span>
+                <span class="fw-bold" th:text="${teacherName}">ПІБ</span>
+            </span>
+            <span th:if="${school != null}" class="badge bg-primary bg-opacity-10 text-primary border border-primary rounded-pill fs-6 fw-normal px-3">
+                <i class="fas fa-school me-1"></i>
+                <span th:text="${school.shortName != null ? school.shortName : school.name}">Заклад</span>
+            </span>
         </span>
-        <div class="d-flex gap-2 ms-auto">
-            <a th:href="@{/teacher/dashboard}" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-bold">
+        <div class="d-flex gap-2 ms-auto align-items-center flex-wrap">
+            <span th:if="${activeSubstitutions != null && !#lists.isEmpty(activeSubstitutions)}"
+                  class="badge bg-warning bg-opacity-25 text-dark border border-warning rounded-pill px-3 py-2 d-inline-flex align-items-center">
+                <i class="fas fa-user-clock me-1 text-warning"></i>
+                <span>Замін сьогодні:</span>
+                <span class="ms-1 fw-bold" th:text="${#lists.size(activeSubstitutions)}">1</span>
+            </span>
+            <a th:href="@{/teacher/dashboard(enrollmentId=${selectedEnrollmentId})}" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-bold">
                 <i class="fas fa-arrow-left me-1"></i> Назад до уроків
             </a>
             <a th:href="@{/logout}" class="btn btn-outline-danger btn-sm rounded-pill px-3 fw-bold">
@@ -28,16 +46,96 @@
 </nav>
 
 <div class="container pb-5">
-    
-    <div class="d-flex justify-content-between align-items-center mb-4">
+
+    <!-- Панель активних замін на сьогодні -->
+    <div th:if="${activeSubstitutions != null && !#lists.isEmpty(activeSubstitutions)}"
+         class="card border-warning shadow-sm mb-4 bg-warning bg-opacity-10">
+        <div class="card-body p-3 px-4">
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                <div class="fw-bold text-dark d-flex align-items-center">
+                    <span class="badge bg-warning text-dark rounded-pill me-2 px-2.5 py-1">
+                        <i class="fas fa-user-clock me-1"></i> Заміна
+                    </span>
+                    <span>Курси, які ви ведете на заміні сьогодні:</span>
+                </div>
+                <span class="small text-muted">Натисніть на курс, щоб відкрити його у зведеному журналі або перейти до уроків</span>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <a th:each="sub : ${activeSubstitutions}"
+                   th:href="@{/teacher/dashboard(enrollmentId=${sub.enrollment.id})}"
+                   class="btn btn-sm bg-white border rounded-pill px-3 py-2 d-inline-flex align-items-center gap-2 shadow-sm text-dark">
+                    <i class="fas fa-chalkboard-teacher text-warning"></i>
+                    <span class="fw-medium" th:text="${sub.enrollment.targetDisplayName} + ' — ' + ${sub.enrollment.subject.name}">1-А — Математика</span>
+                    <span class="badge bg-light text-secondary border"
+                          th:text="'за ' + ${sub.originalTeacher.fullName} + ' (до ' + ${#temporals.format(sub.endDate, 'dd.MM')} + ')'">за ПІБ</span>
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-4">
         <div>
             <h2 class="fw-bold text-dark mb-1">Зведений журнал</h2>
-            <p class="text-muted mb-0">Успішність усіх учнів за весь період навчання</p>
+            <p class="text-muted mb-0">
+                Успішність та відвідуваність за основними курсами та тимчасовими замінами (шкала 1–<span th:text="${maxG}">12</span>)
+            </p>
         </div>
         <div class="bg-white p-2 rounded-pill shadow-sm px-4 border">
-            <small class="fw-bold text-muted text-uppercase me-2 text-07">Всього учнів:</small>
-            <span class="h5 fw-bold text-primary mb-0" th:text="${#lists.size(gradebook)}">0</span>
+            <small class="fw-bold text-muted text-uppercase me-2 text-07">Записів у журналі:</small>
+            <span class="h5 fw-bold text-primary mb-0 tabular-nums" th:text="${gradebook != null ? #lists.size(gradebook) : 0}">0</span>
         </div>
+    </div>
+
+    <!-- Фільтрація за курсом / типом доступу -->
+    <div class="card shadow-sm border-0 p-3 px-4 mb-4">
+        <form th:action="@{/teacher/gradebook}" method="get" class="row g-2 align-items-end">
+            <input type="hidden" name="sort" th:value="${sortField}">
+            <input type="hidden" name="dir" th:value="${sortDir}">
+
+            <div class="col-md-5">
+                <label class="small text-muted fw-bold ms-2 mb-1">Курс (основний або заміна)</label>
+                <select name="enrollmentId" class="form-select bg-light border-0 rounded-pill ps-3 shadow-sm"
+                        style="height: 42px;" onchange="this.form.submit()">
+                    <option value="">Усі доступні курси</option>
+                    <optgroup th:if="${ownEnrollments != null && !#lists.isEmpty(ownEnrollments)}" label="Мої основні курси">
+                        <option th:each="en : ${ownEnrollments}"
+                                th:value="${en.id}"
+                                th:text="${en.targetDisplayName} + ' — ' + ${en.subject.name}"
+                                th:selected="${en.id == selectedEnrollmentId}"></option>
+                    </optgroup>
+                    <optgroup th:if="${substituteEnrollments != null && !#lists.isEmpty(substituteEnrollments)}" label="Тимчасові заміни">
+                        <option th:each="en : ${substituteEnrollments}"
+                                th:value="${en.id}"
+                                th:text="'[ЗАМІНА] ' + ${en.targetDisplayName} + ' — ' + ${en.subject.name} + ' (осн. ' + ${en.teacher.fullName} + ')'"
+                                th:selected="${en.id == selectedEnrollmentId}"></option>
+                    </optgroup>
+                    <th:block th:if="${ownEnrollments == null && substituteEnrollments == null && enrollments != null}">
+                        <option th:each="en : ${enrollments}"
+                                th:value="${en.id}"
+                                th:text="${en.targetDisplayName} + ' — ' + ${en.subject.name}"
+                                th:selected="${en.id == selectedEnrollmentId}"></option>
+                    </th:block>
+                </select>
+            </div>
+
+            <div class="col-md-4">
+                <label class="small text-muted fw-bold ms-2 mb-1">Категорія призначень</label>
+                <select name="scope" class="form-select bg-light border-0 rounded-pill ps-3 shadow-sm"
+                        style="height: 42px;" onchange="this.form.submit()">
+                    <option value="ALL" th:selected="${scope == null || scope == 'ALL'}">Усі (основні + заміни)</option>
+                    <option value="OWN" th:selected="${scope == 'OWN'}">Лише мої основні курси</option>
+                    <option value="SUBSTITUTE" th:selected="${scope == 'SUBSTITUTE'}">Лише тимчасові заміни</option>
+                </select>
+            </div>
+
+            <div class="col-md-3 d-flex gap-2">
+                <a th:href="@{/teacher/gradebook}"
+                   class="btn btn-light border rounded-pill w-100 shadow-sm d-flex align-items-center justify-content-center"
+                   style="height: 42px;">
+                    <i class="fas fa-sync-alt me-2"></i> Скинути
+                </a>
+            </div>
+        </form>
     </div>
 
     <div class="card shadow-sm border-0">
@@ -46,7 +144,7 @@
                 <thead class="bg-light">
                     <tr>
                         <th class="ps-4 w-25-pct">
-                            <a th:href="@{/teacher/gradebook(sort='name', dir=${reverseSortDir})}" 
+                            <a th:href="@{/teacher/gradebook(sort='name', dir=${reverseSortDir}, enrollmentId=${selectedEnrollmentId}, scope=${scope})}"
                                class="text-decoration-none text-muted d-flex align-items-center gap-1">
                                 Учень / Предмет
                                 <i class="fas fa-sort text-black-50 small" th:if="${sortField != 'name'}"></i>
@@ -55,7 +153,7 @@
                         </th>
 
                         <th class="text-center w-15-pct">
-                            <a th:href="@{/teacher/gradebook(sort='attendance', dir=${reverseSortDir})}" 
+                            <a th:href="@{/teacher/gradebook(sort='attendance', dir=${reverseSortDir}, enrollmentId=${selectedEnrollmentId}, scope=${scope})}"
                                class="text-decoration-none text-muted d-flex align-items-center justify-content-center gap-1">
                                 Відвідування
                                 <i class="fas fa-sort text-black-50 small" th:if="${sortField != 'attendance'}"></i>
@@ -66,7 +164,7 @@
                         <th class="w-40-pct">Всі оцінки</th>
 
                         <th class="text-center w-10-pct">
-                            <a th:href="@{/teacher/gradebook(sort='grade', dir=${reverseSortDir})}" 
+                            <a th:href="@{/teacher/gradebook(sort='grade', dir=${reverseSortDir}, enrollmentId=${selectedEnrollmentId}, scope=${scope})}"
                                class="text-decoration-none text-muted d-flex align-items-center justify-content-center gap-1">
                                 Сер. бал
                                 <i class="fas fa-sort text-black-50 small" th:if="${sortField != 'grade'}"></i>
@@ -78,25 +176,32 @@
                     </tr>
                 </thead>
                 <tbody>
-                    <tr th:each="row : ${gradebook}">
-                        
+                    <tr th:each="row : ${gradebook}"
+                        th:with="isSubRow=${#lists.contains(subEnIds, row.enrollmentId)}">
+
                         <td class="ps-4">
                             <div class="d-flex align-items-center">
-                                <div class="bg-primary bg-opacity-10 rounded-circle d-flex align-items-center justify-content-center me-3 text-primary fw-bold icon-circle-md">
-                                    <span th:text="${#strings.substring(row.studentName, 0, 1)}">A</span>
+                                <div class="rounded-circle d-flex align-items-center justify-content-center me-3 fw-bold icon-circle-md"
+                                     th:classappend="${isSubRow ? 'bg-warning bg-opacity-25 text-dark border border-warning' : 'bg-primary bg-opacity-10 text-primary'}">
+                                    <span th:text="${row.studentName != null && !#strings.isEmpty(row.studentName) ? #strings.substring(row.studentName, 0, 1) : 'У'}">A</span>
                                 </div>
                                 <div>
-                                    <div class="fw-bold text-dark" th:text="${row.studentName}">Ім'я</div>
+                                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                                        <span class="fw-bold text-dark" th:text="${row.studentName}">Ім'я</span>
+                                        <span th:if="${isSubRow}" class="badge bg-warning bg-opacity-25 text-dark border border-warning rounded-pill" style="font-size: 0.68rem;">
+                                            <i class="fas fa-user-clock me-1 text-warning"></i>Заміна
+                                        </span>
+                                    </div>
                                     <div class="small text-muted text-uppercase text-07" style="letter-spacing: 0.5px;" th:text="${row.subject}">Предмет</div>
                                 </div>
                             </div>
                         </td>
 
-                        <td class="text-center">
+                        <td class="text-center tabular-nums">
                             <div class="d-flex flex-column align-items-center">
                                 <span class="fw-bold small mb-1" th:text="${row.attendancePct} + '%'">95%</span>
                                 <div class="progress w-100 progress-custom progress-w-80">
-                                    <div class="progress-bar" role="progressbar" 
+                                    <div class="progress-bar" role="progressbar"
                                          th:classappend="${row.attendancePct >= 90 ? 'bg-success' : (row.attendancePct >= 70 ? 'bg-warning' : 'bg-danger')}"
                                          th:style="'width: ' + ${row.attendancePct} + '%'"></div>
                                 </div>
@@ -105,30 +210,36 @@
                         </td>
 
                         <td>
-                            <div class="d-flex gap-1 overflow-auto py-2 grades-scroll">
-                                <span th:each="g : ${row.recentGrades}" 
+                            <div class="d-flex gap-1 overflow-auto py-2 grades-scroll tabular-nums">
+                                <span th:each="g : ${row.recentGrades}"
                                       class="grade-circle shadow-sm flex-shrink-0 grade-circle-xs"
-                                      th:classappend="${g >= 10 ? 'bg-success' : (g >= 7 ? 'bg-primary' : (g >= 4 ? 'bg-warning text-dark' : 'bg-danger'))}"
+                                      th:classappend="${g >= highThreshold ? 'bg-success' : (g >= goodThreshold ? 'bg-primary' : (g >= midThreshold ? 'bg-warning text-dark' : 'bg-danger'))}"
                                       th:text="${g}">
                                 </span>
                                 <span th:if="${#lists.isEmpty(row.recentGrades)}" class="text-muted small fst-italic">Оцінок немає</span>
                             </div>
                         </td>
 
-                        <td class="text-center">
+                        <td class="text-center tabular-nums">
                             <div class="d-inline-flex align-items-center justify-content-center">
-                                <h4 class="mb-0 fw-bold" 
+                                <h4 class="mb-0 fw-bold"
                                     th:classappend="'text-' + ${row.performanceColor}"
                                     th:text="${row.averageGrade}">0.0</h4>
                             </div>
                         </td>
 
                         <td class="text-end pe-4">
-                            <a th:href="@{/teacher/dashboard(enrollmentId=${row.enrollmentId})}" 
+                            <a th:href="@{/teacher/dashboard(enrollmentId=${row.enrollmentId})}"
                                class="btn btn-sm btn-light border text-muted rounded-pill px-3 hover-primary"
                                title="Відкрити детальний журнал">
                                 <i class="fas fa-external-link-alt"></i>
                             </a>
+                        </td>
+                    </tr>
+                    <tr th:if="${gradebook == null || #lists.isEmpty(gradebook)}">
+                        <td colspan="5" class="text-center py-5 text-muted">
+                            <i class="fas fa-folder-open fa-2x mb-3 text-light"></i>
+                            <p class="mb-0">Записів за обраними параметрами немає</p>
                         </td>
                     </tr>
                 </tbody>

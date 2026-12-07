@@ -254,6 +254,21 @@
             overflow-y: auto;
         }
 
+        .schedule-slot-card {
+            background-color: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-left: 4px solid #4f46e5;
+            border-radius: 12px;
+            padding: 0.85rem 1rem;
+            transition: background-color 0.15s ease, border-color 0.15s ease;
+        }
+
+        .schedule-slot-card:hover {
+            background-color: #f1f5f9;
+            border-color: #cbd5e1;
+            border-left-color: #4f46e5;
+        }
+
         .badge-parent { background-color: #f3e8ff; color: #7e22ce; border: 1px solid #d8b4fe; }
         .badge-group { background-color: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; }
 
@@ -363,6 +378,24 @@
                 </span>
                 <span class="sidebar-counter tabular-nums" th:text="${totalEnrollments}">0</span>
             </a>
+            <a th:href="@{/admin/dashboard(activeTab='schedule')}" class="sidebar-link"
+               th:classappend="${currentTab == 'schedule' ? 'active' : ''}">
+                <span class="sidebar-link-left">
+                    <i class="fas fa-calendar-alt"></i>
+                    <span>Розклад</span>
+                </span>
+                <span class="sidebar-counter tabular-nums" th:text="${scheduleSlots != null ? #lists.size(scheduleSlots) : 0}">0</span>
+            </a>
+            <a th:href="@{/admin/dashboard(activeTab='substitutions')}" class="sidebar-link"
+               th:classappend="${currentTab == 'substitutions' ? 'active' : ''}">
+                <span class="sidebar-link-left">
+                    <i class="fas fa-user-clock"></i>
+                    <span>Заміни вчителів</span>
+                </span>
+                <span th:if="${activeSubstitutionsTodayCount != null && activeSubstitutionsTodayCount > 0}"
+                      class="sidebar-counter bg-warning text-dark tabular-nums"
+                      th:text="${activeSubstitutionsTodayCount}">0</span>
+            </a>
             <a th:href="@{/admin/dashboard(activeTab='subjects')}" class="sidebar-link"
                th:classappend="${currentTab == 'subjects' ? 'active' : ''}">
                 <span class="sidebar-link-left">
@@ -420,6 +453,8 @@
                         <span th:if="${currentTab == 'users'}">Управління користувачами</span>
                         <span th:if="${currentTab == 'groups'}" th:text="${school != null ? school.groupLabel : 'Класи та групи'}">Класи та групи</span>
                         <span th:if="${currentTab == 'enrollments'}">Навчальний план та призначення</span>
+                        <span th:if="${currentTab == 'schedule'}">Розклад занять</span>
+                        <span th:if="${currentTab == 'substitutions'}">Тимчасові заміни вчителів</span>
                         <span th:if="${currentTab == 'subjects'}">Перелік предметів і дисциплін</span>
                         <span th:if="${currentTab == 'settings'}">Налаштування профілю закладу</span>
                         <span th:if="${currentTab == 'audit'}">Журнал подій та аудиту</span>
@@ -449,6 +484,31 @@
                 <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert"></button>
             </div>
 
+            <div class="alert alert-danger shadow-sm border-0 rounded-3 d-flex align-items-center mb-4" role="alert"
+                 th:if="${param.error != null && (param.error[0] == 'time_conflict' || param.error[0] == 'invalid_slot' || param.error[0] == 'not_found')}">
+                <i class="fas fa-exclamation-triangle fa-lg me-3"></i>
+                <div>
+                    <strong>Помилка розкладу!</strong>
+                    <span th:if="${param.error[0] == 'time_conflict'}">Виявлено перетин часу для обраного викладача, групи/учня або аудиторії.</span>
+                    <span th:if="${param.error[0] == 'invalid_slot'}">Некоректний часовий інтервал або призначення курсу.</span>
+                    <span th:if="${param.error[0] == 'not_found'}">Запис слоту розкладу або курсу не знайдено.</span>
+                </div>
+                <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert"></button>
+            </div>
+
+            <div class="alert alert-danger shadow-sm border-0 rounded-3 d-flex align-items-center mb-4" role="alert"
+                 th:if="${param.error != null && (param.error[0] == 'sub_same_teacher' || param.error[0] == 'sub_dates' || param.error[0] == 'sub_overlap' || param.error[0] == 'sub_invalid')}">
+                <i class="fas fa-exclamation-triangle fa-lg me-3"></i>
+                <div>
+                    <strong>Помилка призначення заміни!</strong>
+                    <span th:if="${param.error[0] == 'sub_same_teacher'}">Вчитель на заміну не може збігатися з основним викладачем курсу.</span>
+                    <span th:if="${param.error[0] == 'sub_dates'}">Дата завершення заміни не може бути раніше дати початку.</span>
+                    <span th:if="${param.error[0] == 'sub_overlap'}">На вказані дати для цього курсу вже існує активна заміна.</span>
+                    <span th:if="${param.error[0] == 'sub_invalid'}">Обрано некоректний курс або викладача.</span>
+                </div>
+                <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert"></button>
+            </div>
+
             <div class="alert alert-success shadow-sm border-0 rounded-3 d-flex align-items-center mb-4" role="alert"
                  th:if="${param.saved != null}">
                 <i class="fas fa-check-circle fa-lg me-3"></i>
@@ -457,10 +517,13 @@
                     <span th:if="${param.saved[0] == 'school'}">Загальні налаштування та термінологію закладу оновлено.</span>
                     <span th:if="${param.saved[0] == 'lesson_type'}">Довідник видів занять оновлено.</span>
                     <span th:if="${param.saved[0] == 'group_type'}">Довідник типів навчальних груп оновлено.</span>
+                    <span th:if="${param.saved[0] == 'schedule'}">Слот розкладу успішно збережено.</span>
+                    <span th:if="${param.saved[0] == 'substitution'}">Заміну призначено! Вчитель-замісник отримав тимчасовий доступ до журналу на вказаний період.</span>
                 </div>
                 <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert"></button>
             </div>
 
+            <!-- TAB: ANALYTICS -->
             <div th:if="${currentTab == 'analytics'}">
                 <div class="row g-3 mb-4">
                     <div class="col-xl-3 col-md-6">
@@ -736,6 +799,7 @@
                 </div>
             </div>
 
+            <!-- TAB: PERFORMANCE -->
             <div th:if="${currentTab == 'performance'}">
                 <div class="modern-card p-4 mb-4">
                     <form th:action="@{/admin/dashboard}" method="get" class="row g-2 align-items-end">
@@ -798,6 +862,7 @@
                 </div>
             </div>
 
+            <!-- TAB: USERS -->
             <div th:if="${currentTab == 'users'}">
                 <div class="modern-card p-4 mb-4">
                     <div class="d-flex justify-content-between align-items-end flex-wrap gap-3">
@@ -880,6 +945,7 @@
                 </div>
             </div>
 
+            <!-- TAB: GROUPS -->
             <div th:if="${currentTab == 'groups'}">
                 <div class="modern-card p-4 mb-4">
                     <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
@@ -994,6 +1060,7 @@
                 </div>
             </div>
 
+            <!-- TAB: ENROLLMENTS -->
             <div th:if="${currentTab == 'enrollments'}">
                 <div class="modern-card p-4 mb-4">
                     <div class="d-flex justify-content-between align-items-end flex-wrap gap-3">
@@ -1072,6 +1139,13 @@
                                     <td><span class="badge bg-light text-dark border"><i class="fas fa-book me-1"></i> <span th:text="${en.subject.name}"></span></span></td>
                                     <td class="text-end pe-4">
                                         <div class="d-flex gap-2 justify-content-end">
+                                            <button class="btn btn-sm btn-outline-warning rounded-circle shadow-sm btn-edit"
+                                                    th:data-enrollment-id="${en.id}"
+                                                    th:data-teacher-id="${en.teacher.id}"
+                                                    onclick="openNewSubstitutionModal(this)"
+                                                    title="Призначити заміну вчителя">
+                                                <i class="fas fa-user-clock fa-sm"></i>
+                                            </button>
                                             <button class="btn btn-sm btn-outline-primary rounded-circle shadow-sm btn-edit"
                                                     th:data-id="${en.id}"
                                                     th:data-is-group="${en.groupEnrollment}"
@@ -1079,8 +1153,12 @@
                                                     th:data-group="${en.studyGroup != null ? en.studyGroup.id : ''}"
                                                     th:data-teacher="${en.teacher.id}"
                                                     th:data-subject="${en.subject.id}"
-                                                    onclick="editEnrollment(this)"><i class="fas fa-pen fa-sm"></i></button>
-                                            <button class="btn btn-sm btn-outline-danger rounded-circle shadow-sm btn-edit" th:data-id="${en.id}" onclick="confirmDeleteEnrollment(this)"><i class="fas fa-trash-alt fa-sm"></i></button>
+                                                    onclick="editEnrollment(this)"
+                                                    title="Редагувати призначення"><i class="fas fa-pen fa-sm"></i></button>
+                                            <button class="btn btn-sm btn-outline-danger rounded-circle shadow-sm btn-edit"
+                                                    th:data-id="${en.id}"
+                                                    onclick="confirmDeleteEnrollment(this)"
+                                                    title="Видалити призначення"><i class="fas fa-trash-alt fa-sm"></i></button>
                                         </div>
                                     </td>
                                 </tr>
@@ -1090,6 +1168,326 @@
                 </div>
             </div>
 
+            <!-- TAB: SCHEDULE -->
+            <div th:if="${currentTab == 'schedule'}"
+                 th:with="weekDaysList=${daysOfWeek != null ? daysOfWeek : T(java.time.DayOfWeek).values()},
+                          dayLabels=${ {'MONDAY': 'Понеділок', 'TUESDAY': 'Вівторок', 'WEDNESDAY': 'Середа', 'THURSDAY': 'Четвер', 'FRIDAY': 'П’ятниця', 'SATURDAY': 'Субота', 'SUNDAY': 'Неділя'} }">
+                <div class="modern-card p-4 mb-4">
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
+                        <div>
+                            <h5 class="mb-1 fw-bold">
+                                <i class="fas fa-calendar-alt me-2 text-primary"></i>Тижневий розклад занять
+                            </h5>
+                            <p class="text-muted small mb-0">
+                                Система автоматично перевіряє перетини часу за викладачем, групою/учнем та аудиторією
+                            </p>
+                        </div>
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                            <div class="position-relative">
+                                <input type="text" id="scheduleSearchInput"
+                                       class="form-control bg-light border-0 rounded-pill ps-3 pe-4 shadow-sm"
+                                       style="min-width: 240px;"
+                                       placeholder="Фільтр за групою, вчителем, каб..."
+                                       oninput="filterScheduleSlots()">
+                            </div>
+                            <button class="btn btn-primary btn-lg rounded-pill shadow-sm px-4" onclick="openNewScheduleSlotModal()">
+                                <i class="fas fa-plus-circle me-2"></i>Додати слот
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row g-4">
+                    <div class="col-xl-6" th:each="day : ${weekDaysList}">
+                        <div class="modern-card h-100 d-flex flex-column"
+                             th:with="daySlots=${scheduleSlots != null ? scheduleSlots.?[dayOfWeek == #root.day] : {}}">
+                            <div class="p-4 pb-3 border-bottom d-flex justify-content-between align-items-center">
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="fw-bold text-dark fs-6" th:text="${dayLabels[day.name()] ?: day.name()}">День тижня</span>
+                                    <span class="badge bg-light text-dark border rounded-pill px-2.5 py-1 tabular-nums"
+                                          th:text="${#lists.size(daySlots)}">0</span>
+                                </div>
+                                <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3"
+                                        th:data-day="${day.name()}"
+                                        onclick="openNewScheduleSlotModal(this.getAttribute('data-day'))">
+                                    <i class="fas fa-plus me-1"></i>Слот
+                                </button>
+                            </div>
+
+                            <div class="p-3 flex-grow-1">
+                                <div th:if="${#lists.isEmpty(daySlots)}" class="text-center py-4 text-muted small">
+                                    Занять на цей день не заплановано
+                                </div>
+
+                                <div th:each="slot : ${daySlots}" class="schedule-slot-card mb-2.5">
+                                    <div class="d-flex justify-content-between align-items-start gap-2">
+                                        <div class="min-w-0">
+                                            <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
+                                                <span class="badge bg-primary rounded-pill px-2.5 py-1 tabular-nums">
+                                                    <i class="far fa-clock me-1"></i>
+                                                    <span th:text="${#temporals.format(slot.startTime, 'HH:mm')} + ' – ' + ${#temporals.format(slot.endTime, 'HH:mm')}">08:30 – 09:15</span>
+                                                </span>
+                                                <span th:if="${slot.lessonNumber != null}" class="badge bg-light text-dark border rounded-pill tabular-nums"
+                                                      th:text="'№' + ${slot.lessonNumber}">№1</span>
+                                                <span th:if="${slot.room != null && !#strings.isEmpty(slot.room)}" class="badge bg-info bg-opacity-10 text-info border border-info rounded-pill">
+                                                    <i class="fas fa-door-open me-1"></i><span th:text="${slot.room}">Каб. 101</span>
+                                                </span>
+                                                <span class="badge bg-secondary bg-opacity-10 text-secondary border rounded-pill"
+                                                      th:text="${slot.lessonType}">PRACTICAL</span>
+                                            </div>
+
+                                            <div class="fw-bold text-dark" style="font-size: 0.95rem;">
+                                                <span th:text="${slot.enrollment.targetDisplayName}">Група / Учень</span>
+                                                <span class="text-muted mx-1">—</span>
+                                                <span class="text-primary" th:text="${slot.enrollment.subject.name}">Предмет</span>
+                                            </div>
+
+                                            <div class="small text-secondary mt-1">
+                                                <i class="fas fa-chalkboard-teacher me-1 text-warning"></i>
+                                                <span th:text="${slot.enrollment.teacher.fullName}">Викладач</span>
+                                                <span th:if="${slot.validFrom != null || slot.validTo != null}" class="text-muted ms-2 tabular-nums">
+                                                    · Діє:
+                                                    <span th:text="${slot.validFrom != null ? #temporals.format(slot.validFrom, 'dd.MM.yyyy') : 'початок'}"></span>
+                                                    –
+                                                    <span th:text="${slot.validTo != null ? #temporals.format(slot.validTo, 'dd.MM.yyyy') : 'безстроково'}"></span>
+                                                </span>
+                                            </div>
+                                        </div>
+
+                                        <div class="d-flex gap-1.5 flex-shrink-0">
+                                            <button type="button" class="btn btn-sm btn-outline-primary rounded-circle shadow-sm btn-edit"
+                                                    th:data-id="${slot.id}"
+                                                    th:data-enrollment-id="${slot.enrollment.id}"
+                                                    th:data-day="${slot.dayOfWeek.name()}"
+                                                    th:data-start="${#temporals.format(slot.startTime, 'HH:mm')}"
+                                                    th:data-end="${#temporals.format(slot.endTime, 'HH:mm')}"
+                                                    th:data-lesson-number="${slot.lessonNumber != null ? slot.lessonNumber : ''}"
+                                                    th:data-room="${slot.room != null ? slot.room : ''}"
+                                                    th:data-lesson-type="${slot.lessonType != null ? slot.lessonType : 'PRACTICAL'}"
+                                                    th:data-valid-from="${slot.validFrom != null ? slot.validFrom.toString() : ''}"
+                                                    th:data-valid-to="${slot.validTo != null ? slot.validTo.toString() : ''}"
+                                                    onclick="editScheduleSlot(this)"
+                                                    title="Редагувати слот">
+                                                <i class="fas fa-pen fa-sm"></i>
+                                            </button>
+                                            <form th:action="@{/admin/schedule/delete}" method="post" class="d-inline"
+                                                  onsubmit="return confirm('Видалити цей слот з розкладу?');">
+                                                <input type="hidden" name="id" th:value="${slot.id}">
+                                                <button type="submit" class="btn btn-sm btn-outline-danger rounded-circle shadow-sm btn-edit"
+                                                        title="Видалити слот">
+                                                    <i class="fas fa-trash fa-sm"></i>
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB: SUBSTITUTIONS -->
+            <div th:if="${currentTab == 'substitutions'}">
+                <div class="row g-3 mb-4">
+                    <div class="col-md-4">
+                        <div class="kpi-card">
+                            <div class="d-flex justify-content-between align-items-start mb-2">
+                                <span class="text-uppercase fw-bold text-muted" style="font-size: 0.72rem; letter-spacing: 0.04em;">Активні заміни сьогодні</span>
+                                <div class="kpi-icon-box bg-warning bg-opacity-10 text-warning">
+                                    <i class="fas fa-user-clock"></i>
+                                </div>
+                            </div>
+                            <div class="h2 fw-extrabold mb-0 text-dark tabular-nums" th:text="${activeSubstitutionsTodayCount ?: 0}">0</div>
+                            <div class="text-muted small mt-2">Вчителі-замісники мають відкритий доступ до журналів</div>
+                        </div>
+                    </div>
+
+                    <div class="col-md-4">
+                        <div class="kpi-card">
+                            <div class="d-flex justify-content-between align-items-start mb-2">
+                                <span class="text-uppercase fw-bold text-muted" style="font-size: 0.72rem; letter-spacing: 0.04em;">Заплановані заміни</span>
+                                <div class="kpi-icon-box bg-info bg-opacity-10 text-info">
+                                    <i class="fas fa-calendar-plus"></i>
+                                </div>
+                            </div>
+                            <div class="h2 fw-extrabold mb-0 text-dark tabular-nums" th:text="${upcomingSubstitutionsCount ?: 0}">0</div>
+                            <div class="text-muted small mt-2">Очікують настання дати початку</div>
+                        </div>
+                    </div>
+
+                    <div class="col-md-4">
+                        <div class="kpi-card">
+                            <div class="d-flex justify-content-between align-items-start mb-2">
+                                <span class="text-uppercase fw-bold text-muted" style="font-size: 0.72rem; letter-spacing: 0.04em;">Проведено занять на заміні</span>
+                                <div class="kpi-icon-box bg-success bg-opacity-10 text-success">
+                                    <i class="fas fa-chalkboard-teacher"></i>
+                                </div>
+                            </div>
+                            <div class="h2 fw-extrabold mb-0 text-dark tabular-nums" th:text="${totalConductedSubLessonsAll ?: 0}">0</div>
+                            <div class="text-muted small mt-2">Зафіксовано в журналах за всіма замінами</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="modern-card p-4 mb-4">
+                    <div class="d-flex justify-content-between align-items-end flex-wrap gap-3">
+                        <form th:action="@{/admin/dashboard}" method="get" class="row g-2 align-items-end flex-grow-1">
+                            <input type="hidden" name="activeTab" value="substitutions">
+                            <div class="col-md-4">
+                                <label class="small text-muted fw-bold ms-2 mb-1">Статус заміни</label>
+                                <select name="subStatusFilter" class="form-select bg-light border-0 rounded-pill ps-3 shadow-sm filter-input" onchange="this.form.submit()">
+                                    <option value="">Усі заміни</option>
+                                    <option value="ACTIVE" th:selected="${subStatusFilter == 'ACTIVE'}">Активні зараз</option>
+                                    <option value="UPCOMING" th:selected="${subStatusFilter == 'UPCOMING'}">Заплановані</option>
+                                    <option value="FINISHED" th:selected="${subStatusFilter == 'FINISHED'}">Завершені / Скасовані</option>
+                                </select>
+                            </div>
+                            <div class="col-md-5">
+                                <label class="small text-muted fw-bold ms-2 mb-1">Викладач (основний або замісник)</label>
+                                <select name="subTeacherFilter" class="form-select bg-light border-0 rounded-pill ps-3 shadow-sm filter-input" onchange="this.form.submit()">
+                                    <option value="">Усі викладачі</option>
+                                    <option th:each="tc : ${allTeachers}" th:value="${tc.id}" th:text="${tc.fullName}" th:selected="${tc.id == subTeacherFilter}"></option>
+                                </select>
+                            </div>
+                            <div class="col-md-3 d-flex gap-2">
+                                <a th:href="@{/admin/dashboard(activeTab='substitutions')}" class="btn btn-light border rounded-pill shadow-sm d-flex align-items-center justify-content-center filter-input px-3" title="Скинути фільтри">
+                                    <i class="fas fa-sync-alt me-1"></i> Скинути
+                                </a>
+                            </div>
+                        </form>
+                        <button class="btn btn-primary btn-lg rounded-pill shadow-sm px-4" onclick="openNewSubstitutionModal()">
+                            <i class="fas fa-plus-circle me-2"></i>Призначити заміну
+                        </button>
+                    </div>
+                </div>
+
+                <div class="modern-card overflow-hidden mb-4">
+                    <div class="p-4 pb-3 border-bottom bg-white">
+                        <h5 class="fw-bold mb-0"><i class="fas fa-exchange-alt me-2 text-primary"></i>Журнал тимчасових замін</h5>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="bg-light">
+                                <tr>
+                                    <th class="ps-4">Період</th>
+                                    <th>Клас / Учень та предмет</th>
+                                    <th>Основний вчитель</th>
+                                    <th>Вчитель на заміні</th>
+                                    <th>Причина</th>
+                                    <th class="text-center">Проведено занять</th>
+                                    <th class="text-center">Статус</th>
+                                    <th class="text-end pe-4">Дії</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr th:each="sub : ${substitutions}"
+                                    th:classappend="${!sub.isActive || sub.expired} ? 'table-light text-muted' : ''">
+                                    <td class="ps-4 tabular-nums">
+                                        <div class="fw-bold text-dark" th:if="${sub.singleDay}"
+                                             th:text="${#temporals.format(sub.startDate, 'dd.MM.yyyy')}">07.12.2026</div>
+                                        <div class="fw-bold text-dark" th:unless="${sub.singleDay}"
+                                             th:text="${#temporals.format(sub.startDate, 'dd.MM.yyyy')} + ' – ' + ${#temporals.format(sub.endDate, 'dd.MM.yyyy')}">07.12.2026 – 12.12.2026</div>
+                                        <small class="text-muted" th:text="${sub.singleDay ? 'Один день' : 'Діапазон дат'}">Діапазон дат</small>
+                                    </td>
+                                    <td>
+                                        <div class="fw-bold text-dark" th:text="${sub.enrollment.targetDisplayName}">1-А клас</div>
+                                        <span class="badge bg-light text-dark border mt-1" th:text="${sub.enrollment.subject.name}">Предмет</span>
+                                    </td>
+                                    <td>
+                                        <span class="text-secondary" th:text="${sub.originalTeacher.fullName}">Основний вчитель</span>
+                                    </td>
+                                    <td>
+                                        <span class="fw-bold text-primary">
+                                            <i class="fas fa-user-check me-1"></i>
+                                            <span th:text="${sub.substituteTeacher.fullName}">Замісник</span>
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <span class="small" th:text="${sub.reason ?: '—'}">Лікарняний</span>
+                                    </td>
+                                    <td class="text-center tabular-nums">
+                                        <span class="badge bg-primary bg-opacity-10 text-primary border border-primary rounded-pill px-3"
+                                              th:text="${subConductedLessonsMap != null ? (subConductedLessonsMap.get(sub.id) ?: 0) : 0}">0</span>
+                                    </td>
+                                    <td class="text-center">
+                                        <span th:if="${sub.currentlyActive}" class="badge bg-success rounded-pill">Активна зараз</span>
+                                        <span th:if="${sub.upcoming}" class="badge bg-info text-dark rounded-pill">Запланована</span>
+                                        <span th:if="${sub.isActive && sub.expired}" class="badge bg-secondary rounded-pill">Завершена</span>
+                                        <span th:if="${!sub.isActive}" class="badge bg-danger bg-opacity-10 text-danger border border-danger rounded-pill">Скасована</span>
+                                    </td>
+                                    <td class="text-end pe-4">
+                                        <div class="d-flex gap-2 justify-content-end">
+                                            <form th:if="${sub.currentlyActive || sub.upcoming}"
+                                                  th:action="@{/admin/substitution/cancel}" method="post" class="d-inline"
+                                                  onsubmit="return confirm('Завершити або скасувати цю заміну?');">
+                                                <input type="hidden" name="id" th:value="${sub.id}">
+                                                <button type="submit" class="btn btn-sm btn-outline-warning rounded-pill px-3 shadow-sm" title="Завершити заміну">
+                                                    <i class="fas fa-stop-circle me-1"></i> Завершити
+                                                </button>
+                                            </form>
+                                            <form th:action="@{/admin/substitution/delete}" method="post" class="d-inline"
+                                                  onsubmit="return confirm('Видалити запис про заміну? Історія проведених уроків у журналі збережеться.');">
+                                                <input type="hidden" name="id" th:value="${sub.id}">
+                                                <button type="submit" class="btn btn-sm btn-outline-danger rounded-circle shadow-sm btn-edit" title="Видалити запис">
+                                                    <i class="fas fa-trash fa-sm"></i>
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                </tr>
+                                <tr th:if="${substitutions == null || #lists.isEmpty(substitutions)}">
+                                    <td colspan="8" class="text-center py-5 text-muted">
+                                        <i class="fas fa-user-clock fa-2x mb-3 text-light"></i>
+                                        <p class="mb-0">Записів про заміни вчителів за обраними параметрами немає</p>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="modern-card overflow-hidden">
+                    <div class="p-4 pb-3 border-bottom bg-white">
+                        <h5 class="fw-bold mb-0"><i class="fas fa-calculator me-2 text-success"></i>Зведений облік годин заміни по викладачах</h5>
+                        <small class="text-muted">Автоматичний підрахунок проведених на заміні занять для звітності та тарифікації</small>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="bg-light">
+                                <tr>
+                                    <th class="ps-4">Викладач-замісник</th>
+                                    <th>Спеціалізація</th>
+                                    <th class="text-center">Активних замін зараз</th>
+                                    <th class="text-center">Проведено за поточний місяць</th>
+                                    <th class="text-center">Всього проведено на заміні</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr th:each="tsum : ${teacherSubSummaries}">
+                                    <td class="ps-4 fw-bold text-dark" th:text="${tsum.teacherName}">ПІБ викладача</td>
+                                    <td class="text-muted small" th:text="${tsum.specialization}">Спеціалізація</td>
+                                    <td class="text-center tabular-nums">
+                                        <span class="badge bg-warning bg-opacity-10 text-dark border border-warning rounded-pill px-3"
+                                              th:text="${tsum.activeSubstitutionsCount}">0</span>
+                                    </td>
+                                    <td class="text-center tabular-nums">
+                                        <span class="fw-bold text-success fs-6" th:text="${tsum.currentMonthLessonsCount}">0</span>
+                                    </td>
+                                    <td class="text-center tabular-nums">
+                                        <span class="fw-bold text-dark" th:text="${tsum.totalSubstitutedLessonsCount}">0</span>
+                                    </td>
+                                </tr>
+                                <tr th:if="${teacherSubSummaries == null || #lists.isEmpty(teacherSubSummaries)}">
+                                    <td colspan="5" class="text-center py-4 text-muted">Ще немає зафіксованих занять, проведених на заміні</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB: SUBJECTS -->
             <div th:if="${currentTab == 'subjects'}">
                 <div class="modern-card p-4 mb-4">
                     <div class="d-flex justify-content-between align-items-center">
@@ -1133,6 +1531,7 @@
                 </div>
             </div>
 
+            <!-- TAB: SETTINGS -->
             <div th:if="${currentTab == 'settings'}">
                 <div class="row g-4 mb-4">
                     <div class="col-12">
@@ -1332,6 +1731,7 @@
                 </div>
             </div>
 
+            <!-- TAB: AUDIT -->
             <div th:if="${currentTab == 'audit'}">
                 <div class="modern-card overflow-hidden">
                     <div class="p-4 pb-3 border-bottom bg-white">
@@ -1365,6 +1765,7 @@
     </div>
 </div>
 
+<!-- MODAL: USER -->
 <div class="modal fade" id="userModal" tabindex="-1">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content border-0 shadow-lg rounded-4">
@@ -1390,6 +1791,7 @@
     </div>
 </div>
 
+<!-- MODAL: GROUP -->
 <div class="modal fade" id="groupModal" tabindex="-1">
     <div class="modal-dialog modal-dialog-centered modal-lg">
         <div class="modal-content border-0 shadow-lg rounded-4">
@@ -1451,6 +1853,7 @@
     </div>
 </div>
 
+<!-- MODAL: SUBJECT -->
 <div class="modal fade" id="subjectModal" tabindex="-1">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content border-0 shadow-lg rounded-4">
@@ -1480,6 +1883,7 @@
     </div>
 </div>
 
+<!-- MODAL: ENROLLMENT -->
 <div class="modal fade" id="enrollmentModal" tabindex="-1">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content border-0 shadow-lg rounded-4">
@@ -1539,6 +1943,171 @@
     </div>
 </div>
 
+<!-- MODAL: SCHEDULE SLOT -->
+<div class="modal fade" id="scheduleSlotModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-header border-0 pb-0 px-4 pt-4">
+                <h5 class="modal-title fw-bold" id="scheduleSlotModalTitle">Новий слот розкладу</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-4">
+                <form th:action="@{/admin/schedule/save}" method="post" id="scheduleSlotForm">
+                    <input type="hidden" id="slotId" name="id">
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-muted text-uppercase">Курс (Група / Учень — Предмет — Вчитель)</label>
+                        <select id="slotEnrollmentId" name="enrollmentId" class="form-select bg-light border-0" required>
+                            <option value="">-- Оберіть курс --</option>
+                            <option th:each="en : ${allEnrollmentsList != null ? allEnrollmentsList : enrollments}"
+                                    th:value="${en.id}"
+                                    th:text="${en.targetDisplayName} + ' — ' + ${en.subject.name} + ' (' + ${en.teacher.fullName} + ')'"></option>
+                        </select>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold text-muted text-uppercase">День тижня</label>
+                            <select id="slotDayOfWeek" name="dayOfWeek" class="form-select bg-light border-0" required>
+                                <option value="MONDAY">Понеділок</option>
+                                <option value="TUESDAY">Вівторок</option>
+                                <option value="WEDNESDAY">Середа</option>
+                                <option value="THURSDAY">Четвер</option>
+                                <option value="FRIDAY">П’ятниця</option>
+                                <option value="SATURDAY">Субота</option>
+                                <option value="SUNDAY">Неділя</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold text-muted text-uppercase">Початок</label>
+                            <input type="time" id="slotStartTime" name="startTime" class="form-control bg-light border-0 tabular-nums" value="08:30" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold text-muted text-uppercase">Завершення</label>
+                            <input type="time" id="slotEndTime" name="endTime" class="form-control bg-light border-0 tabular-nums" value="09:15" required>
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold text-muted text-uppercase">№ заняття</label>
+                            <input type="number" id="slotLessonNumber" name="lessonNumber" min="1" max="20" class="form-control bg-light border-0 tabular-nums" placeholder="1">
+                        </div>
+                        <div class="col-md-5">
+                            <label class="form-label small fw-bold text-muted text-uppercase">Аудиторія / Кабінет</label>
+                            <input type="text" id="slotRoom" name="room" class="form-control bg-light border-0" placeholder="Напр: Каб. 204 або Зал №1">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold text-muted text-uppercase">Тип заняття</label>
+                            <input type="text" id="slotLessonType" name="lessonType" list="slotLessonTypesList" class="form-control bg-light border-0" value="PRACTICAL" required>
+                            <datalist id="slotLessonTypesList">
+                                <option value="PRACTICAL"></option>
+                                <option value="LECTURE"></option>
+                                <option value="GROUP"></option>
+                                <option value="INDIVIDUAL"></option>
+                                <option th:each="lessonTypeItem : ${ltList}" th:value="${lessonTypeItem.code}"></option>
+                            </datalist>
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold text-muted text-uppercase">Діє з (необов'язково)</label>
+                            <input type="date" id="slotValidFrom" name="validFrom" class="form-control bg-light border-0 tabular-nums">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold text-muted text-uppercase">Діє до (необов'язково)</label>
+                            <input type="date" id="slotValidTo" name="validTo" class="form-control bg-light border-0 tabular-nums">
+                        </div>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary w-100 rounded-pill py-3 fw-bold shadow-sm">
+                        <i class="fas fa-save me-2"></i>Зберегти слот розкладу
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL: SUBSTITUTION -->
+<div class="modal fade" id="substitutionModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-header border-0 pb-0 px-4 pt-4">
+                <h5 class="modal-title fw-bold">Призначити заміну вчителя</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-4">
+                <form th:action="@{/admin/substitution/save}" method="post" id="substitutionForm">
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-muted text-uppercase">Курс (Група / Учень — Предмет — Основний вчитель)</label>
+                        <select id="subEnrollmentId" name="enrollmentId" class="form-select bg-light border-0" required onchange="filterSubstituteTeachers()">
+                            <option value="">-- Оберіть курс для заміни --</option>
+                            <option th:each="en : ${allEnrollmentsList != null ? allEnrollmentsList : enrollments}"
+                                    th:value="${en.id}"
+                                    th:data-teacher-id="${en.teacher.id}"
+                                    th:text="${en.targetDisplayName} + ' — ' + ${en.subject.name} + ' (' + ${en.teacher.fullName} + ')'"></option>
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-muted text-uppercase">Хто проводить заняття (Вчитель на заміну)</label>
+                        <select id="subTeacherId" name="substituteTeacherId" class="form-select bg-light border-0" required>
+                            <option value="">-- Оберіть викладача-замісника --</option>
+                            <option th:each="tc : ${allTeachers}"
+                                    th:value="${tc.id}"
+                                    th:text="${tc.fullName} + (${tc.specialization != null} ? ' (' + ${tc.specialization} + ')' : '')"></option>
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-muted text-uppercase d-block">Тривалість заміни</label>
+                        <div class="btn-group w-100" role="group">
+                            <input type="radio" class="btn-check" name="subDurationType" id="subSingleDay" value="SINGLE" checked onchange="toggleSubstitutionDates()">
+                            <label class="btn btn-outline-primary fw-bold" for="subSingleDay">Конкретний день</label>
+
+                            <input type="radio" class="btn-check" name="subDurationType" id="subDateRange" value="RANGE" onchange="toggleSubstitutionDates()">
+                            <label class="btn btn-outline-primary fw-bold" for="subDateRange">Період (діапазон дат)</label>
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6" id="subStartCol">
+                            <label class="form-label small fw-bold text-muted text-uppercase" id="subStartLabel">Дата заняття</label>
+                            <input type="date" id="subStartDate" name="startDate" class="form-control bg-light border-0 tabular-nums"
+                                   th:value="${todayIsoDate}" required onchange="syncSingleDayEndDate()">
+                        </div>
+                        <div class="col-md-6" id="subEndCol" style="display: none;">
+                            <label class="form-label small fw-bold text-muted text-uppercase">Дата завершення</label>
+                            <input type="date" id="subEndDate" name="endDate" class="form-control bg-light border-0 tabular-nums"
+                                   th:value="${todayIsoDate}">
+                        </div>
+                    </div>
+
+                    <div class="mb-4">
+                        <label class="form-label small fw-bold text-muted text-uppercase">Причина заміни</label>
+                        <input type="text" id="subReason" name="reason" list="subReasonsList" class="form-control bg-light border-0"
+                               placeholder="Напр: Лікарняний або Курси підвищення кваліфікації" required>
+                        <datalist id="subReasonsList">
+                            <option value="Лікарняний"></option>
+                            <option value="Курси підвищення кваліфікації"></option>
+                            <option value="Відрядження"></option>
+                            <option value="Сімейні обставини"></option>
+                            <option value="Участь у конкурсі / заході"></option>
+                        </datalist>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary w-100 rounded-pill py-3 fw-bold shadow-sm">
+                        <i class="fas fa-check-circle me-2"></i>Підтвердити заміну
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL: LESSON TYPE -->
 <div class="modal fade" id="lessonTypeModal" tabindex="-1">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content border-0 shadow-lg rounded-4">
@@ -1607,6 +2176,7 @@
     </div>
 </div>
 
+<!-- MODAL: GROUP TYPE -->
 <div class="modal fade" id="groupTypeModal" tabindex="-1">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content border-0 shadow-lg rounded-4">
@@ -1657,6 +2227,7 @@
     </div>
 </div>
 
+<!-- MODAL: DELETE -->
 <div class="modal fade" id="deleteModal" tabindex="-1">
     <div class="modal-dialog modal-dialog-centered"><div class="modal-content border-0 shadow-lg rounded-4"><div class="modal-body p-5 text-center"><div class="mb-4"><div class="d-inline-flex align-items-center justify-content-center rounded-circle bg-danger bg-opacity-10 text-danger icon-circle-xl"><i class="fas fa-trash-alt fa-3x"></i></div></div><h4 class="fw-bold mb-3">Видалити запис?</h4><p class="text-muted mb-4">Цю дію неможливо відмінити.</p><form id="deleteForm" method="post" th:action="@{/admin/user/delete}"><input type="hidden" id="deleteRecordId" name="id"><div id="reassignBlock" class="reassign-box p-3 rounded-3 mb-4 text-start" style="display: none;"><label class="form-label small fw-bold text-warning text-uppercase mb-2"><i class="fas fa-exchange-alt me-1"></i> Передати учнів/групи вчителю:</label><select name="reassignTeacherId" id="reassignTeacherId" class="form-select border-warning"><option value="" disabled selected>-- Оберіть наступника --</option><option th:each="t : ${allTeachers}" th:value="${t.id}" th:text="${t.fullName} + (${t.specialization != null} ? ' (' + ${t.specialization} + ')' : '')"></option></select><div class="form-text small mt-1 text-muted">Історія оцінок буде збережена і передана новому вчителю.</div></div><div class="d-flex justify-content-center gap-3"><button type="button" class="btn btn-light btn-lg rounded-pill px-4 fw-bold" data-bs-dismiss="modal">Скасувати</button><button type="submit" class="btn btn-danger btn-lg rounded-pill px-4 fw-bold shadow-sm">Видалити</button></div></form></div></div></div>
 </div>
@@ -1667,6 +2238,8 @@
     const groupModal = new bootstrap.Modal(document.getElementById('groupModal'));
     const subjectModal = new bootstrap.Modal(document.getElementById('subjectModal'));
     const enrollmentModal = new bootstrap.Modal(document.getElementById('enrollmentModal'));
+    const scheduleSlotModal = new bootstrap.Modal(document.getElementById('scheduleSlotModal'));
+    const substitutionModal = new bootstrap.Modal(document.getElementById('substitutionModal'));
     const lessonTypeModal = new bootstrap.Modal(document.getElementById('lessonTypeModal'));
     const groupTypeModal = new bootstrap.Modal(document.getElementById('groupTypeModal'));
     const deleteModal = new bootstrap.Modal(document.getElementById('deleteModal'));
@@ -1855,6 +2428,101 @@
         document.getElementById('reassignBlock').style.display = 'none';
         document.getElementById('reassignTeacherId').required = false;
         deleteModal.show();
+    }
+
+    function openNewScheduleSlotModal(defaultDay) {
+        document.getElementById('slotId').value = '';
+        document.getElementById('scheduleSlotForm').reset();
+        document.getElementById('slotDayOfWeek').value = defaultDay || 'MONDAY';
+        document.getElementById('slotStartTime').value = '08:30';
+        document.getElementById('slotEndTime').value = '09:15';
+        document.getElementById('slotLessonType').value = 'PRACTICAL';
+        document.getElementById('scheduleSlotModalTitle').innerText = 'Новий слот розкладу';
+        scheduleSlotModal.show();
+    }
+
+    function editScheduleSlot(btn) {
+        document.getElementById('slotId').value = btn.getAttribute('data-id');
+        document.getElementById('slotEnrollmentId').value = btn.getAttribute('data-enrollment-id');
+        document.getElementById('slotDayOfWeek').value = btn.getAttribute('data-day');
+        document.getElementById('slotStartTime').value = btn.getAttribute('data-start');
+        document.getElementById('slotEndTime').value = btn.getAttribute('data-end');
+        document.getElementById('slotLessonNumber').value = btn.getAttribute('data-lesson-number') || '';
+        document.getElementById('slotRoom').value = btn.getAttribute('data-room') || '';
+        document.getElementById('slotLessonType').value = btn.getAttribute('data-lesson-type') || 'PRACTICAL';
+        document.getElementById('slotValidFrom').value = btn.getAttribute('data-valid-from') || '';
+        document.getElementById('slotValidTo').value = btn.getAttribute('data-valid-to') || '';
+        document.getElementById('scheduleSlotModalTitle').innerText = 'Редагування слоту розкладу';
+        scheduleSlotModal.show();
+    }
+
+    function filterScheduleSlots() {
+        const input = document.getElementById('scheduleSearchInput');
+        if (!input) return;
+        const query = input.value.toLowerCase().trim();
+        const cards = document.querySelectorAll('.schedule-slot-card');
+        cards.forEach(card => {
+            const text = card.innerText.toLowerCase();
+            card.style.display = (!query || text.includes(query)) ? '' : 'none';
+        });
+    }
+
+    function openNewSubstitutionModal(btn) {
+        document.getElementById('substitutionForm').reset();
+        document.getElementById('subSingleDay').checked = true;
+        toggleSubstitutionDates();
+
+        if (btn) {
+            const enId = btn.getAttribute('data-enrollment-id');
+            if (enId) {
+                document.getElementById('subEnrollmentId').value = enId;
+            }
+        }
+        filterSubstituteTeachers();
+        substitutionModal.show();
+    }
+
+    function filterSubstituteTeachers() {
+        const enSelect = document.getElementById('subEnrollmentId');
+        const selectedOption = enSelect.options[enSelect.selectedIndex];
+        const origTeacherId = selectedOption ? selectedOption.getAttribute('data-teacher-id') : null;
+        const subTeacherSelect = document.getElementById('subTeacherId');
+
+        for (let i = 0; i < subTeacherSelect.options.length; i++) {
+            const opt = subTeacherSelect.options[i];
+            if (!opt.value) continue;
+            const isSame = (origTeacherId && opt.value === origTeacherId);
+            opt.disabled = isSame;
+            opt.style.display = isSame ? 'none' : '';
+            if (isSame && opt.selected) {
+                subTeacherSelect.value = '';
+            }
+        }
+    }
+
+    function toggleSubstitutionDates() {
+        const isRange = document.getElementById('subDateRange').checked;
+        const endCol = document.getElementById('subEndCol');
+        const endInput = document.getElementById('subEndDate');
+        const startLabel = document.getElementById('subStartLabel');
+
+        if (isRange) {
+            endCol.style.display = 'block';
+            endInput.required = true;
+            startLabel.innerText = 'Дата початку';
+        } else {
+            endCol.style.display = 'none';
+            endInput.required = false;
+            startLabel.innerText = 'Дата заняття';
+            syncSingleDayEndDate();
+        }
+    }
+
+    function syncSingleDayEndDate() {
+        const startVal = document.getElementById('subStartDate').value;
+        if (!document.getElementById('subDateRange').checked || !document.getElementById('subEndDate').value) {
+            document.getElementById('subEndDate').value = startVal;
+        }
     }
 
     function openNewLessonTypeModal() {

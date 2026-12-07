@@ -2,6 +2,7 @@ package com.musicschool.diary.controller;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
@@ -33,23 +34,27 @@ import com.musicschool.diary.entity.Enrollment;
 import com.musicschool.diary.entity.LessonRecord;
 import com.musicschool.diary.entity.LessonSession;
 import com.musicschool.diary.entity.ParentStudentLink;
+import com.musicschool.diary.entity.ScheduleSlot;
 import com.musicschool.diary.entity.School;
 import com.musicschool.diary.entity.SchoolGroupType;
 import com.musicschool.diary.entity.SchoolLessonType;
 import com.musicschool.diary.entity.SchoolType;
 import com.musicschool.diary.entity.StudyGroup;
 import com.musicschool.diary.entity.Subject;
+import com.musicschool.diary.entity.TeacherSubstitution;
 import com.musicschool.diary.entity.User;
 import com.musicschool.diary.repository.AuditLogRepository;
 import com.musicschool.diary.repository.EnrollmentRepository;
 import com.musicschool.diary.repository.LessonRecordRepository;
 import com.musicschool.diary.repository.LessonSessionRepository;
 import com.musicschool.diary.repository.ParentStudentLinkRepository;
+import com.musicschool.diary.repository.ScheduleSlotRepository;
 import com.musicschool.diary.repository.SchoolGroupTypeRepository;
 import com.musicschool.diary.repository.SchoolLessonTypeRepository;
 import com.musicschool.diary.repository.SchoolRepository;
 import com.musicschool.diary.repository.StudyGroupRepository;
 import com.musicschool.diary.repository.SubjectRepository;
+import com.musicschool.diary.repository.TeacherSubstitutionRepository;
 import com.musicschool.diary.repository.UserRepository;
 import com.musicschool.diary.service.SchoolSettingsService;
 
@@ -66,6 +71,8 @@ public class AdminController {
     private final LessonSessionRepository lessonSessionRepository;
     private final LessonRecordRepository lessonRecordRepository;
     private final ParentStudentLinkRepository parentLinkRepository;
+    private final TeacherSubstitutionRepository substitutionRepository;
+    private final ScheduleSlotRepository scheduleSlotRepository;
     private final RabbitTemplate rabbitTemplate;
     private final AuditLogRepository auditLogRepository;
     private final SchoolRepository schoolRepository;
@@ -80,6 +87,8 @@ public class AdminController {
                            LessonSessionRepository lessonSessionRepository,
                            LessonRecordRepository lessonRecordRepository,
                            ParentStudentLinkRepository parentLinkRepository,
+                           TeacherSubstitutionRepository substitutionRepository,
+                           ScheduleSlotRepository scheduleSlotRepository,
                            RabbitTemplate rabbitTemplate,
                            AuditLogRepository auditLogRepository,
                            SchoolRepository schoolRepository,
@@ -93,6 +102,8 @@ public class AdminController {
         this.lessonSessionRepository = lessonSessionRepository;
         this.lessonRecordRepository = lessonRecordRepository;
         this.parentLinkRepository = parentLinkRepository;
+        this.substitutionRepository = substitutionRepository;
+        this.scheduleSlotRepository = scheduleSlotRepository;
         this.rabbitTemplate = rabbitTemplate;
         this.auditLogRepository = auditLogRepository;
         this.schoolRepository = schoolRepository;
@@ -251,6 +262,13 @@ public class AdminController {
         }
     }
 
+    private boolean hasTimeOverlap(LocalTime startA, LocalTime endA, LocalTime startB, LocalTime endB) {
+        if (startA == null || endA == null || startB == null || endB == null) {
+            return false;
+        }
+        return startA.isBefore(endB) && endA.isAfter(startB);
+    }
+
     @GetMapping("/dashboard")
     public String dashboard(
             @RequestParam(required = false) String roleFilter,
@@ -283,6 +301,9 @@ public class AdminController {
         model.addAttribute("adminName", admin.getFullName());
         model.addAttribute("school", school);
         model.addAttribute("schoolTypes", SchoolType.values());
+
+        LocalDate today = LocalDate.now();
+        model.addAttribute("todayIsoDate", today.toString());
 
         List<SchoolLessonType> allLessonTypes = lessonTypeRepository.findAll().stream()
                 .filter(lt -> lt.getSchool() != null && schoolId.equals(lt.getSchool().getId()))
@@ -386,6 +407,32 @@ public class AdminController {
         model.addAttribute("enrollments", filteredEnrollments);
 
         List<Enrollment> allEnrollments = enrollmentRepository.findBySchoolId(schoolId);
+        allEnrollments.sort(Comparator
+                .comparing(Enrollment::getTargetDisplayName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))
+                .thenComparing(en -> en.getSubject() != null && en.getSubject().getName() != null ? en.getSubject().getName() : "", String.CASE_INSENSITIVE_ORDER));
+        model.addAttribute("allEnrollmentsList", allEnrollments);
+
+        List<TeacherSubstitution> substitutions = substitutionRepository.findAll().stream()
+                .filter(sub -> (sub.getSchool() != null && schoolId.equals(sub.getSchool().getId()))
+                        || (sub.getEnrollment() != null && sub.getEnrollment().getSchool() != null && schoolId.equals(sub.getEnrollment().getSchool().getId())))
+                .sorted(Comparator.comparing(TeacherSubstitution::getStartDate, Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(TeacherSubstitution::getId, Comparator.nullsLast(Comparator.reverseOrder())))
+                .collect(Collectors.toList());
+        model.addAttribute("substitutions", substitutions);
+
+        List<ScheduleSlot> scheduleSlots = scheduleSlotRepository
+                .findBySchoolIdAndIsActiveTrueOrderByDayOfWeekAscStartTimeAsc(schoolId);
+        model.addAttribute("scheduleSlots", scheduleSlots);
+        model.addAttribute("daysOfWeek", List.of(
+                DayOfWeek.MONDAY,
+                DayOfWeek.TUESDAY,
+                DayOfWeek.WEDNESDAY,
+                DayOfWeek.THURSDAY,
+                DayOfWeek.FRIDAY,
+                DayOfWeek.SATURDAY,
+                DayOfWeek.SUNDAY
+        ));
+
         List<StudentPerformanceDTO> globalGradebook = new ArrayList<>();
         double totalGradeSum = 0;
         int totalGradeCount = 0;
@@ -395,7 +442,6 @@ public class AdminController {
         Integer schoolMaxGrade = school.getMaxGrade();
         int maxGrade = (schoolMaxGrade != null) ? schoolMaxGrade.intValue() : 12;
 
-        LocalDate today = LocalDate.now();
         LocalDate weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
         LocalDate prevWeekStart = weekStart.minusWeeks(1);
         LocalDate prevWeekSameDay = today.minusWeeks(1);
@@ -783,6 +829,202 @@ public class AdminController {
         model.addAttribute("activeTab", activeTab);
 
         return "admin-dashboard";
+    }
+
+    @PostMapping("/schedule/save")
+    @Transactional
+    public String saveScheduleSlot(@RequestParam(required = false) Integer id,
+                                   @RequestParam Integer enrollmentId,
+                                   @RequestParam DayOfWeek dayOfWeek,
+                                   @RequestParam LocalTime startTime,
+                                   @RequestParam LocalTime endTime,
+                                   @RequestParam(required = false) Integer lessonNumber,
+                                   @RequestParam(required = false) String room,
+                                   @RequestParam(defaultValue = "PRACTICAL") String lessonType,
+                                   @RequestParam(required = false) LocalDate validFrom,
+                                   @RequestParam(required = false) LocalDate validTo,
+                                   HttpSession session) {
+        User admin = (User) session.getAttribute("user");
+        if (admin == null || !"ADMIN".equals(admin.getRole())) return "redirect:/login";
+
+        School school = resolveSchool(session);
+        if (school == null) return "redirect:/login";
+
+        Enrollment enrollment = enrollmentRepository.findByIdAndSchoolId(enrollmentId, school.getId()).orElse(null);
+        if (enrollment == null || !endTime.isAfter(startTime)) {
+            return "redirect:/admin/dashboard?activeTab=schedule&error=invalid_slot";
+        }
+
+        boolean isNew = (id == null);
+        ScheduleSlot slot = isNew
+                ? new ScheduleSlot()
+                : scheduleSlotRepository.findByIdAndSchoolId(id, school.getId()).orElse(null);
+        if (slot == null) {
+            return "redirect:/admin/dashboard?activeTab=schedule&error=not_found";
+        }
+
+        List<ScheduleSlot> daySlots = scheduleSlotRepository.findActiveSlotsOnDay(school.getId(), dayOfWeek, slot.getId());
+        String normalizedRoom = (room != null && !room.isBlank()) ? room.trim().toLowerCase() : null;
+
+        for (ScheduleSlot existing : daySlots) {
+            if (!hasTimeOverlap(startTime, endTime, existing.getStartTime(), existing.getEndTime())) {
+                continue;
+            }
+            Enrollment otherEn = existing.getEnrollment();
+            boolean sameTeacher = enrollment.getTeacher() != null && otherEn != null && otherEn.getTeacher() != null
+                    && Objects.equals(enrollment.getTeacher().getId(), otherEn.getTeacher().getId());
+            boolean sameGroup = enrollment.isGroupEnrollment() && otherEn != null && otherEn.isGroupEnrollment()
+                    && enrollment.getStudyGroup() != null && otherEn.getStudyGroup() != null
+                    && Objects.equals(enrollment.getStudyGroup().getId(), otherEn.getStudyGroup().getId());
+            boolean sameStudent = !enrollment.isGroupEnrollment() && otherEn != null && !otherEn.isGroupEnrollment()
+                    && enrollment.getStudent() != null && otherEn.getStudent() != null
+                    && Objects.equals(enrollment.getStudent().getId(), otherEn.getStudent().getId());
+            boolean sameRoom = normalizedRoom != null && existing.getRoom() != null
+                    && normalizedRoom.equals(existing.getRoom().trim().toLowerCase());
+
+            if (sameTeacher || sameGroup || sameStudent || sameRoom) {
+                return "redirect:/admin/dashboard?activeTab=schedule&error=time_conflict";
+            }
+        }
+
+        slot.setSchool(school);
+        slot.setEnrollment(enrollment);
+        slot.setDayOfWeek(dayOfWeek);
+        slot.setStartTime(startTime);
+        slot.setEndTime(endTime);
+        slot.setLessonNumber(lessonNumber);
+        slot.setRoom(room != null && !room.isBlank() ? room.trim() : null);
+        slot.setLessonType(lessonType != null && !lessonType.isBlank() ? lessonType.trim() : "PRACTICAL");
+        slot.setValidFrom(validFrom);
+        slot.setValidTo(validTo);
+        slot.setIsActive(true);
+
+        scheduleSlotRepository.save(slot);
+
+        sendAudit(school, (isNew ? "Додано слот розкладу: " : "Оновлено слот розкладу: ")
+                + enrollment.getTargetDisplayName() + " — " + enrollment.getSubject().getName()
+                + " (" + dayOfWeek + " " + startTime + "-" + endTime + ")");
+
+        return "redirect:/admin/dashboard?activeTab=schedule&saved=schedule";
+    }
+
+    @PostMapping("/schedule/delete")
+    @Transactional
+    public String deleteScheduleSlot(@RequestParam Integer id, HttpSession session) {
+        User admin = (User) session.getAttribute("user");
+        if (admin == null || !"ADMIN".equals(admin.getRole())) return "redirect:/login";
+
+        School school = resolveSchool(session);
+        if (school == null) return "redirect:/login";
+
+        scheduleSlotRepository.findByIdAndSchoolId(id, school.getId()).ifPresent(slot -> {
+            slot.setIsActive(false);
+            scheduleSlotRepository.save(slot);
+            sendAudit(school, "Видалено слот розкладу #" + id + ".");
+        });
+
+        return "redirect:/admin/dashboard?activeTab=schedule";
+    }
+
+    @PostMapping("/substitution/save")
+    @Transactional
+    public String saveSubstitution(@RequestParam Integer enrollmentId,
+                                   @RequestParam Integer substituteTeacherId,
+                                   @RequestParam LocalDate startDate,
+                                   @RequestParam LocalDate endDate,
+                                   @RequestParam(required = false) String reason,
+                                   HttpSession session) {
+        User admin = (User) session.getAttribute("user");
+        if (admin == null || !"ADMIN".equals(admin.getRole())) return "redirect:/login";
+
+        School school = resolveSchool(session);
+        if (school == null) return "redirect:/login";
+
+        Enrollment enrollment = enrollmentRepository.findByIdAndSchoolId(enrollmentId, school.getId()).orElse(null);
+        User substituteTeacher = userRepository.findByIdAndSchoolId(substituteTeacherId, school.getId()).orElse(null);
+
+        if (enrollment == null || substituteTeacher == null) {
+            return "redirect:/admin/dashboard?activeTab=substitutions&error=not_found";
+        }
+
+        if (endDate.isBefore(startDate)) {
+            endDate = startDate;
+        }
+
+        User originalTeacher = enrollment.getTeacher();
+
+        TeacherSubstitution sub = new TeacherSubstitution();
+        sub.setSchool(school);
+        sub.setEnrollment(enrollment);
+        sub.setOriginalTeacher(originalTeacher);
+        sub.setSubstituteTeacher(substituteTeacher);
+        sub.setStartDate(startDate);
+        sub.setEndDate(endDate);
+        sub.setReason(reason != null && !reason.isBlank() ? reason.trim() : null);
+
+        substitutionRepository.save(sub);
+
+        String periodStr = startDate.equals(endDate)
+                ? startDate.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
+                : startDate.format(DateTimeFormatter.ofPattern("dd.MM.yyyy")) + " – " + endDate.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"));
+
+        sendAudit(school, String.format(
+                "Призначено тимчасову заміну (%s): курс «%s — %s», основний викладач: %s, замісник: %s.",
+                periodStr,
+                enrollment.getTargetDisplayName(),
+                enrollment.getSubject().getName(),
+                originalTeacher != null ? originalTeacher.getFullName() : "—",
+                substituteTeacher.getFullName()
+        ));
+
+        return "redirect:/admin/dashboard?activeTab=substitutions&saved=substitution";
+    }
+
+    @PostMapping("/substitution/cancel")
+    @Transactional
+    public String cancelSubstitution(@RequestParam Integer id, HttpSession session) {
+        User admin = (User) session.getAttribute("user");
+        if (admin == null || !"ADMIN".equals(admin.getRole())) return "redirect:/login";
+
+        School school = resolveSchool(session);
+        if (school == null) return "redirect:/login";
+
+        substitutionRepository.findById(id).ifPresent(sub -> {
+            if ((sub.getSchool() != null && school.getId().equals(sub.getSchool().getId()))
+                    || (sub.getEnrollment() != null && sub.getEnrollment().getSchool() != null
+                    && school.getId().equals(sub.getEnrollment().getSchool().getId()))) {
+                LocalDate yesterday = LocalDate.now().minusDays(1);
+                if (sub.getEndDate() == null || !sub.getEndDate().isBefore(LocalDate.now())) {
+                    sub.setEndDate(yesterday.isBefore(sub.getStartDate()) ? sub.getStartDate() : yesterday);
+                    substitutionRepository.save(sub);
+                    sendAudit(school, "Достроково завершено заміну #" + id + " для курсу «"
+                            + sub.getEnrollment().getTargetDisplayName() + "».");
+                }
+            }
+        });
+
+        return "redirect:/admin/dashboard?activeTab=substitutions";
+    }
+
+    @PostMapping("/substitution/delete")
+    @Transactional
+    public String deleteSubstitution(@RequestParam Integer id, HttpSession session) {
+        User admin = (User) session.getAttribute("user");
+        if (admin == null || !"ADMIN".equals(admin.getRole())) return "redirect:/login";
+
+        School school = resolveSchool(session);
+        if (school == null) return "redirect:/login";
+
+        substitutionRepository.findById(id).ifPresent(sub -> {
+            if ((sub.getSchool() != null && school.getId().equals(sub.getSchool().getId()))
+                    || (sub.getEnrollment() != null && sub.getEnrollment().getSchool() != null
+                    && school.getId().equals(sub.getEnrollment().getSchool().getId()))) {
+                substitutionRepository.delete(sub);
+                sendAudit(school, "Видалено запис про заміну #" + id + ".");
+            }
+        });
+
+        return "redirect:/admin/dashboard?activeTab=substitutions";
     }
 
     private String resolveStudentContact(Integer studentId, User student,

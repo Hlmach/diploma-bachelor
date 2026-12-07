@@ -1,9 +1,21 @@
 package com.musicschool.diary.entity;
 
-import jakarta.persistence.*;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+
+import jakarta.persistence.CascadeType;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.Table;
 
 @Entity
 @Table(name = "lesson_sessions")
@@ -34,6 +46,10 @@ public class LessonSession {
 
     @OneToMany(mappedBy = "session", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<LessonRecord> records = new ArrayList<>();
+
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "conducted_by_teacher_id")
+    private User conductedByTeacher;
 
     public LessonSession() {
     }
@@ -105,5 +121,31 @@ public class LessonSession {
 
     public void setRecords(List<LessonRecord> records) {
         this.records = records;
+    }
+
+    public User getConductedByTeacher() {
+        return conductedByTeacher;
+    }
+
+    public void setConductedByTeacher(User conductedByTeacher) {
+        this.conductedByTeacher = conductedByTeacher;
+    }
+
+    public User getEffectiveTeacher() {
+        if (conductedByTeacher != null) {
+            return conductedByTeacher;
+        }
+        return enrollment != null ? enrollment.getTeacher() : null;
+    }
+
+    public boolean isSubstitutedLesson() {
+        return conductedByTeacher != null
+                && enrollment != null
+                && enrollment.getTeacher() != null
+                && !Objects.equals(conductedByTeacher.getId(), enrollment.getTeacher().getId());
+    }
+
+    public boolean isSubstituted() {
+        return isSubstitutedLesson();
     }
 }

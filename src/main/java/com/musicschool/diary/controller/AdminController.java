@@ -1,11 +1,17 @@
 package com.musicschool.diary.controller;
 
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -24,10 +30,13 @@ import org.springframework.web.bind.annotation.RequestParam;
 import com.musicschool.diary.dto.StudentPerformanceDTO;
 import com.musicschool.diary.dto.SubjectStatsDTO;
 import com.musicschool.diary.entity.Enrollment;
-import com.musicschool.diary.entity.GroupType;
 import com.musicschool.diary.entity.LessonRecord;
 import com.musicschool.diary.entity.LessonSession;
 import com.musicschool.diary.entity.ParentStudentLink;
+import com.musicschool.diary.entity.School;
+import com.musicschool.diary.entity.SchoolGroupType;
+import com.musicschool.diary.entity.SchoolLessonType;
+import com.musicschool.diary.entity.SchoolType;
 import com.musicschool.diary.entity.StudyGroup;
 import com.musicschool.diary.entity.Subject;
 import com.musicschool.diary.entity.User;
@@ -36,9 +45,13 @@ import com.musicschool.diary.repository.EnrollmentRepository;
 import com.musicschool.diary.repository.LessonRecordRepository;
 import com.musicschool.diary.repository.LessonSessionRepository;
 import com.musicschool.diary.repository.ParentStudentLinkRepository;
+import com.musicschool.diary.repository.SchoolGroupTypeRepository;
+import com.musicschool.diary.repository.SchoolLessonTypeRepository;
+import com.musicschool.diary.repository.SchoolRepository;
 import com.musicschool.diary.repository.StudyGroupRepository;
 import com.musicschool.diary.repository.SubjectRepository;
 import com.musicschool.diary.repository.UserRepository;
+import com.musicschool.diary.service.SchoolSettingsService;
 
 import jakarta.servlet.http.HttpSession;
 
@@ -55,6 +68,10 @@ public class AdminController {
     private final ParentStudentLinkRepository parentLinkRepository;
     private final RabbitTemplate rabbitTemplate;
     private final AuditLogRepository auditLogRepository;
+    private final SchoolRepository schoolRepository;
+    private final SchoolLessonTypeRepository lessonTypeRepository;
+    private final SchoolGroupTypeRepository groupTypeRepository;
+    private final SchoolSettingsService settingsService;
 
     public AdminController(UserRepository userRepository,
                            SubjectRepository subjectRepository,
@@ -64,7 +81,11 @@ public class AdminController {
                            LessonRecordRepository lessonRecordRepository,
                            ParentStudentLinkRepository parentLinkRepository,
                            RabbitTemplate rabbitTemplate,
-                           AuditLogRepository auditLogRepository) {
+                           AuditLogRepository auditLogRepository,
+                           SchoolRepository schoolRepository,
+                           SchoolLessonTypeRepository lessonTypeRepository,
+                           SchoolGroupTypeRepository groupTypeRepository,
+                           SchoolSettingsService settingsService) {
         this.userRepository = userRepository;
         this.subjectRepository = subjectRepository;
         this.studyGroupRepository = studyGroupRepository;
@@ -74,6 +95,160 @@ public class AdminController {
         this.parentLinkRepository = parentLinkRepository;
         this.rabbitTemplate = rabbitTemplate;
         this.auditLogRepository = auditLogRepository;
+        this.schoolRepository = schoolRepository;
+        this.lessonTypeRepository = lessonTypeRepository;
+        this.groupTypeRepository = groupTypeRepository;
+        this.settingsService = settingsService;
+    }
+
+    public static class DailyAttendancePoint {
+        private final String dayShort;
+        private final String dateLabel;
+        private final boolean today;
+        private final boolean future;
+        private final boolean hasData;
+        private final int attendancePct;
+        private final int sessionsCount;
+        private final int presentCount;
+        private final int totalCount;
+
+        public DailyAttendancePoint(String dayShort, String dateLabel, boolean today, boolean future,
+                                    boolean hasData, int attendancePct, int sessionsCount,
+                                    int presentCount, int totalCount) {
+            this.dayShort = dayShort;
+            this.dateLabel = dateLabel;
+            this.today = today;
+            this.future = future;
+            this.hasData = hasData;
+            this.attendancePct = attendancePct;
+            this.sessionsCount = sessionsCount;
+            this.presentCount = presentCount;
+            this.totalCount = totalCount;
+        }
+
+        public String getDayShort() { return dayShort; }
+        public String getDateLabel() { return dateLabel; }
+        public boolean isToday() { return today; }
+        public boolean isFuture() { return future; }
+        public boolean isHasData() { return hasData; }
+        public int getAttendancePct() { return attendancePct; }
+        public int getSessionsCount() { return sessionsCount; }
+        public int getPresentCount() { return presentCount; }
+        public int getTotalCount() { return totalCount; }
+    }
+
+    public static class AbsentStudentAlert {
+        private final Integer studentId;
+        private final String studentName;
+        private final String groupLabel;
+        private final int missedCount;
+        private final int totalCount;
+        private final boolean fullDayAbsent;
+        private final String missedSubjects;
+        private final String contactInfo;
+
+        public AbsentStudentAlert(Integer studentId, String studentName, String groupLabel,
+                                  int missedCount, int totalCount, boolean fullDayAbsent,
+                                  String missedSubjects, String contactInfo) {
+            this.studentId = studentId;
+            this.studentName = studentName;
+            this.groupLabel = groupLabel;
+            this.missedCount = missedCount;
+            this.totalCount = totalCount;
+            this.fullDayAbsent = fullDayAbsent;
+            this.missedSubjects = missedSubjects;
+            this.contactInfo = contactInfo;
+        }
+
+        public Integer getStudentId() { return studentId; }
+        public String getStudentName() { return studentName; }
+        public String getGroupLabel() { return groupLabel; }
+        public int getMissedCount() { return missedCount; }
+        public int getTotalCount() { return totalCount; }
+        public boolean isFullDayAbsent() { return fullDayAbsent; }
+        public String getMissedSubjects() { return missedSubjects; }
+        public String getContactInfo() { return contactInfo; }
+    }
+
+    public static class GroupAttendanceStat {
+        private final Integer groupId;
+        private final String groupName;
+        private final String curatorName;
+        private final int studentsCount;
+        private final int presentCount;
+        private final int totalCount;
+        private final int attendancePct;
+        private final boolean hasData;
+
+        public GroupAttendanceStat(Integer groupId, String groupName, String curatorName,
+                                   int studentsCount, int presentCount, int totalCount,
+                                   int attendancePct, boolean hasData) {
+            this.groupId = groupId;
+            this.groupName = groupName;
+            this.curatorName = curatorName;
+            this.studentsCount = studentsCount;
+            this.presentCount = presentCount;
+            this.totalCount = totalCount;
+            this.attendancePct = attendancePct;
+            this.hasData = hasData;
+        }
+
+        public Integer getGroupId() { return groupId; }
+        public String getGroupName() { return groupName; }
+        public String getCuratorName() { return curatorName; }
+        public int getStudentsCount() { return studentsCount; }
+        public int getPresentCount() { return presentCount; }
+        public int getTotalCount() { return totalCount; }
+        public int getAttendancePct() { return attendancePct; }
+        public boolean isHasData() { return hasData; }
+    }
+
+    public static class WeeklyRiskStudent {
+        private final String studentName;
+        private final String groupLabel;
+        private final int missedCount;
+        private final int totalCount;
+        private final int attendancePct;
+        private final String contactInfo;
+
+        public WeeklyRiskStudent(String studentName, String groupLabel, int missedCount,
+                                 int totalCount, int attendancePct, String contactInfo) {
+            this.studentName = studentName;
+            this.groupLabel = groupLabel;
+            this.missedCount = missedCount;
+            this.totalCount = totalCount;
+            this.attendancePct = attendancePct;
+            this.contactInfo = contactInfo;
+        }
+
+        public String getStudentName() { return studentName; }
+        public String getGroupLabel() { return groupLabel; }
+        public int getMissedCount() { return missedCount; }
+        public int getTotalCount() { return totalCount; }
+        public int getAttendancePct() { return attendancePct; }
+        public String getContactInfo() { return contactInfo; }
+    }
+
+    private School resolveSchool(HttpSession session) {
+        if (session == null) return null;
+        Object obj = session.getAttribute("user");
+        if (obj instanceof User u) {
+            if (u.getSchool() != null && u.getSchool().getId() != null) {
+                return schoolRepository.findById(u.getSchool().getId()).orElse(null);
+            }
+            if (!settingsService.isMultiTenantMode()) {
+                return settingsService.getPrimarySchool();
+            }
+        }
+        return null;
+    }
+
+    private void sendAudit(School school, String message) {
+        if (school != null && school.getId() != null) {
+            rabbitTemplate.convertAndSend("admin-audit-queue", "SCHOOL:" + school.getId() + ":" + message);
+        } else {
+            rabbitTemplate.convertAndSend("admin-audit-queue", message);
+        }
     }
 
     @GetMapping("/dashboard")
@@ -94,14 +269,41 @@ public class AdminController {
             @RequestParam(defaultValue = "student") String perfSort,
             @RequestParam(defaultValue = "asc") String perfDir,
 
-            @RequestParam(defaultValue = "users") String activeTab,
+            @RequestParam(defaultValue = "analytics") String activeTab,
             HttpSession session,
             Model model) {
 
         User admin = (User) session.getAttribute("user");
         if (admin == null || !"ADMIN".equals(admin.getRole())) return "redirect:/login";
 
+        School school = resolveSchool(session);
+        if (school == null) return "redirect:/login";
+
+        Integer schoolId = school.getId();
         model.addAttribute("adminName", admin.getFullName());
+        model.addAttribute("school", school);
+        model.addAttribute("schoolTypes", SchoolType.values());
+
+        List<SchoolLessonType> allLessonTypes = lessonTypeRepository.findAll().stream()
+                .filter(lt -> lt.getSchool() != null && schoolId.equals(lt.getSchool().getId()))
+                .sorted(Comparator
+                        .comparing(SchoolLessonType::getSortOrder, Comparator.nullsLast(Comparator.naturalOrder()))
+                        .thenComparing(SchoolLessonType::getId, Comparator.nullsLast(Comparator.naturalOrder())))
+                .collect(Collectors.toList());
+
+        List<SchoolGroupType> allGroupTypes = groupTypeRepository.findAll().stream()
+                .filter(gt -> gt.getSchool() != null && schoolId.equals(gt.getSchool().getId()))
+                .sorted(Comparator
+                        .comparing(SchoolGroupType::getSortOrder, Comparator.nullsLast(Comparator.naturalOrder()))
+                        .thenComparing(SchoolGroupType::getId, Comparator.nullsLast(Comparator.naturalOrder())))
+                .collect(Collectors.toList());
+
+        Map<String, SchoolGroupType> groupTypeMap = allGroupTypes.stream()
+                .collect(Collectors.toMap(SchoolGroupType::getCode, gt -> gt, (a, b) -> a));
+
+        model.addAttribute("allLessonTypes", allLessonTypes);
+        model.addAttribute("allGroupTypes", allGroupTypes);
+        model.addAttribute("groupTypeMap", groupTypeMap);
 
         String userSortProp = switch (sort) {
             case "user" -> "fullName";
@@ -113,16 +315,32 @@ public class AdminController {
 
         List<User> users;
         if (userSearch != null && !userSearch.isEmpty()) {
-            users = userRepository.searchUsers(roleFilter, userSearch, userSortObj);
+            users = userRepository.searchUsersBySchool(schoolId, roleFilter, userSearch, userSortObj);
         } else if (roleFilter != null && !roleFilter.isEmpty()) {
-            users = userRepository.findByRole(roleFilter, userSortObj);
+            users = userRepository.findBySchoolIdAndRole(schoolId, roleFilter, userSortObj);
         } else {
-            users = userRepository.findAll(userSortObj);
+            users = userRepository.findBySchoolId(schoolId);
+            Comparator<User> uComp = switch (userSortProp) {
+                case "fullName" -> Comparator.comparing(User::getFullName, String.CASE_INSENSITIVE_ORDER);
+                case "role" -> Comparator.comparing(User::getRole);
+                case "specialization" -> Comparator.comparing(u -> u.getSpecialization() != null ? u.getSpecialization() : "", String.CASE_INSENSITIVE_ORDER);
+                default -> Comparator.comparing(User::getId);
+            };
+            if ("desc".equalsIgnoreCase(dir)) uComp = uComp.reversed();
+            users.sort(uComp);
         }
         model.addAttribute("users", users);
         model.addAttribute("userSearch", userSearch);
 
-        List<ParentStudentLink> allLinks = parentLinkRepository.findAll();
+        List<User> allSchoolUsers = userRepository.findBySchoolId(schoolId);
+        Map<Integer, User> userByIdMap = allSchoolUsers.stream()
+                .collect(Collectors.toMap(User::getId, u -> u, (a, b) -> a));
+        Set<Integer> schoolUserIds = userByIdMap.keySet();
+
+        List<ParentStudentLink> allLinks = parentLinkRepository.findAll().stream()
+                .filter(l -> schoolUserIds.contains(l.getStudent().getId()) && schoolUserIds.contains(l.getParent().getId()))
+                .toList();
+
         Map<Integer, Integer> studentParentMap = new HashMap<>();
         for (ParentStudentLink link : allLinks) {
             studentParentMap.put(link.getStudent().getId(), link.getParent().getId());
@@ -135,12 +353,22 @@ public class AdminController {
         }
         model.addAttribute("parentChildrenMap", parentChildrenMap);
 
-        model.addAttribute("allParents", userRepository.findByRole("PARENT"));
-        model.addAttribute("subjects", subjectRepository.findAll(Sort.by(Sort.Direction.ASC, "name")));
+        model.addAttribute("allParents", userRepository.findBySchoolIdAndRole(schoolId, "PARENT"));
+        model.addAttribute("subjects", subjectRepository.findBySchoolIdOrderByNameAsc(schoolId));
 
-        List<StudyGroup> allGroups = studyGroupRepository.findAllByOrderByAcademicYearDescNameAsc();
+        List<StudyGroup> allGroups = studyGroupRepository.findBySchoolIdOrderByAcademicYearDescNameAsc(schoolId);
+        List<StudyGroup> activeGroups = studyGroupRepository.findBySchoolIdAndIsActiveTrueOrderByNameAsc(schoolId);
         model.addAttribute("studyGroups", allGroups);
-        model.addAttribute("activeGroups", studyGroupRepository.findByIsActiveTrueOrderByNameAsc());
+        model.addAttribute("activeGroups", activeGroups);
+
+        Map<Integer, List<String>> studentGroupNamesMap = new HashMap<>();
+        for (StudyGroup g : activeGroups) {
+            if (g.getStudents() != null) {
+                for (User st : g.getStudents()) {
+                    studentGroupNamesMap.computeIfAbsent(st.getId(), k -> new ArrayList<>()).add(g.getName());
+                }
+            }
+        }
 
         String enSortProp = switch (enSort) {
             case "teacher" -> "teacher.fullName";
@@ -148,7 +376,8 @@ public class AdminController {
             default -> "id";
         };
         Sort enSortObj = Sort.by(enDir.equalsIgnoreCase("asc") ? Sort.Direction.ASC : Sort.Direction.DESC, enSortProp);
-        List<Enrollment> filteredEnrollments = enrollmentRepository.findWithFilters(enStudentId, enGroupId, enTeacherId, enSubjectId, enSortObj);
+        List<Enrollment> filteredEnrollments = enrollmentRepository.findWithFiltersBySchool(
+                schoolId, enStudentId, enGroupId, enTeacherId, enSubjectId, enSortObj);
         if ("student".equals(enSort)) {
             Comparator<Enrollment> targetComp = Comparator.comparing(Enrollment::getTargetDisplayName, String.CASE_INSENSITIVE_ORDER);
             if ("desc".equalsIgnoreCase(enDir)) targetComp = targetComp.reversed();
@@ -156,17 +385,58 @@ public class AdminController {
         }
         model.addAttribute("enrollments", filteredEnrollments);
 
-        List<Enrollment> allEnrollments = enrollmentRepository.findAll();
+        List<Enrollment> allEnrollments = enrollmentRepository.findBySchoolId(schoolId);
         List<StudentPerformanceDTO> globalGradebook = new ArrayList<>();
         double totalGradeSum = 0;
         int totalGradeCount = 0;
         long totalRecordsAll = 0;
         long totalPresentAll = 0;
         int countHigh = 0, countGood = 0, countMid = 0, countLow = 0;
+        Integer schoolMaxGrade = school.getMaxGrade();
+        int maxGrade = (schoolMaxGrade != null) ? schoolMaxGrade.intValue() : 12;
+
+        LocalDate today = LocalDate.now();
+        LocalDate weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        LocalDate prevWeekStart = weekStart.minusWeeks(1);
+        LocalDate prevWeekSameDay = today.minusWeeks(1);
+
+        Map<LocalDate, List<LessonRecord>> recordsByDate = new HashMap<>();
+        Map<LocalDate, Set<Integer>> sessionIdsByDate = new HashMap<>();
+        Map<Integer, List<LessonRecord>> enrollmentWeekRecordsMap = new HashMap<>();
+        Map<Integer, List<LessonRecord>> studentWeekRecordsMap = new HashMap<>();
+        Map<Integer, List<LessonRecord>> studentTodayRecordsMap = new HashMap<>();
 
         for (Enrollment en : allEnrollments) {
             List<LessonRecord> records = lessonRecordRepository.findByEnrollmentIdOrderByLessonDateDesc(en.getId());
             List<LessonSession> sessions = lessonSessionRepository.findByEnrollmentIdOrderByLessonDateDesc(en.getId());
+
+            for (LessonSession s : sessions) {
+                if (s.getLessonDate() != null && s.getId() != null) {
+                    LocalDate sessionDate = s.getLessonDate().toLocalDate();
+                    sessionIdsByDate.computeIfAbsent(sessionDate, k -> new HashSet<>()).add(s.getId());
+                }
+            }
+
+            for (LessonRecord r : records) {
+                if (r.getSession() != null && r.getSession().getLessonDate() != null) {
+                    LocalDate lDate = r.getSession().getLessonDate().toLocalDate();
+                    recordsByDate.computeIfAbsent(lDate, k -> new ArrayList<>()).add(r);
+                    if (r.getSession().getId() != null) {
+                        sessionIdsByDate.computeIfAbsent(lDate, k -> new HashSet<>()).add(r.getSession().getId());
+                    }
+
+                    if (!lDate.isBefore(weekStart) && !lDate.isAfter(today)) {
+                        enrollmentWeekRecordsMap.computeIfAbsent(en.getId(), k -> new ArrayList<>()).add(r);
+                        if (r.getStudent() != null && r.getStudent().getId() != null) {
+                            studentWeekRecordsMap.computeIfAbsent(r.getStudent().getId(), k -> new ArrayList<>()).add(r);
+                        }
+                    }
+
+                    if (lDate.equals(today) && r.getStudent() != null && r.getStudent().getId() != null) {
+                        studentTodayRecordsMap.computeIfAbsent(r.getStudent().getId(), k -> new ArrayList<>()).add(r);
+                    }
+                }
+            }
 
             double sum = records.stream().filter(r -> r.getGrade() != null).mapToInt(LessonRecord::getGrade).sum();
             long count = records.stream().filter(r -> r.getGrade() != null).count();
@@ -179,17 +449,19 @@ public class AdminController {
 
             for (LessonRecord r : records) {
                 if (r.getGrade() != null) {
-                    if (r.getGrade() >= 10) countHigh++;
-                    else if (r.getGrade() >= 7) countGood++;
-                    else if (r.getGrade() >= 4) countMid++;
+                    double ratio = (double) r.getGrade() / maxGrade;
+                    if (ratio >= 0.80) countHigh++;
+                    else if (ratio >= 0.58) countGood++;
+                    else if (ratio >= 0.33) countMid++;
                     else countLow++;
                 }
             }
 
+            double avgRatio = avg / maxGrade;
             String color = "secondary";
-            if (avg >= 10) color = "success";
-            else if (avg >= 7) color = "primary";
-            else if (avg >= 4) color = "warning";
+            if (avgRatio >= 0.80) color = "success";
+            else if (avgRatio >= 0.58) color = "primary";
+            else if (avgRatio >= 0.33) color = "warning";
             else if (avg > 0) color = "danger";
 
             List<Integer> recentGrades = records.stream()
@@ -203,7 +475,7 @@ public class AdminController {
                     : 0;
 
             String targetLabel = en.isGroupEnrollment()
-                    ? "[Група] " + en.getStudyGroup().getName()
+                    ? "[" + school.getGroupLabel() + "] " + en.getStudyGroup().getName()
                     : en.getTargetDisplayName();
 
             globalGradebook.add(new StudentPerformanceDTO(
@@ -217,6 +489,223 @@ public class AdminController {
                     attendancePct
             ));
         }
+
+        List<LessonRecord> todayRecords = recordsByDate.getOrDefault(today, List.of());
+        int todayTotalRecords = todayRecords.size();
+        int todayPresentRecords = (int) todayRecords.stream().filter(r -> Boolean.TRUE.equals(r.getIsPresent())).count();
+        boolean hasTodayRecords = todayTotalRecords > 0;
+        int todayAttendancePct = hasTodayRecords ? (int) Math.round((todayPresentRecords * 100.0) / todayTotalRecords) : 0;
+        int todaySessionsCount = sessionIdsByDate.getOrDefault(today, Set.of()).size();
+        int todayMarkedStudentsCount = studentTodayRecordsMap.size();
+
+        LocalDate prevSchoolDate = recordsByDate.keySet().stream()
+                .filter(d -> d.isBefore(today) && !recordsByDate.get(d).isEmpty())
+                .max(Comparator.naturalOrder())
+                .orElse(null);
+
+        Integer todayDelta = null;
+        if (hasTodayRecords && prevSchoolDate != null) {
+            List<LessonRecord> prevRecs = recordsByDate.get(prevSchoolDate);
+            int prevPresent = (int) prevRecs.stream().filter(r -> Boolean.TRUE.equals(r.getIsPresent())).count();
+            int prevPct = (int) Math.round((prevPresent * 100.0) / prevRecs.size());
+            todayDelta = todayAttendancePct - prevPct;
+        }
+
+        List<AbsentStudentAlert> todayAbsentStudents = new ArrayList<>();
+        for (Map.Entry<Integer, List<LessonRecord>> entry : studentTodayRecordsMap.entrySet()) {
+            Integer stId = entry.getKey();
+            List<LessonRecord> stRecs = entry.getValue();
+            int totalToday = stRecs.size();
+            int presentToday = (int) stRecs.stream().filter(r -> Boolean.TRUE.equals(r.getIsPresent())).count();
+            int missedToday = totalToday - presentToday;
+
+            if (missedToday > 0) {
+                User student = stRecs.get(0).getStudent();
+                String groupLabel = String.join(", ", studentGroupNamesMap.getOrDefault(stId, List.of("Індивідуальне навчання")));
+
+                Set<String> subjectNames = new LinkedHashSet<>();
+                for (LessonRecord r : stRecs) {
+                    if (!Boolean.TRUE.equals(r.getIsPresent()) && r.getSession() != null
+                            && r.getSession().getEnrollment() != null && r.getSession().getEnrollment().getSubject() != null) {
+                        subjectNames.add(r.getSession().getEnrollment().getSubject().getName());
+                    }
+                }
+                String missedSubjects = subjectNames.isEmpty() ? "Заняття" : String.join(", ", subjectNames);
+
+                String contactInfo = resolveStudentContact(stId, student, studentParentMap, userByIdMap);
+                todayAbsentStudents.add(new AbsentStudentAlert(
+                        stId,
+                        student.getFullName(),
+                        groupLabel,
+                        missedToday,
+                        totalToday,
+                        presentToday == 0,
+                        missedSubjects,
+                        contactInfo
+                ));
+            }
+        }
+        todayAbsentStudents.sort(Comparator
+                .comparing(AbsentStudentAlert::isFullDayAbsent).reversed()
+                .thenComparing(Comparator.comparingInt(AbsentStudentAlert::getMissedCount).reversed())
+                .thenComparing(AbsentStudentAlert::getStudentName, String.CASE_INSENSITIVE_ORDER));
+
+        model.addAttribute("todayDateFormatted", today.format(DateTimeFormatter.ofPattern("dd.MM.yyyy")));
+        model.addAttribute("hasTodayRecords", hasTodayRecords);
+        model.addAttribute("todayAttendancePct", todayAttendancePct);
+        model.addAttribute("todayPresentRecords", todayPresentRecords);
+        model.addAttribute("todayTotalRecords", todayTotalRecords);
+        model.addAttribute("todaySessionsCount", todaySessionsCount);
+        model.addAttribute("todayMarkedStudentsCount", todayMarkedStudentsCount);
+        model.addAttribute("todayDelta", todayDelta);
+        model.addAttribute("todayAbsentStudents", todayAbsentStudents);
+
+        int weekTotalRecords = 0;
+        int weekPresentRecords = 0;
+        for (LocalDate d = weekStart; !d.isAfter(today); d = d.plusDays(1)) {
+            List<LessonRecord> dayRecs = recordsByDate.getOrDefault(d, List.of());
+            weekTotalRecords += dayRecs.size();
+            weekPresentRecords += (int) dayRecs.stream().filter(r -> Boolean.TRUE.equals(r.getIsPresent())).count();
+        }
+        boolean hasWeekRecords = weekTotalRecords > 0;
+        int weekAttendancePct = hasWeekRecords ? (int) Math.round((weekPresentRecords * 100.0) / weekTotalRecords) : 0;
+
+        int prevWeekTotal = 0;
+        int prevWeekPresent = 0;
+        for (LocalDate d = prevWeekStart; !d.isAfter(prevWeekSameDay); d = d.plusDays(1)) {
+            List<LessonRecord> dayRecs = recordsByDate.getOrDefault(d, List.of());
+            prevWeekTotal += dayRecs.size();
+            prevWeekPresent += (int) dayRecs.stream().filter(r -> Boolean.TRUE.equals(r.getIsPresent())).count();
+        }
+        Integer weekDelta = null;
+        if (hasWeekRecords && prevWeekTotal > 0) {
+            int prevWeekPct = (int) Math.round((prevWeekPresent * 100.0) / prevWeekTotal);
+            weekDelta = weekAttendancePct - prevWeekPct;
+        }
+
+        String[] dayNamesShort = {"Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"};
+        DateTimeFormatter shortDateFmt = DateTimeFormatter.ofPattern("dd.MM");
+        List<DailyAttendancePoint> weeklyDays = new ArrayList<>();
+
+        for (int i = 0; i < 7; i++) {
+            LocalDate d = weekStart.plusDays(i);
+            List<LessonRecord> dayRecs = recordsByDate.getOrDefault(d, List.of());
+            int daySessions = sessionIdsByDate.getOrDefault(d, Set.of()).size();
+
+            if (i >= 5 && daySessions == 0 && dayRecs.isEmpty()) {
+                continue;
+            }
+
+            int dayTotal = dayRecs.size();
+            int dayPresent = (int) dayRecs.stream().filter(r -> Boolean.TRUE.equals(r.getIsPresent())).count();
+            boolean dayHasData = dayTotal > 0;
+            int dayPct = dayHasData ? (int) Math.round((dayPresent * 100.0) / dayTotal) : 0;
+
+            weeklyDays.add(new DailyAttendancePoint(
+                    dayNamesShort[i],
+                    d.format(shortDateFmt),
+                    d.equals(today),
+                    d.isAfter(today),
+                    dayHasData,
+                    dayPct,
+                    daySessions,
+                    dayPresent,
+                    dayTotal
+            ));
+        }
+
+        List<GroupAttendanceStat> weeklyGroupAttendance = new ArrayList<>();
+        for (StudyGroup g : activeGroups) {
+            Set<Integer> groupStudentIds = g.getStudents() != null
+                    ? g.getStudents().stream().map(User::getId).collect(Collectors.toSet())
+                    : Set.of();
+
+            Set<Integer> countedRecordIds = new HashSet<>();
+            int grpPresent = 0;
+            int grpTotal = 0;
+
+            for (Enrollment en : allEnrollments) {
+                List<LessonRecord> enWeekRecs = enrollmentWeekRecordsMap.getOrDefault(en.getId(), List.of());
+                if (enWeekRecs.isEmpty()) continue;
+
+                boolean isGroupEnForThisGroup = en.isGroupEnrollment()
+                        && en.getStudyGroup() != null
+                        && Objects.equals(en.getStudyGroup().getId(), g.getId());
+
+                if (isGroupEnForThisGroup) {
+                    for (LessonRecord r : enWeekRecs) {
+                        if (r.getId() == null || countedRecordIds.add(r.getId())) {
+                            grpTotal++;
+                            if (Boolean.TRUE.equals(r.getIsPresent())) grpPresent++;
+                        }
+                    }
+                } else if (!en.isGroupEnrollment() && en.getStudent() != null && groupStudentIds.contains(en.getStudent().getId())) {
+                    for (LessonRecord r : enWeekRecs) {
+                        if (r.getId() == null || countedRecordIds.add(r.getId())) {
+                            grpTotal++;
+                            if (Boolean.TRUE.equals(r.getIsPresent())) grpPresent++;
+                        }
+                    }
+                }
+            }
+
+            boolean grpHasData = grpTotal > 0;
+            int grpPct = grpHasData ? (int) Math.round((grpPresent * 100.0) / grpTotal) : 0;
+            String curatorName = g.getCurator() != null ? g.getCurator().getFullName() : "Не призначено";
+
+            weeklyGroupAttendance.add(new GroupAttendanceStat(
+                    g.getId(),
+                    g.getName(),
+                    curatorName,
+                    groupStudentIds.size(),
+                    grpPresent,
+                    grpTotal,
+                    grpPct,
+                    grpHasData
+            ));
+        }
+        weeklyGroupAttendance.sort(Comparator
+                .comparing(GroupAttendanceStat::isHasData).reversed()
+                .thenComparingInt(GroupAttendanceStat::getAttendancePct)
+                .thenComparing(GroupAttendanceStat::getGroupName, String.CASE_INSENSITIVE_ORDER));
+
+        List<WeeklyRiskStudent> weeklyRiskStudents = new ArrayList<>();
+        for (Map.Entry<Integer, List<LessonRecord>> entry : studentWeekRecordsMap.entrySet()) {
+            Integer stId = entry.getKey();
+            List<LessonRecord> stRecs = entry.getValue();
+            int stTotal = stRecs.size();
+            int stPresent = (int) stRecs.stream().filter(r -> Boolean.TRUE.equals(r.getIsPresent())).count();
+            int stMissed = stTotal - stPresent;
+            int stPct = stTotal > 0 ? (int) Math.round((stPresent * 100.0) / stTotal) : 100;
+
+            if ((stTotal >= 2 && stPct < 50) || stMissed >= 3) {
+                User student = stRecs.get(0).getStudent();
+                String groupLabel = String.join(", ", studentGroupNamesMap.getOrDefault(stId, List.of("Індивідуальне навчання")));
+                String contactInfo = resolveStudentContact(stId, student, studentParentMap, userByIdMap);
+                weeklyRiskStudents.add(new WeeklyRiskStudent(
+                        student.getFullName(),
+                        groupLabel,
+                        stMissed,
+                        stTotal,
+                        stPct,
+                        contactInfo
+                ));
+            }
+        }
+        weeklyRiskStudents.sort(Comparator
+                .comparingInt(WeeklyRiskStudent::getAttendancePct)
+                .thenComparing(Comparator.comparingInt(WeeklyRiskStudent::getMissedCount).reversed())
+                .thenComparing(WeeklyRiskStudent::getStudentName, String.CASE_INSENSITIVE_ORDER));
+
+        model.addAttribute("weekRangeFormatted", weekStart.format(shortDateFmt) + " – " + today.format(shortDateFmt));
+        model.addAttribute("hasWeekRecords", hasWeekRecords);
+        model.addAttribute("weekAttendancePct", weekAttendancePct);
+        model.addAttribute("weekPresentRecords", weekPresentRecords);
+        model.addAttribute("weekTotalRecords", weekTotalRecords);
+        model.addAttribute("weekDelta", weekDelta);
+        model.addAttribute("weeklyDays", weeklyDays);
+        model.addAttribute("weeklyGroupAttendance", weeklyGroupAttendance);
+        model.addAttribute("weeklyRiskStudents", weeklyRiskStudents);
 
         if (perfSearch != null && !perfSearch.isEmpty()) {
             String lower = perfSearch.toLowerCase();
@@ -260,17 +749,21 @@ public class AdminController {
         model.addAttribute("pctMid", totalGraded > 0 ? (countMid * 100 / totalGraded) : 0);
         model.addAttribute("pctLow", totalGraded > 0 ? (countLow * 100 / totalGraded) : 0);
 
-        model.addAttribute("allStudents", userRepository.findByRole("STUDENT"));
-        model.addAttribute("allTeachers", userRepository.findByRole("TEACHER"));
-        model.addAttribute("allSubjects", subjectRepository.findAll());
-        model.addAttribute("totalUsers", userRepository.count());
-        model.addAttribute("totalStudents", userRepository.findByRole("STUDENT").size());
-        model.addAttribute("totalTeachers", userRepository.findByRole("TEACHER").size());
-        model.addAttribute("totalGroups", studyGroupRepository.count());
-        model.addAttribute("totalSubjects", subjectRepository.count());
-        model.addAttribute("totalEnrollments", enrollmentRepository.count());
+        List<User> schoolStudents = userRepository.findBySchoolIdAndRole(schoolId, "STUDENT");
+        List<User> schoolTeachers = userRepository.findBySchoolIdAndRole(schoolId, "TEACHER");
+        List<Subject> schoolSubjects = subjectRepository.findBySchoolIdOrderByNameAsc(schoolId);
 
-        model.addAttribute("auditLogs", auditLogRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt")));
+        model.addAttribute("allStudents", schoolStudents);
+        model.addAttribute("allTeachers", schoolTeachers);
+        model.addAttribute("allSubjects", schoolSubjects);
+        model.addAttribute("totalUsers", schoolUserIds.size());
+        model.addAttribute("totalStudents", schoolStudents.size());
+        model.addAttribute("totalTeachers", schoolTeachers.size());
+        model.addAttribute("totalGroups", studyGroupRepository.countBySchoolId(schoolId));
+        model.addAttribute("totalSubjects", schoolSubjects.size());
+        model.addAttribute("totalEnrollments", enrollmentRepository.countBySchoolId(schoolId));
+
+        model.addAttribute("auditLogs", auditLogRepository.findBySchoolIdOrderByCreatedAtDesc(schoolId));
 
         model.addAttribute("selectedRole", roleFilter);
         model.addAttribute("sortField", sort);
@@ -292,20 +785,218 @@ public class AdminController {
         return "admin-dashboard";
     }
 
+    private String resolveStudentContact(Integer studentId, User student,
+                                         Map<Integer, Integer> studentParentMap,
+                                         Map<Integer, User> userByIdMap) {
+        Integer parentId = studentParentMap.get(studentId);
+        if (parentId != null) {
+            User parent = userByIdMap.get(parentId);
+            if (parent != null) {
+                if (parent.getPhoneNumber() != null && !parent.getPhoneNumber().isBlank()) {
+                    return parent.getPhoneNumber() + " (" + parent.getFullName() + ")";
+                }
+                return parent.getFullName() + " (телефон не вказано)";
+            }
+        }
+        if (student != null && student.getPhoneNumber() != null && !student.getPhoneNumber().isBlank()) {
+            return student.getPhoneNumber() + " (учень)";
+        }
+        return "Контакт не вказано";
+    }
+
+    @PostMapping("/settings/school")
+    @Transactional
+    public String updateSchoolSettings(@RequestParam String name,
+                                       @RequestParam(required = false) String shortName,
+                                       @RequestParam(required = false) String city,
+                                       @RequestParam(defaultValue = "GENERAL") String schoolType,
+                                       @RequestParam(defaultValue = "Класний керівник") String curatorLabel,
+                                       @RequestParam(defaultValue = "Клас / Група") String groupLabel,
+                                       @RequestParam(defaultValue = "Урок") String lessonLabel,
+                                       @RequestParam(defaultValue = "GROUP") String defaultTeachingFormat,
+                                       @RequestParam(defaultValue = "12") Integer maxGrade,
+                                       HttpSession session) {
+        School school = resolveSchool(session);
+        if (school == null) return "redirect:/login";
+
+        school.setName(name.trim());
+        school.setShortName(shortName != null && !shortName.isBlank() ? shortName.trim() : null);
+        school.setCity(city != null && !city.isBlank() ? city.trim() : null);
+        school.setSchoolType(SchoolType.valueOf(schoolType));
+        school.setCuratorLabel(curatorLabel.trim());
+        school.setGroupLabel(groupLabel.trim());
+        school.setLessonLabel(lessonLabel.trim());
+        school.setDefaultTeachingFormat("INDIVIDUAL".equalsIgnoreCase(defaultTeachingFormat) ? "INDIVIDUAL" : "GROUP");
+        school.setMaxGrade(maxGrade != null && maxGrade >= 1 ? maxGrade : 12);
+
+        schoolRepository.save(school);
+        sendAudit(school, "Оновлено загальні налаштування та термінологію закладу «" + school.getName() + "».");
+
+        return "redirect:/admin/dashboard?activeTab=settings&saved=school";
+    }
+
+    @PostMapping("/settings/lesson-type/save")
+    @Transactional
+    public String saveLessonType(@RequestParam(required = false) Integer id,
+                                 @RequestParam String name,
+                                 @RequestParam String shortName,
+                                 @RequestParam(defaultValue = "primary") String badgeColor,
+                                 @RequestParam(defaultValue = "fa-book-open") String iconClass,
+                                 @RequestParam(defaultValue = "1.0") Double weight,
+                                 @RequestParam(value = "isSummary", defaultValue = "false") Boolean isSummary,
+                                 @RequestParam(value = "isActive", defaultValue = "false") Boolean isActive,
+                                 HttpSession session) {
+        School school = resolveSchool(session);
+        if (school == null) return "redirect:/login";
+
+        boolean isNew = (id == null);
+        SchoolLessonType lt = isNew
+                ? new SchoolLessonType()
+                : lessonTypeRepository.findById(id).orElse(new SchoolLessonType());
+
+        if (!isNew && lt.getSchool() != null && !lt.getSchool().getId().equals(school.getId())) {
+            return "redirect:/admin/dashboard?activeTab=settings";
+        }
+
+        lt.setSchool(school);
+        if (isNew) {
+            String generatedCode = settingsService.generateUniqueCode(
+                    name,
+                    candidate -> lessonTypeRepository.findBySchoolIdAndCode(school.getId(), candidate).isPresent()
+            );
+            lt.setCode(generatedCode);
+
+            int nextSortOrder = lessonTypeRepository.findAll().stream()
+                    .filter(item -> item.getSchool() != null && school.getId().equals(item.getSchool().getId()))
+                    .mapToInt(item -> item.getSortOrder() != null ? item.getSortOrder() : 0)
+                    .max()
+                    .orElse(0) + 1;
+            lt.setSortOrder(nextSortOrder);
+        }
+
+        lt.setName(name.trim());
+        lt.setShortName(shortName.trim());
+        lt.setBadgeColor(badgeColor.trim());
+        lt.setIconClass(iconClass.trim());
+        lt.setWeight(weight != null && weight > 0 ? weight : 1.0);
+        lt.setIsSummary(isSummary);
+        lt.setIsActive(isActive);
+
+        lessonTypeRepository.save(lt);
+        sendAudit(school, (isNew ? "Додано вид заняття: " : "Оновлено вид заняття: ") + lt.getName());
+
+        return "redirect:/admin/dashboard?activeTab=settings&saved=lesson_type";
+    }
+
+    @PostMapping("/settings/lesson-type/delete")
+    @Transactional
+    public String deleteLessonType(@RequestParam Integer id, HttpSession session) {
+        School school = resolveSchool(session);
+        if (school == null) return "redirect:/login";
+
+        lessonTypeRepository.findById(id).ifPresent(lt -> {
+            if (lt.getSchool().getId().equals(school.getId())) {
+                String title = lt.getName();
+                lessonTypeRepository.delete(lt);
+                sendAudit(school, "Видалено вид заняття: " + title);
+            }
+        });
+        return "redirect:/admin/dashboard?activeTab=settings";
+    }
+
+    @PostMapping("/settings/group-type/save")
+    @Transactional
+    public String saveGroupType(@RequestParam(required = false) Integer id,
+                                @RequestParam String name,
+                                @RequestParam(defaultValue = "primary") String badgeColor,
+                                @RequestParam(defaultValue = "fa-users") String iconClass,
+                                @RequestParam(value = "isActive", defaultValue = "false") Boolean isActive,
+                                HttpSession session) {
+        School school = resolveSchool(session);
+        if (school == null) return "redirect:/login";
+
+        boolean isNew = (id == null);
+        SchoolGroupType gt = isNew
+                ? new SchoolGroupType()
+                : groupTypeRepository.findById(id).orElse(new SchoolGroupType());
+
+        if (!isNew && gt.getSchool() != null && !gt.getSchool().getId().equals(school.getId())) {
+            return "redirect:/admin/dashboard?activeTab=settings";
+        }
+
+        gt.setSchool(school);
+        if (isNew) {
+            String generatedCode = settingsService.generateUniqueCode(
+                    name,
+                    candidate -> groupTypeRepository.findBySchoolIdAndCode(school.getId(), candidate).isPresent()
+            );
+            gt.setCode(generatedCode);
+
+            int nextSortOrder = groupTypeRepository.findAll().stream()
+                    .filter(item -> item.getSchool() != null && school.getId().equals(item.getSchool().getId()))
+                    .mapToInt(item -> item.getSortOrder() != null ? item.getSortOrder() : 0)
+                    .max()
+                    .orElse(0) + 1;
+            gt.setSortOrder(nextSortOrder);
+        }
+
+        gt.setName(name.trim());
+        gt.setBadgeColor(badgeColor.trim());
+        gt.setIconClass(iconClass.trim());
+        gt.setIsActive(isActive);
+
+        groupTypeRepository.save(gt);
+        sendAudit(school, (isNew ? "Додано тип навчальної групи: " : "Оновлено тип навчальної групи: ") + gt.getName());
+
+        return "redirect:/admin/dashboard?activeTab=settings&saved=group_type";
+    }
+
+    @PostMapping("/settings/group-type/delete")
+    @Transactional
+    public String deleteGroupType(@RequestParam Integer id, HttpSession session) {
+        School school = resolveSchool(session);
+        if (school == null) return "redirect:/login";
+
+        groupTypeRepository.findById(id).ifPresent(gt -> {
+            if (gt.getSchool().getId().equals(school.getId())) {
+                String title = gt.getName();
+                groupTypeRepository.delete(gt);
+                sendAudit(school, "Видалено тип навчальної групи: " + title);
+            }
+        });
+        return "redirect:/admin/dashboard?activeTab=settings";
+    }
+
     @PostMapping("/user/save")
     public String saveUser(@ModelAttribute User user,
                            @RequestParam(required = false) Integer parentId,
                            @RequestParam(required = false) List<Integer> childrenIds,
-                           @RequestParam(value = "isActive", defaultValue = "false") Boolean isActive) {
+                           @RequestParam(value = "isActive", defaultValue = "false") Boolean isActive,
+                           HttpSession session) {
 
+        School school = resolveSchool(session);
         boolean isNewUser = (user.getId() == null);
         user.setIsActive(isActive);
 
+        if ("SUPER_ADMIN".equals(user.getRole())) {
+            user.setRole("STUDENT");
+        }
+
         if (!isNewUser) {
-            User existingUser = userRepository.findById(user.getId()).orElse(null);
-            if (existingUser != null && "ADMIN".equals(existingUser.getRole())) {
-                if (!"ADMIN".equals(user.getRole()) || !user.getIsActive()) {
-                    List<User> admins = userRepository.findByRole("ADMIN").stream()
+            User existingUser = (school != null)
+                    ? userRepository.findByIdAndSchoolId(user.getId(), school.getId()).orElse(null)
+                    : userRepository.findById(user.getId()).orElse(null);
+
+            if (existingUser == null) {
+                return "redirect:/admin/dashboard?activeTab=users";
+            }
+
+            if ("ADMIN".equals(existingUser.getRole())) {
+                if (!"ADMIN".equals(user.getRole()) || !Boolean.TRUE.equals(user.getIsActive())) {
+                    List<User> admins = (school != null
+                            ? userRepository.findBySchoolIdAndRole(school.getId(), "ADMIN")
+                            : userRepository.findByRole("ADMIN"))
+                            .stream()
                             .filter(User::getIsActive)
                             .collect(Collectors.toList());
                     if (admins.size() <= 1 && admins.contains(existingUser)) {
@@ -313,8 +1004,14 @@ public class AdminController {
                     }
                 }
             }
-        } else if (user.getIsActive() == null) {
-            user.setIsActive(true);
+            user.setSchool(existingUser.getSchool());
+        } else {
+            if (school != null) {
+                user.setSchool(school);
+            }
+            if (user.getIsActive() == null) {
+                user.setIsActive(true);
+            }
         }
 
         if (!"TEACHER".equals(user.getRole())) user.setSpecialization(null);
@@ -337,8 +1034,7 @@ public class AdminController {
             case "PARENT" -> "Батьків";
             default -> "Користувача";
         };
-        rabbitTemplate.convertAndSend("admin-audit-queue",
-                String.format("%s %s. Користувач: %s", actionUkr, roleUkr, savedUser.getFullName()));
+        sendAudit(school, String.format("%s %s. Користувач: %s", actionUkr, roleUkr, savedUser.getFullName()));
 
         if ("STUDENT".equals(savedUser.getRole())) {
             String notificationMsg = isNewUser
@@ -352,7 +1048,9 @@ public class AdminController {
         if ("STUDENT".equals(user.getRole())) {
             parentLinkRepository.findByStudentId(savedUser.getId()).ifPresent(parentLinkRepository::delete);
             if (parentId != null) {
-                User parent = userRepository.findById(parentId).orElse(null);
+                User parent = (school != null
+                        ? userRepository.findByIdAndSchoolId(parentId, school.getId())
+                        : userRepository.findById(parentId)).orElse(null);
                 if (parent != null) {
                     ParentStudentLink link = new ParentStudentLink();
                     link.setStudent(savedUser);
@@ -367,7 +1065,9 @@ public class AdminController {
             parentLinkRepository.deleteAll(existingLinks);
             if (childrenIds != null && !childrenIds.isEmpty()) {
                 for (Integer childId : childrenIds) {
-                    User child = userRepository.findById(childId).orElse(null);
+                    User child = (school != null
+                            ? userRepository.findByIdAndSchoolId(childId, school.getId())
+                            : userRepository.findById(childId)).orElse(null);
                     if (child != null) {
                         ParentStudentLink link = new ParentStudentLink();
                         link.setParent(savedUser);
@@ -383,15 +1083,22 @@ public class AdminController {
 
     @PostMapping("/user/delete")
     @Transactional
-    public String deleteUser(@RequestParam Integer id, @RequestParam(required = false) Integer reassignTeacherId) {
-        User user = userRepository.findById(id).orElse(null);
+    public String deleteUser(@RequestParam Integer id,
+                             @RequestParam(required = false) Integer reassignTeacherId,
+                             HttpSession session) {
+        School school = resolveSchool(session);
+        User user = (school != null
+                ? userRepository.findByIdAndSchoolId(id, school.getId())
+                : userRepository.findById(id)).orElse(null);
         if (user == null) return "redirect:/admin/dashboard?activeTab=users";
 
         if ("ADMIN".equals(user.getRole())) {
-            List<User> admins = userRepository.findByRole("ADMIN");
+            List<User> admins = (school != null
+                    ? userRepository.findBySchoolIdAndRole(school.getId(), "ADMIN")
+                    : userRepository.findByRole("ADMIN"));
             long activeAdmins = admins.stream().filter(User::getIsActive).count();
 
-            if (activeAdmins <= 1 && user.getIsActive()) {
+            if (activeAdmins <= 1 && Boolean.TRUE.equals(user.getIsActive())) {
                 return "redirect:/admin/dashboard?activeTab=users&error=last_admin";
             }
         }
@@ -406,7 +1113,9 @@ public class AdminController {
             List<Enrollment> enrollments = enrollmentRepository.findByTeacherId(id);
             if (!enrollments.isEmpty()) {
                 if (reassignTeacherId != null) {
-                    User newTeacher = userRepository.findById(reassignTeacherId).orElseThrow();
+                    User newTeacher = (school != null
+                            ? userRepository.findByIdAndSchoolId(reassignTeacherId, school.getId())
+                            : userRepository.findById(reassignTeacherId)).orElseThrow();
                     for (Enrollment en : enrollments) {
                         en.setTeacher(newTeacher);
                         enrollmentRepository.save(en);
@@ -442,8 +1151,7 @@ public class AdminController {
 
         userRepository.deleteById(id);
 
-        rabbitTemplate.convertAndSend("admin-audit-queue",
-                "Видалено обліковий запис. Користувач: " + user.getFullName() + " (" + user.getRole() + ")");
+        sendAudit(school, "Видалено обліковий запис. Користувач: " + user.getFullName() + " (" + user.getRole() + ")");
 
         return "redirect:/admin/dashboard?activeTab=users";
     }
@@ -456,19 +1164,30 @@ public class AdminController {
                                  @RequestParam String academicYear,
                                  @RequestParam(required = false) Integer curatorId,
                                  @RequestParam(required = false) List<Integer> studentIds,
-                                 @RequestParam(value = "isActive", defaultValue = "true") Boolean isActive) {
+                                 @RequestParam(value = "isActive", defaultValue = "true") Boolean isActive,
+                                 HttpSession session) {
+        School school = resolveSchool(session);
         boolean isNew = (id == null);
-        StudyGroup group = isNew
-                ? new StudyGroup()
-                : studyGroupRepository.findByIdWithStudents(id).orElse(new StudyGroup());
+        StudyGroup group;
+        if (isNew) {
+            group = new StudyGroup();
+            group.setSchool(school);
+        } else {
+            group = (school != null
+                    ? studyGroupRepository.findByIdAndSchoolIdWithStudents(id, school.getId())
+                    : studyGroupRepository.findByIdWithStudents(id)).orElse(null);
+            if (group == null) return "redirect:/admin/dashboard?activeTab=groups";
+        }
 
         group.setName(name.trim());
-        group.setGroupType(GroupType.valueOf(groupType));
+        group.setGroupType(groupType.trim());
         group.setAcademicYear(academicYear.trim());
         group.setIsActive(isActive);
 
         if (curatorId != null) {
-            User curator = userRepository.findById(curatorId).orElse(null);
+            User curator = (school != null
+                    ? userRepository.findByIdAndSchoolId(curatorId, school.getId())
+                    : userRepository.findById(curatorId)).orElse(null);
             group.setCurator(curator);
         } else {
             group.setCurator(null);
@@ -476,23 +1195,31 @@ public class AdminController {
 
         Set<User> members = new HashSet<>();
         if (studentIds != null && !studentIds.isEmpty()) {
-            members.addAll(userRepository.findAllById(studentIds));
+            List<User> found = userRepository.findAllById(studentIds);
+            if (school != null) {
+                found = found.stream()
+                        .filter(u -> u.getSchool() != null && u.getSchool().getId().equals(school.getId()))
+                        .toList();
+            }
+            members.addAll(found);
         }
         group.setStudents(members);
 
         studyGroupRepository.save(group);
 
         String action = isNew ? "Створено навчальний клас/групу" : "Оновлено навчальний клас/групу";
-        rabbitTemplate.convertAndSend("admin-audit-queue",
-                String.format("%s: %s (%s, учнів: %d)", action, group.getName(), group.getAcademicYear(), members.size()));
+        sendAudit(school, String.format("%s: %s (%s, учнів: %d)", action, group.getName(), group.getAcademicYear(), members.size()));
 
         return "redirect:/admin/dashboard?activeTab=groups";
     }
 
     @PostMapping("/group/delete")
     @Transactional
-    public String deleteStudyGroup(@RequestParam Integer id) {
-        StudyGroup group = studyGroupRepository.findById(id).orElse(null);
+    public String deleteStudyGroup(@RequestParam Integer id, HttpSession session) {
+        School school = resolveSchool(session);
+        StudyGroup group = (school != null
+                ? studyGroupRepository.findByIdAndSchoolId(id, school.getId())
+                : studyGroupRepository.findById(id)).orElse(null);
         if (group != null) {
             List<Enrollment> groupEnrollments = enrollmentRepository.findByStudyGroupId(id);
             for (Enrollment en : groupEnrollments) {
@@ -502,15 +1229,18 @@ public class AdminController {
             enrollmentRepository.deleteAll(groupEnrollments);
             studyGroupRepository.delete(group);
 
-            rabbitTemplate.convertAndSend("admin-audit-queue", "Видалено навчальний клас/групу: " + group.getName());
+            sendAudit(school, "Видалено навчальний клас/групу: " + group.getName());
         }
         return "redirect:/admin/dashboard?activeTab=groups";
     }
 
     @PostMapping("/group/split")
     @Transactional
-    public String splitClassIntoSubgroups(@RequestParam Integer sourceGroupId) {
-        StudyGroup source = studyGroupRepository.findByIdWithStudents(sourceGroupId).orElse(null);
+    public String splitClassIntoSubgroups(@RequestParam Integer sourceGroupId, HttpSession session) {
+        School school = resolveSchool(session);
+        StudyGroup source = (school != null
+                ? studyGroupRepository.findByIdAndSchoolIdWithStudents(sourceGroupId, school.getId())
+                : studyGroupRepository.findByIdWithStudents(sourceGroupId)).orElse(null);
         if (source == null || source.getStudents().size() < 2) {
             return "redirect:/admin/dashboard?activeTab=groups";
         }
@@ -520,46 +1250,70 @@ public class AdminController {
 
         int mid = (sortedStudents.size() + 1) / 2;
 
+        String subgroupCode = "SUBGROUP";
+        if (school != null) {
+            List<SchoolGroupType> activeTypes = groupTypeRepository.findBySchoolIdAndIsActiveTrueOrderBySortOrderAscIdAsc(school.getId());
+            if (activeTypes.stream().noneMatch(t -> "SUBGROUP".equals(t.getCode())) && activeTypes.size() > 1) {
+                subgroupCode = activeTypes.get(1).getCode();
+            }
+        }
+
         StudyGroup sub1 = new StudyGroup();
+        sub1.setSchool(source.getSchool());
         sub1.setName(source.getName() + " (Підгрупа 1)");
-        sub1.setGroupType(GroupType.SUBGROUP);
+        sub1.setGroupType(subgroupCode);
         sub1.setAcademicYear(source.getAcademicYear());
         sub1.setCurator(source.getCurator());
         sub1.setStudents(new HashSet<>(sortedStudents.subList(0, mid)));
         studyGroupRepository.save(sub1);
 
         StudyGroup sub2 = new StudyGroup();
+        sub2.setSchool(source.getSchool());
         sub2.setName(source.getName() + " (Підгрупа 2)");
-        sub2.setGroupType(GroupType.SUBGROUP);
+        sub2.setGroupType(subgroupCode);
         sub2.setAcademicYear(source.getAcademicYear());
         sub2.setCurator(source.getCurator());
         sub2.setStudents(new HashSet<>(sortedStudents.subList(mid, sortedStudents.size())));
         studyGroupRepository.save(sub2);
 
-        rabbitTemplate.convertAndSend("admin-audit-queue",
-                "Клас «" + source.getName() + "» поділено на дві підгрупи.");
+        sendAudit(school, "Клас/групу «" + source.getName() + "» поділено на дві підгрупи.");
 
         return "redirect:/admin/dashboard?activeTab=groups";
     }
 
     @PostMapping("/subject/save")
-    public String saveSubject(@ModelAttribute Subject subject) {
+    public String saveSubject(@ModelAttribute Subject subject, HttpSession session) {
+        School school = resolveSchool(session);
         boolean isNew = (subject.getId() == null);
+
+        if (isNew) {
+            if (school != null) subject.setSchool(school);
+        } else {
+            Subject existing = (school != null
+                    ? subjectRepository.findByIdAndSchoolId(subject.getId(), school.getId())
+                    : subjectRepository.findById(subject.getId())).orElse(null);
+            if (existing == null) return "redirect:/admin/dashboard?activeTab=subjects";
+            subject.setSchool(existing.getSchool());
+        }
+
         subjectRepository.save(subject);
 
         String action = isNew ? "Створено новий предмет" : "Оновлено назву предмета";
-        rabbitTemplate.convertAndSend("admin-audit-queue", action + ": " + subject.getName());
+        sendAudit(school, action + ": " + subject.getName());
 
         return "redirect:/admin/dashboard?activeTab=subjects";
     }
 
     @PostMapping("/subject/delete")
-    public String deleteSubject(@RequestParam Integer id) {
+    public String deleteSubject(@RequestParam Integer id, HttpSession session) {
+        School school = resolveSchool(session);
         try {
-            Subject subject = subjectRepository.findById(id).orElse(null);
+            Subject subject = (school != null
+                    ? subjectRepository.findByIdAndSchoolId(id, school.getId())
+                    : subjectRepository.findById(id)).orElse(null);
             if (subject != null) {
                 subjectRepository.deleteById(id);
-                rabbitTemplate.convertAndSend("admin-audit-queue", "Видалено предмет: " + subject.getName());
+                sendAudit(school, "Видалено предмет: " + subject.getName());
             }
         } catch (Exception ignored) {
         }
@@ -571,26 +1325,45 @@ public class AdminController {
                                  @RequestParam(required = false) Integer studentId,
                                  @RequestParam(required = false) Integer groupId,
                                  @RequestParam Integer teacherId,
-                                 @RequestParam Integer subjectId) {
+                                 @RequestParam Integer subjectId,
+                                 HttpSession session) {
         if (studentId == null && groupId == null) {
             return "redirect:/admin/dashboard?activeTab=enrollments";
         }
 
+        School school = resolveSchool(session);
         boolean isNew = (id == null);
-        Enrollment enrollment = isNew ? new Enrollment() : enrollmentRepository.findById(id).orElse(new Enrollment());
+        Enrollment enrollment;
+        if (isNew) {
+            enrollment = new Enrollment();
+            if (school != null) enrollment.setSchool(school);
+        } else {
+            enrollment = (school != null
+                    ? enrollmentRepository.findByIdAndSchoolId(id, school.getId())
+                    : enrollmentRepository.findById(id)).orElse(null);
+            if (enrollment == null) return "redirect:/admin/dashboard?activeTab=enrollments";
+        }
 
-        User teacher = userRepository.findById(teacherId).orElseThrow();
-        Subject subject = subjectRepository.findById(subjectId).orElseThrow();
+        User teacher = (school != null
+                ? userRepository.findByIdAndSchoolId(teacherId, school.getId())
+                : userRepository.findById(teacherId)).orElseThrow();
+        Subject subject = (school != null
+                ? subjectRepository.findByIdAndSchoolId(subjectId, school.getId())
+                : subjectRepository.findById(subjectId)).orElseThrow();
 
         enrollment.setTeacher(teacher);
         enrollment.setSubject(subject);
 
         if (groupId != null) {
-            StudyGroup group = studyGroupRepository.findById(groupId).orElseThrow();
+            StudyGroup group = (school != null
+                    ? studyGroupRepository.findByIdAndSchoolId(groupId, school.getId())
+                    : studyGroupRepository.findById(groupId)).orElseThrow();
             enrollment.setStudyGroup(group);
             enrollment.setStudent(null);
         } else {
-            User student = userRepository.findById(studentId).orElseThrow();
+            User student = (school != null
+                    ? userRepository.findByIdAndSchoolId(studentId, school.getId())
+                    : userRepository.findById(studentId)).orElseThrow();
             enrollment.setStudent(student);
             enrollment.setStudyGroup(null);
         }
@@ -599,9 +1372,8 @@ public class AdminController {
             enrollmentRepository.save(enrollment);
             String action = isNew ? "Створено нове призначення" : "Оновлено призначення";
             String targetType = enrollment.isGroupEnrollment() ? "Група" : "Учень";
-            rabbitTemplate.convertAndSend("admin-audit-queue",
-                    String.format("%s. %s: %s, Вчитель: %s, Предмет: %s",
-                            action, targetType, enrollment.getTargetDisplayName(), teacher.getFullName(), subject.getName()));
+            sendAudit(school, String.format("%s. %s: %s, Вчитель: %s, Предмет: %s",
+                    action, targetType, enrollment.getTargetDisplayName(), teacher.getFullName(), subject.getName()));
         } catch (Exception ignored) {
         }
 
@@ -609,17 +1381,19 @@ public class AdminController {
     }
 
     @PostMapping("/enrollment/delete")
-    public String deleteEnrollment(@RequestParam Integer id) {
-        Enrollment enrollment = enrollmentRepository.findById(id).orElse(null);
+    public String deleteEnrollment(@RequestParam Integer id, HttpSession session) {
+        School school = resolveSchool(session);
+        Enrollment enrollment = (school != null
+                ? enrollmentRepository.findByIdAndSchoolId(id, school.getId())
+                : enrollmentRepository.findById(id)).orElse(null);
         if (enrollment != null) {
             String targetName = enrollment.getTargetDisplayName();
             String teacherName = enrollment.getTeacher().getFullName();
             String subjectName = enrollment.getSubject().getName();
             enrollmentRepository.deleteById(id);
 
-            rabbitTemplate.convertAndSend("admin-audit-queue",
-                    String.format("Скасовано призначення. Кому: %s, Вчитель: %s, Предмет: %s",
-                            targetName, teacherName, subjectName));
+            sendAudit(school, String.format("Скасовано призначення. Кому: %s, Вчитель: %s, Предмет: %s",
+                    targetName, teacherName, subjectName));
         }
         return "redirect:/admin/dashboard?activeTab=enrollments";
     }

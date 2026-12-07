@@ -6,8 +6,6 @@ import java.util.Set;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -26,12 +24,15 @@ public class StudyGroup {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Integer id;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "school_id", nullable = false)
+    private School school;
+
     @Column(nullable = false, length = 100)
     private String name;
 
-    @Enumerated(EnumType.STRING)
-    @Column(name = "group_type", nullable = false, length = 20)
-    private GroupType groupType = GroupType.CLASS;
+    @Column(name = "group_type", nullable = false, length = 40)
+    private String groupType = "CLASS";
 
     @Column(name = "academic_year", nullable = false, length = 20)
     private String academicYear;
@@ -65,6 +66,14 @@ public class StudyGroup {
         this.id = id;
     }
 
+    public School getSchool() {
+        return school;
+    }
+
+    public void setSchool(School school) {
+        this.school = school;
+    }
+
     public String getName() {
         return name;
     }
@@ -73,12 +82,16 @@ public class StudyGroup {
         this.name = name;
     }
 
-    public GroupType getGroupType() {
+    public String getGroupType() {
         return groupType;
     }
 
-    public void setGroupType(GroupType groupType) {
+    public void setGroupType(String groupType) {
         this.groupType = groupType;
+    }
+
+    public void setGroupType(GroupType groupType) {
+        this.groupType = groupType != null ? groupType.name() : "CLASS";
     }
 
     public String getAcademicYear() {

@@ -17,6 +17,10 @@ public class Enrollment {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Integer id;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "school_id", nullable = false)
+    private School school;
+
     @ManyToOne
     @JoinColumn(name = "student_id")
     private User student;
@@ -39,6 +43,14 @@ public class Enrollment {
 
     public void setId(Integer id) {
         this.id = id;
+    }
+
+    public School getSchool() {
+        return school;
+    }
+
+    public void setSchool(School school) {
+        this.school = school;
     }
 
     public User getStudent() {

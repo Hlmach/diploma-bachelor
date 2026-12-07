@@ -1,6 +1,7 @@
 package com.musicschool.diary.repository;
 
 import java.util.List;
+import java.util.Optional;
 
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -10,6 +11,12 @@ import org.springframework.data.repository.query.Param;
 import com.musicschool.diary.entity.Enrollment;
 
 public interface EnrollmentRepository extends JpaRepository<Enrollment, Integer> {
+
+    List<Enrollment> findBySchoolId(Integer schoolId);
+
+    Optional<Enrollment> findByIdAndSchoolId(Integer id, Integer schoolId);
+
+    long countBySchoolId(Integer schoolId);
 
     List<Enrollment> findByTeacherId(Integer teacherId);
 
@@ -35,6 +42,23 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, Integer>
            "(:teacherId IS NULL OR e.teacher.id = :teacherId) AND " +
            "(:subjectId IS NULL OR e.subject.id = :subjectId)")
     List<Enrollment> findWithFilters(
+            @Param("studentId") Integer studentId,
+            @Param("groupId") Integer groupId,
+            @Param("teacherId") Integer teacherId,
+            @Param("subjectId") Integer subjectId,
+            Sort sort
+    );
+
+    @Query("SELECT e FROM Enrollment e " +
+           "LEFT JOIN e.student st " +
+           "LEFT JOIN e.studyGroup sg " +
+           "WHERE e.school.id = :schoolId AND " +
+           "(:studentId IS NULL OR st.id = :studentId) AND " +
+           "(:groupId IS NULL OR sg.id = :groupId) AND " +
+           "(:teacherId IS NULL OR e.teacher.id = :teacherId) AND " +
+           "(:subjectId IS NULL OR e.subject.id = :subjectId)")
+    List<Enrollment> findWithFiltersBySchool(
+            @Param("schoolId") Integer schoolId,
             @Param("studentId") Integer studentId,
             @Param("groupId") Integer groupId,
             @Param("teacherId") Integer teacherId,

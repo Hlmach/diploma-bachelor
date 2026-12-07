@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>Реєстр закладів освіти — Платформа</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Cpath fill='%230d6efd' d='M243.4 2.6l-224 96c-14 6-21.8 21-18.7 35.8S16.8 160 32 160v8c0 13.3 10.7 24 24 24H456c13.3 0 24-10.7 24-24v-8c15.2 0 28.3-10.7 31.3-25.6s-4.8-29.9-18.7-35.8l-224-96c-8.1-3.4-17.2-3.4-25.2 0z'/%3E%3C/svg%3E">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link href="/css/style.css" rel="stylesheet">
+</head>
+<body class="bg-light">
+
+<nav class="navbar navbar-expand-lg mb-4 sticky-top bg-white shadow-sm">
+    <div class="container">
+        <span class="navbar-brand text-primary fw-bold">
+            <i class="fas fa-university me-2"></i>
+            Керування закладами освіти
+        </span>
+        <div class="d-flex align-items-center ms-auto gap-3">
+            <span class="small text-muted fw-bold">
+                <i class="fas fa-user-shield me-1 text-primary"></i>
+                <span th:text="${superAdminName}">Суперадміністратор</span>
+            </span>
+            <a th:href="@{/logout}" class="btn btn-outline-danger btn-sm rounded-pill px-3 fw-bold">
+                <i class="fas fa-sign-out-alt me-1"></i> Вийти
+            </a>
+        </div>
+    </div>
+</nav>
+
+<div class="container pb-5">
+
+    <div class="alert alert-success shadow-sm border-0 rounded-3 d-flex align-items-center mb-4" role="alert"
+         th:if="${param.created != null}">
+        <i class="fas fa-check-circle fa-lg me-3"></i>
+        <div><strong>Заклад створено!</strong> Базові види занять, типи груп та обліковий запис адміністратора готові до роботи.</div>
+        <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert"></button>
+    </div>
+
+    <div class="alert alert-danger shadow-sm border-0 rounded-3 d-flex align-items-center mb-4" role="alert"
+         th:if="${param.error != null && param.error[0] == 'username_exists'}">
+        <i class="fas fa-exclamation-triangle fa-lg me-3"></i>
+        <div><strong>Помилка!</strong> Логін адміністратора вже зайнятий іншим користувачем платформи.</div>
+        <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert"></button>
+    </div>
+
+    <div class="card border-0 shadow-sm p-4 mb-4">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
+            <div>
+                <h4 class="fw-bold mb-1">Підключені заклади освіти</h4>
+                <p class="text-muted small mb-0">Реєстрація шкіл, ліцеїв, мистецьких і спортивних закладів із ізольованими електронними журналами</p>
+            </div>
+            <button class="btn btn-primary btn-lg rounded-pill shadow-sm px-4 fw-bold" data-bs-toggle="modal" data-bs-target="#createSchoolModal">
+                <i class="fas fa-plus-circle me-2"></i>Підключити новий заклад
+            </button>
+        </div>
+    </div>
+
+    <div class="card border-0 shadow-sm">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="bg-light">
+                    <tr>
+                        <th class="ps-4">ID</th>
+                        <th>Заклад освіти</th>
+                        <th>Профіль</th>
+                        <th>Місто</th>
+                        <th class="text-center">Шкала</th>
+                        <th class="text-center">Учнів</th>
+                        <th class="text-center">Вчителів</th>
+                        <th class="text-center">Груп</th>
+                        <th class="text-center">Статус</th>
+                        <th class="text-end pe-4">Дії</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="s : ${schools}" th:classappend="${!s.isActive} ? 'table-secondary text-muted' : ''">
+                        <td class="ps-4 text-muted fw-bold" th:text="${s.id}">1</td>
+                        <td>
+                            <div class="fw-bold text-dark" th:text="${s.name}">Назва закладу</div>
+                            <div class="small text-muted" th:if="${s.shortName != null}" th:text="${s.shortName}">Скорочення</div>
+                        </td>
+                        <td>
+                            <span class="badge bg-primary bg-opacity-10 text-primary border border-primary rounded-pill"
+                                  th:text="${s.schoolType != null ? s.schoolType.displayName : 'ЗЗСО'}">Профіль</span>
+                        </td>
+                        <td th:text="${s.city != null ? s.city : '—'}">Київ</td>
+                        <td class="text-center fw-bold">1–<span th:text="${s.maxGrade}">12</span></td>
+                        <td class="text-center">
+                            <span class="badge bg-success bg-opacity-10 text-success border border-success rounded-pill px-3"
+                                  th:text="${studentCounts.get(s.id)}">0</span>
+                        </td>
+                        <td class="text-center">
+                            <span class="badge bg-warning bg-opacity-10 text-warning border border-warning rounded-pill px-3"
+                                  th:text="${teacherCounts.get(s.id)}">0</span>
+                        </td>
+                        <td class="text-center">
+                            <span class="badge bg-info bg-opacity-10 text-info border border-info rounded-pill px-3"
+                                  th:text="${groupCounts.get(s.id)}">0</span>
+                        </td>
+                        <td class="text-center">
+                            <span th:if="${s.isActive}" class="badge bg-success rounded-pill">Активний</span>
+                            <span th:unless="${s.isActive}" class="badge bg-secondary rounded-pill">Призупинено</span>
+                        </td>
+                        <td class="text-end pe-4">
+                            <form th:action="@{/super-admin/schools/toggle}" method="post" class="d-inline">
+                                <input type="hidden" name="id" th:value="${s.id}">
+                                <button type="submit" class="btn btn-sm rounded-pill px-3 fw-bold"
+                                        th:classappend="${s.isActive ? 'btn-outline-danger' : 'btn-outline-success'}">
+                                    <i class="fas me-1" th:classappend="${s.isActive ? 'fa-ban' : 'fa-check'}"></i>
+                                    <span th:text="${s.isActive ? 'Вимкнути' : 'Активувати'}">Статус</span>
+                                </button>
+                            </form>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="createSchoolModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-header border-0 pb-0 px-4 pt-4">
+                <h5 class="modal-title fw-bold"><i class="fas fa-school me-2 text-primary"></i>Реєстрація нового закладу освіти</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-4">
+                <form th:action="@{/super-admin/schools/create}" method="post">
+                    <h6 class="fw-bold text-muted text-uppercase small mb-3">1. Інформація про заклад</h6>
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-8">
+                            <label class="form-label small fw-bold text-muted">Повна назва закладу</label>
+                            <input type="text" name="name" class="form-control bg-light border-0" placeholder="Напр: Київський військовий ліцей ім. І. Богуна" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold text-muted">Скорочена назва</label>
+                            <input type="text" name="shortName" class="form-control bg-light border-0" placeholder="КВЛ">
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold text-muted">Місто / Регіон</label>
+                            <input type="text" name="city" class="form-control bg-light border-0" placeholder="Київ">
+                        </div>
+                        <div class="col-md-5">
+                            <label class="form-label small fw-bold text-muted">Профіль закладу (шаблон)</label>
+                            <select name="schoolType" class="form-select bg-light border-0">
+                                <option th:each="st : ${schoolTypes}" th:value="${st.name()}" th:text="${st.displayName}"></option>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold text-muted">Макс. бал</label>
+                            <input type="number" name="maxGrade" min="1" max="1000" value="12" class="form-control bg-light border-0" required>
+                        </div>
+                    </div>
+
+                    <hr class="my-3 opacity-25">
+                    <h6 class="fw-bold text-muted text-uppercase small mb-3">2. Обліковий запис адміністратора закладу</h6>
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold text-muted">ПІБ адміністратора</label>
+                            <input type="text" name="adminFullName" class="form-control bg-light border-0" placeholder="Ковальчук Ірина Петрівна" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold text-muted">Логін для входу</label>
+                            <input type="text" name="adminUsername" class="form-control bg-light border-0" placeholder="admin_lyceum" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold text-muted">Пароль</label>
+                            <input type="text" name="adminPassword" class="form-control bg-light border-0" placeholder="Мінімум 6 символів" required>
+                        </div>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary w-100 rounded-pill py-3 fw-bold shadow-sm">
+                        <i class="fas fa-check-circle me-2"></i>Створити заклад та адміністратора
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

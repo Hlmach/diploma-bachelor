@@ -14,10 +14,11 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.musicschool.diary.entity.Enrollment;
-import com.musicschool.diary.entity.GroupType;
 import com.musicschool.diary.entity.LessonRecord;
 import com.musicschool.diary.entity.LessonSession;
 import com.musicschool.diary.entity.ParentStudentLink;
+import com.musicschool.diary.entity.School;
+import com.musicschool.diary.entity.SchoolType;
 import com.musicschool.diary.entity.StudyGroup;
 import com.musicschool.diary.entity.Subject;
 import com.musicschool.diary.entity.TeachingFormat;
@@ -25,9 +26,11 @@ import com.musicschool.diary.entity.User;
 import com.musicschool.diary.repository.EnrollmentRepository;
 import com.musicschool.diary.repository.LessonSessionRepository;
 import com.musicschool.diary.repository.ParentStudentLinkRepository;
+import com.musicschool.diary.repository.SchoolRepository;
 import com.musicschool.diary.repository.StudyGroupRepository;
 import com.musicschool.diary.repository.SubjectRepository;
 import com.musicschool.diary.repository.UserRepository;
+import com.musicschool.diary.service.SchoolSettingsService;
 
 @Component
 @Profile("!test")
@@ -39,19 +42,25 @@ public class DataSeeder implements CommandLineRunner {
     private final EnrollmentRepository enrollmentRepository;
     private final LessonSessionRepository lessonSessionRepository;
     private final ParentStudentLinkRepository parentLinkRepository;
+    private final SchoolRepository schoolRepository;
+    private final SchoolSettingsService settingsService;
 
     public DataSeeder(UserRepository userRepository,
                       SubjectRepository subjectRepository,
                       StudyGroupRepository studyGroupRepository,
                       EnrollmentRepository enrollmentRepository,
                       LessonSessionRepository lessonSessionRepository,
-                      ParentStudentLinkRepository parentLinkRepository) {
+                      ParentStudentLinkRepository parentLinkRepository,
+                      SchoolRepository schoolRepository,
+                      SchoolSettingsService settingsService) {
         this.userRepository = userRepository;
         this.subjectRepository = subjectRepository;
         this.studyGroupRepository = studyGroupRepository;
         this.enrollmentRepository = enrollmentRepository;
         this.lessonSessionRepository = lessonSessionRepository;
         this.parentLinkRepository = parentLinkRepository;
+        this.schoolRepository = schoolRepository;
+        this.settingsService = settingsService;
     }
 
     @Override
@@ -62,129 +71,166 @@ public class DataSeeder implements CommandLineRunner {
             return;
         }
 
-        System.out.println("[DataSeeder] Починаємо генерацію гібридних навчальних даних...");
+        System.out.println("[DataSeeder] Починаємо генерацію даних для закладів освіти...");
         Random random = new Random();
         String defaultPasswordHash = BCrypt.hashpw("12345", BCrypt.gensalt());
 
-        List<String> subjectNames = Arrays.asList("Фортепіано", "Гітара", "Вокал", "Скрипка", "Баян", "Флейта", "Теорія музики", "Сольфеджіо");
-        List<Subject> subjects = new ArrayList<>();
-        for (int i = 0; i < subjectNames.size(); i++) {
-            Subject subject = new Subject();
-            subject.setName(subjectNames.get(i));
-            if (i >= 6) {
-                subject.setDefaultFormat(TeachingFormat.GROUP);
-            } else {
-                subject.setDefaultFormat(TeachingFormat.INDIVIDUAL);
+        School generalSchool = schoolRepository.findById(1).orElseGet(() -> {
+            School s = new School();
+            s.setName("Спеціалізована школа № 115");
+            s.setShortName("СШ № 115");
+            s.setCity("Київ");
+            s.setSchoolType(SchoolType.GENERAL);
+            return schoolRepository.save(s);
+        });
+        settingsService.applyPreset(generalSchool, SchoolType.GENERAL, false);
+
+        userRepository.findByUsername("admin").ifPresent(admin -> {
+            if (admin.getSchool() == null) {
+                admin.setSchool(generalSchool);
+                userRepository.save(admin);
             }
-            subjects.add(subjectRepository.save(subject));
+        });
+
+        if (settingsService.isMultiTenantMode() && userRepository.findByUsername("superadmin").isEmpty()) {
+            User superAdmin = new User();
+            superAdmin.setFullName("Адміністратор Платформи");
+            superAdmin.setUsername("superadmin");
+            superAdmin.setPassword(BCrypt.hashpw("super123", BCrypt.gensalt()));
+            superAdmin.setRole("SUPER_ADMIN");
+            superAdmin.setIsActive(true);
+            userRepository.save(superAdmin);
         }
 
         String[] maleNames = {"Олександр", "Максим", "Іван", "Артем", "Дмитро", "Михайло", "Андрій", "Денис", "Євген", "Богдан"};
         String[] femaleNames = {"Марія", "Анна", "Софія", "Вікторія", "Дарина", "Анастасія", "Поліна", "Вероніка", "Юлія", "Олена"};
         String[] surnames = {"Коваленко", "Бондаренко", "Ткаченко", "Кравченко", "Олійник", "Шевченко", "Мельник", "Бойко", "Лисенко", "Петренко"};
 
-        List<User> teachers = new ArrayList<>();
-        for (int i = 1; i <= 8; i++) {
+        List<String> generalSubjectNames = Arrays.asList(
+                "Алгебра", "Геометрія", "Українська мова", "Історія України",
+                "Англійська мова", "Інформатика", "Фізика", "Біологія"
+        );
+        List<Subject> generalSubjects = new ArrayList<>();
+        for (String sName : generalSubjectNames) {
+            Subject subject = new Subject();
+            subject.setSchool(generalSchool);
+            subject.setName(sName);
+            subject.setDefaultFormat(TeachingFormat.HYBRID);
+            generalSubjects.add(subjectRepository.save(subject));
+        }
+
+        List<User> genTeachers = new ArrayList<>();
+        for (int i = 1; i <= 6; i++) {
             User teacher = new User();
+            teacher.setSchool(generalSchool);
             boolean isMale = random.nextBoolean();
-            String name = (isMale ? maleNames[random.nextInt(maleNames.length)] : femaleNames[random.nextInt(femaleNames.length)]) + " " + surnames[random.nextInt(surnames.length)];
-            teacher.setFullName(name);
+            teacher.setFullName((isMale ? maleNames[random.nextInt(maleNames.length)] : femaleNames[random.nextInt(femaleNames.length)]) + " " + surnames[random.nextInt(surnames.length)]);
             teacher.setUsername("teacher" + i);
             teacher.setPassword(defaultPasswordHash);
             teacher.setRole("TEACHER");
-            teacher.setSpecialization(subjects.get(i - 1).getName());
+            teacher.setSpecialization(generalSubjects.get(i - 1).getName());
             teacher.setPhoneNumber("+38050" + (1000000 + random.nextInt(9000000)));
             teacher.setIsActive(true);
-            teachers.add(userRepository.save(teacher));
+            genTeachers.add(userRepository.save(teacher));
         }
 
-        List<User> students = new ArrayList<>();
-        for (int i = 1; i <= 50; i++) {
+        List<User> genStudents = new ArrayList<>();
+        for (int i = 1; i <= 30; i++) {
             User student = new User();
+            student.setSchool(generalSchool);
             boolean isMale = random.nextBoolean();
-            String name = (isMale ? maleNames[random.nextInt(maleNames.length)] : femaleNames[random.nextInt(femaleNames.length)]) + " " + surnames[random.nextInt(surnames.length)];
-            student.setFullName(name);
+            student.setFullName((isMale ? maleNames[random.nextInt(maleNames.length)] : femaleNames[random.nextInt(femaleNames.length)]) + " " + surnames[random.nextInt(surnames.length)]);
             student.setUsername("student" + i);
             student.setPassword(defaultPasswordHash);
             student.setRole("STUDENT");
             student.setPhoneNumber("+38066" + (1000000 + random.nextInt(9000000)));
             student.setIsActive(true);
-            students.add(userRepository.save(student));
+            genStudents.add(userRepository.save(student));
         }
 
-        List<User> parents = new ArrayList<>();
-        for (int i = 1; i <= 30; i++) {
+        List<User> genParents = new ArrayList<>();
+        for (int i = 1; i <= 15; i++) {
             User parent = new User();
+            parent.setSchool(generalSchool);
             boolean isMale = random.nextBoolean();
-            String name = (isMale ? maleNames[random.nextInt(maleNames.length)] : femaleNames[random.nextInt(femaleNames.length)]) + " " + surnames[random.nextInt(surnames.length)];
-            parent.setFullName(name);
+            parent.setFullName((isMale ? maleNames[random.nextInt(maleNames.length)] : femaleNames[random.nextInt(femaleNames.length)]) + " " + surnames[random.nextInt(surnames.length)]);
             parent.setUsername("parent" + i);
             parent.setPassword(defaultPasswordHash);
             parent.setRole("PARENT");
             parent.setPhoneNumber("+38067" + (1000000 + random.nextInt(9000000)));
             parent.setIsActive(true);
-            parents.add(userRepository.save(parent));
+            genParents.add(userRepository.save(parent));
         }
 
-        int studentIndex = 0;
-        for (User parent : parents) {
-            int childrenCount = random.nextInt(2) + 1;
-            for (int j = 0; j < childrenCount; j++) {
-                if (studentIndex < students.size()) {
-                    ParentStudentLink link = new ParentStudentLink();
-                    link.setParent(parent);
-                    link.setStudent(students.get(studentIndex));
-                    parentLinkRepository.save(link);
-                    studentIndex++;
-                }
+        int stIdx = 0;
+        for (User parent : genParents) {
+            for (int j = 0; j < 2 && stIdx < genStudents.size(); j++) {
+                ParentStudentLink link = new ParentStudentLink();
+                link.setParent(parent);
+                link.setStudent(genStudents.get(stIdx++));
+                parentLinkRepository.save(link);
             }
         }
 
-        StudyGroup class1A = new StudyGroup();
-        class1A.setName("1-А клас");
-        class1A.setGroupType(GroupType.CLASS);
-        class1A.setAcademicYear("2026-2027");
-        class1A.setCurator(teachers.get(6));
-        class1A.setStudents(new HashSet<>(students.subList(0, 15)));
-        studyGroupRepository.save(class1A);
+        StudyGroup class8A = new StudyGroup();
+        class8A.setSchool(generalSchool);
+        class8A.setName("8-А клас");
+        class8A.setGroupType("CLASS");
+        class8A.setAcademicYear("2026-2027");
+        class8A.setCurator(genTeachers.get(0));
+        class8A.setStudents(new HashSet<>(genStudents.subList(0, 16)));
+        studyGroupRepository.save(class8A);
 
-        StudyGroup class2B = new StudyGroup();
-        class2B.setName("2-Б клас");
-        class2B.setGroupType(GroupType.CLASS);
-        class2B.setAcademicYear("2026-2027");
-        class2B.setCurator(teachers.get(7));
-        class2B.setStudents(new HashSet<>(students.subList(15, 30)));
-        studyGroupRepository.save(class2B);
+        StudyGroup sub8A1 = new StudyGroup();
+        sub8A1.setSchool(generalSchool);
+        sub8A1.setName("8-А (Підгрупа 1)");
+        sub8A1.setGroupType("SUBGROUP");
+        sub8A1.setAcademicYear("2026-2027");
+        sub8A1.setCurator(genTeachers.get(4));
+        sub8A1.setStudents(new HashSet<>(genStudents.subList(0, 8)));
+        studyGroupRepository.save(sub8A1);
 
-        StudyGroup choirGroup = new StudyGroup();
-        choirGroup.setName("Зведений хор");
-        choirGroup.setGroupType(GroupType.SUBGROUP);
-        choirGroup.setAcademicYear("2026-2027");
-        choirGroup.setCurator(teachers.get(2));
-        choirGroup.setStudents(new HashSet<>(students.subList(0, 12)));
-        studyGroupRepository.save(choirGroup);
+        StudyGroup class9B = new StudyGroup();
+        class9B.setSchool(generalSchool);
+        class9B.setName("9-Б клас");
+        class9B.setGroupType("CLASS");
+        class9B.setAcademicYear("2026-2027");
+        class9B.setCurator(genTeachers.get(2));
+        class9B.setStudents(new HashSet<>(genStudents.subList(16, 30)));
+        studyGroupRepository.save(class9B);
 
-        Enrollment groupEnrollment = new Enrollment();
-        groupEnrollment.setStudyGroup(class1A);
-        groupEnrollment.setTeacher(teachers.get(7));
-        groupEnrollment.setSubject(subjects.get(7));
-        Enrollment savedGroupEnrollment = enrollmentRepository.save(groupEnrollment);
+        StudyGroup stemClub = new StudyGroup();
+        stemClub.setSchool(generalSchool);
+        stemClub.setName("Факультатив з програмування");
+        stemClub.setGroupType("ELECTIVE");
+        stemClub.setAcademicYear("2026-2027");
+        stemClub.setCurator(genTeachers.get(5));
+        stemClub.setStudents(new HashSet<>(genStudents.subList(4, 14)));
+        studyGroupRepository.save(stemClub);
 
-        String[] groupTopics = {"Інтервали в мажорі", "Ритмічний диктант", "Тризвуки головних ступенів", "Читання з листа в групі"};
+        Enrollment algebra8A = new Enrollment();
+        algebra8A.setSchool(generalSchool);
+        algebra8A.setStudyGroup(class8A);
+        algebra8A.setTeacher(genTeachers.get(0));
+        algebra8A.setSubject(generalSubjects.get(0));
+        algebra8A = enrollmentRepository.save(algebra8A);
+
+        String[] genTopics = {"Квадратні корені", "Теорема Вієта", "Лабораторний практикум з функцій", "Тематична контрольна робота"};
+        String[] genTypes = {"LESSON", "LESSON", "LAB", "TEST"};
         for (int g = 0; g < 4; g++) {
             LessonSession session = new LessonSession();
-            session.setEnrollment(savedGroupEnrollment);
-            session.setLessonDate(LocalDateTime.now().minusDays((4 - g) * 7L));
-            session.setLessonType("THEORY");
-            session.setTopic(groupTopics[g]);
-            session.setHomework("Виконати вправу №" + (g + 1) + " у робочому зошиті");
+            session.setEnrollment(algebra8A);
+            session.setLessonDate(LocalDateTime.now().minusDays((4 - g) * 5L));
+            session.setLessonType(genTypes[g]);
+            session.setTopic(genTopics[g]);
+            session.setHomework("Опрацювати §" + (g + 10) + ", виконати №" + (120 + g * 5));
 
-            for (User st : class1A.getStudents()) {
+            for (User st : class8A.getStudents()) {
                 LessonRecord record = new LessonRecord();
                 record.setStudent(st);
-                boolean present = random.nextInt(100) > 10;
+                boolean present = random.nextInt(100) > 8;
                 record.setIsPresent(present);
-                if (present && random.nextInt(100) > 25) {
+                if (present && (g == 3 || random.nextInt(100) > 35)) {
                     record.setGrade(random.nextInt(5) + 8);
                 }
                 session.addRecord(record);
@@ -192,60 +238,106 @@ public class DataSeeder implements CommandLineRunner {
             lessonSessionRepository.save(session);
         }
 
-        String[] topics = {"Вступне заняття", "Гамма До-мажор", "Вивчення етюду", "Робота над штрихами", "Читання з листа", "Повторення матеріалу", "Підготовка до концерту", "Технічний залік"};
-        String[] homeworks = {"Вивчити напам'ять", "Грати повільно", "Розібрати нову п'єсу", "Повторити гами", "Без домашнього завдання"};
-        String[] types = {"PRACTICAL", "PRACTICAL", "PRACTICAL", "THEORY", "EXAM", "CONCERT"};
+        Enrollment indPlan = new Enrollment();
+        indPlan.setSchool(generalSchool);
+        indPlan.setStudent(genStudents.get(0));
+        indPlan.setTeacher(genTeachers.get(2));
+        indPlan.setSubject(generalSubjects.get(2));
+        indPlan = enrollmentRepository.save(indPlan);
 
-        for (User student : students) {
-            int enrollmentsCount = random.nextInt(2) + 1;
-            List<Integer> usedTeacherIds = new ArrayList<>();
+        LessonSession indSession = new LessonSession();
+        indSession.setEnrollment(indPlan);
+        indSession.setLessonDate(LocalDateTime.now().minusDays(2));
+        indSession.setLessonType("LESSON");
+        indSession.setTopic("Синтаксичний розбір речення (індивідуальне заняття)");
+        indSession.setHomework("Вправа 48");
+        LessonRecord indRec = new LessonRecord();
+        indRec.setStudent(genStudents.get(0));
+        indRec.setIsPresent(true);
+        indRec.setGrade(11);
+        indSession.addRecord(indRec);
+        lessonSessionRepository.save(indSession);
 
-            for (int i = 0; i < enrollmentsCount; i++) {
-                User teacher = teachers.get(random.nextInt(6));
-                if (usedTeacherIds.contains(teacher.getId())) {
-                    continue;
-                }
-                usedTeacherIds.add(teacher.getId());
+        if (settingsService.isMultiTenantMode()) {
+            School artSchool = new School();
+            artSchool.setName("Київська дитяча школа мистецтв № 3");
+            artSchool.setShortName("КДШМ № 3");
+            artSchool.setCity("Київ");
+            artSchool.setSchoolType(SchoolType.ARTS_AND_SPORTS);
+            artSchool = schoolRepository.save(artSchool);
+            settingsService.applyPreset(artSchool, SchoolType.ARTS_AND_SPORTS, true);
 
-                Subject subject = subjects.stream()
-                        .filter(s -> s.getName().equals(teacher.getSpecialization()))
-                        .findFirst()
-                        .orElse(subjects.get(0));
+            User artAdmin = new User();
+            artAdmin.setSchool(artSchool);
+            artAdmin.setFullName("Директор Школи Мистецтв");
+            artAdmin.setUsername("art_admin");
+            artAdmin.setPassword(BCrypt.hashpw("admin123", BCrypt.gensalt()));
+            artAdmin.setRole("ADMIN");
+            artAdmin.setIsActive(true);
+            userRepository.save(artAdmin);
 
-                if (enrollmentRepository.existsByTeacherIdAndSubjectIdAndStudentId(teacher.getId(), subject.getId(), student.getId())) {
-                    continue;
-                }
+            Subject piano = new Subject();
+            piano.setSchool(artSchool);
+            piano.setName("Фортепіано");
+            piano.setDefaultFormat(TeachingFormat.INDIVIDUAL);
+            piano = subjectRepository.save(piano);
 
-                Enrollment enrollment = new Enrollment();
-                enrollment.setStudent(student);
-                enrollment.setTeacher(teacher);
-                enrollment.setSubject(subject);
-                Enrollment savedEnrollment = enrollmentRepository.save(enrollment);
+            Subject solfeggio = new Subject();
+            solfeggio.setSchool(artSchool);
+            solfeggio.setName("Сольфеджіо");
+            solfeggio.setDefaultFormat(TeachingFormat.GROUP);
+            solfeggio = subjectRepository.save(solfeggio);
 
-                int lessonsCount = random.nextInt(6) + 6;
-                LocalDateTime baseDate = LocalDateTime.now().minusDays(lessonsCount * 7L);
+            User artTeacher = new User();
+            artTeacher.setSchool(artSchool);
+            artTeacher.setFullName("Олена Лисенко");
+            artTeacher.setUsername("art_teacher1");
+            artTeacher.setPassword(defaultPasswordHash);
+            artTeacher.setRole("TEACHER");
+            artTeacher.setSpecialization("Фортепіано та сольфеджіо");
+            artTeacher.setIsActive(true);
+            artTeacher = userRepository.save(artTeacher);
 
-                for (int l = 0; l < lessonsCount; l++) {
-                    LessonSession session = new LessonSession();
-                    session.setEnrollment(savedEnrollment);
-                    session.setLessonDate(baseDate.plusDays(l * 7L).plusHours(random.nextInt(5)));
-                    session.setTopic(topics[random.nextInt(topics.length)]);
-                    session.setHomework(homeworks[random.nextInt(homeworks.length)]);
-                    session.setLessonType(types[random.nextInt(types.length)]);
-
-                    LessonRecord record = new LessonRecord();
-                    record.setStudent(student);
-                    boolean isPresent = random.nextInt(100) > 10;
-                    record.setIsPresent(isPresent);
-
-                    if (isPresent && random.nextInt(100) > 30) {
-                        record.setGrade(random.nextInt(6) + 7);
-                    }
-
-                    session.addRecord(record);
-                    lessonSessionRepository.save(session);
-                }
+            List<User> artStudents = new ArrayList<>();
+            for (int i = 1; i <= 8; i++) {
+                User st = new User();
+                st.setSchool(artSchool);
+                st.setFullName(femaleNames[i % femaleNames.length] + " " + surnames[(i + 2) % surnames.length]);
+                st.setUsername("art_student" + i);
+                st.setPassword(defaultPasswordHash);
+                st.setRole("STUDENT");
+                st.setIsActive(true);
+                artStudents.add(userRepository.save(st));
             }
+
+            StudyGroup ensemble = new StudyGroup();
+            ensemble.setSchool(artSchool);
+            ensemble.setName("Камерний ансамбль «Натхнення»");
+            ensemble.setGroupType("ENSEMBLE");
+            ensemble.setAcademicYear("2026-2027");
+            ensemble.setCurator(artTeacher);
+            ensemble.setStudents(new HashSet<>(artStudents));
+            studyGroupRepository.save(ensemble);
+
+            Enrollment pianoInd = new Enrollment();
+            pianoInd.setSchool(artSchool);
+            pianoInd.setStudent(artStudents.get(0));
+            pianoInd.setTeacher(artTeacher);
+            pianoInd.setSubject(piano);
+            pianoInd = enrollmentRepository.save(pianoInd);
+
+            LessonSession artSession = new LessonSession();
+            artSession.setEnrollment(pianoInd);
+            artSession.setLessonDate(LocalDateTime.now().minusDays(3));
+            artSession.setLessonType("PRACTICAL");
+            artSession.setTopic("Робота над кантиленою у п'єсі П. Чайковського");
+            artSession.setHomework("Відпрацювати фразування у 1-й частині");
+            LessonRecord artRec = new LessonRecord();
+            artRec.setStudent(artStudents.get(0));
+            artRec.setIsPresent(true);
+            artRec.setGrade(12);
+            artSession.addRecord(artRec);
+            lessonSessionRepository.save(artSession);
         }
 
         System.out.println("[DataSeeder] Генерацію успішно завершено!");

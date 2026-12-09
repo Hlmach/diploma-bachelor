@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<div th:fragment="content">
+    <div class="modern-card p-4 mb-4">
+        <div class="d-flex justify-content-between align-items-center">
+            <h5 class="mb-0 fw-bold">Список предметів / дисциплін</h5>
+            <button class="btn btn-info text-white btn-lg rounded-pill shadow-sm px-4" onclick="openNewSubjectModal()">
+                <i class="fas fa-plus-circle me-2"></i>Додати предмет
+            </button>
+        </div>
+    </div>
+
+    <div class="modern-card overflow-hidden">
+        <div class="p-4 pb-3 border-bottom bg-white">
+            <h5 class="fw-bold mb-0"><i class="fas fa-book-open me-2 text-info"></i>Перелік дисциплін</h5>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="bg-light">
+                    <tr>
+                        <th class="ps-4" style="width: 100px;">ID</th>
+                        <th>Назва предмету</th>
+                        <th>Формат за замовчуванням</th>
+                        <th class="text-end pe-4" style="width: 150px;">Дії</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="s : ${subjects}">
+                        <td class="ps-4 text-muted tabular-nums" th:text="${s.id}">1</td>
+                        <td>
+                            <div class="fw-bold text-dark fs-5">
+                                <i class="fas fa-book me-2 text-info"></i><span th:text="${s.name}"></span>
+                            </div>
+                        </td>
+                        <td>
+                            <span th:if="${s.defaultFormat != null && s.defaultFormat.name() == 'GROUP'}" class="badge badge-group rounded-pill">Груповий</span>
+                            <span th:if="${s.defaultFormat != null && s.defaultFormat.name() == 'HYBRID'}" class="badge badge-parent rounded-pill">Гібридний</span>
+                            <span th:if="${s.defaultFormat == null || s.defaultFormat.name() == 'INDIVIDUAL'}" class="badge bg-success bg-opacity-10 text-success border border-success rounded-pill">Індивідуальний</span>
+                        </td>
+                        <td class="text-end pe-4">
+                            <button class="btn btn-sm btn-outline-primary rounded-circle shadow-sm btn-edit"
+                                    th:data-id="${s.id}"
+                                    th:data-name="${s.name}"
+                                    th:data-format="${s.defaultFormat != null ? s.defaultFormat.name() : 'HYBRID'}"
+                                    onclick="editSubject(this)"><i class="fas fa-pen fa-sm"></i></button>
+                            <button class="btn btn-sm btn-outline-danger rounded-circle shadow-sm btn-edit"
+                                    th:data-id="${s.id}"
+                                    onclick="confirmDeleteSubject(this)"><i class="fas fa-trash fa-sm"></i></button>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- MODAL: SUBJECT -->
+    <div class="modal fade" id="subjectModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg rounded-4">
+                <div class="modal-header border-0 pb-0 px-4 pt-4">
+                    <h5 class="modal-title fw-bold" id="subjectModalTitle">Новий предмет</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <form th:action="@{/admin/subject/save}" method="post" id="subjectForm">
+                        <input type="hidden" id="subjectId" name="id">
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold text-muted text-uppercase">Назва предмету</label>
+                            <input type="text" id="subjectName" name="name" class="form-control bg-light border-0" required>
+                        </div>
+                        <div class="mb-4">
+                            <label class="form-label small fw-bold text-muted text-uppercase">Формат за замовчуванням</label>
+                            <select id="subjectFormat" name="defaultFormat" class="form-select bg-light border-0">
+                                <option value="HYBRID">Гібридний</option>
+                                <option value="GROUP">Груповий</option>
+                                <option value="INDIVIDUAL">Індивідуальний</option>
+                            </select>
+                        </div>
+                        <button type="submit" class="btn btn-info text-white w-100 rounded-pill py-3 fw-bold shadow-sm">Зберегти</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+</body>
+</html>

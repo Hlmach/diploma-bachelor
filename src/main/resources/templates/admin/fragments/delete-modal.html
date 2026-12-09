@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<div th:fragment="modal" class="modal fade" id="deleteModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-body p-5 text-center">
+                <div class="mb-4">
+                    <div class="d-inline-flex align-items-center justify-content-center rounded-circle bg-danger bg-opacity-10 text-danger icon-circle-xl">
+                        <i class="fas fa-trash-alt fa-3x"></i>
+                    </div>
+                </div>
+                <h4 class="fw-bold mb-3">Видалити запис?</h4>
+                <p class="text-muted mb-4">Цю дію неможливо відмінити.</p>
+
+                <form id="deleteForm" method="post" th:action="@{/admin/user/delete}">
+                    <input type="hidden" id="deleteRecordId" name="id">
+
+                    <div id="reassignBlock" class="reassign-box p-3 rounded-3 mb-4 text-start" style="display: none;">
+                        <label class="form-label small fw-bold text-warning text-uppercase mb-2">
+                            <i class="fas fa-exchange-alt me-1"></i> Передати учнів/групи вчителю:
+                        </label>
+                        <select name="reassignTeacherId" id="reassignTeacherId" class="form-select border-warning">
+                            <option value="" disabled selected>-- Оберіть наступника --</option>
+                            <option th:each="t : ${allTeachers}"
+                                    th:value="${t.id}"
+                                    th:text="${t.fullName} + (${t.specialization != null} ? ' (' + ${t.specialization} + ')' : '')"></option>
+                        </select>
+                        <div class="form-text small mt-1 text-muted">Історія оцінок буде збережена і передана новому вчителю.</div>
+                    </div>
+
+                    <div class="d-flex justify-content-center gap-3">
+                        <button type="button" class="btn btn-light btn-lg rounded-pill px-4 fw-bold" data-bs-dismiss="modal">Скасувати</button>
+                        <button type="submit" class="btn btn-danger btn-lg rounded-pill px-4 fw-bold shadow-sm">Видалити</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+</body>
+</html>

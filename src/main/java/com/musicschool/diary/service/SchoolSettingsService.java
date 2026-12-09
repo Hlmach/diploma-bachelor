@@ -1,8 +1,11 @@
 package com.musicschool.diary.service;
 
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.function.Predicate;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -10,9 +13,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.musicschool.diary.entity.School;
+import com.musicschool.diary.entity.SchoolBell;
 import com.musicschool.diary.entity.SchoolGroupType;
 import com.musicschool.diary.entity.SchoolLessonType;
 import com.musicschool.diary.entity.SchoolType;
+import com.musicschool.diary.repository.ScheduleSlotRepository;
+import com.musicschool.diary.repository.SchoolBellRepository;
 import com.musicschool.diary.repository.SchoolGroupTypeRepository;
 import com.musicschool.diary.repository.SchoolLessonTypeRepository;
 import com.musicschool.diary.repository.SchoolRepository;
@@ -23,16 +29,22 @@ public class SchoolSettingsService {
     private final SchoolRepository schoolRepo;
     private final SchoolLessonTypeRepository lessonTypeRepo;
     private final SchoolGroupTypeRepository groupTypeRepo;
+    private final SchoolBellRepository bellRepo;
+    private final ScheduleSlotRepository scheduleSlotRepo;
 
     @Value("${app.deployment-mode:MULTI_TENANT}")
     private String deploymentMode;
 
     public SchoolSettingsService(SchoolRepository schoolRepo,
                                  SchoolLessonTypeRepository lessonTypeRepo,
-                                 SchoolGroupTypeRepository groupTypeRepo) {
+                                 SchoolGroupTypeRepository groupTypeRepo,
+                                 SchoolBellRepository bellRepo,
+                                 ScheduleSlotRepository scheduleSlotRepo) {
         this.schoolRepo = schoolRepo;
         this.lessonTypeRepo = lessonTypeRepo;
         this.groupTypeRepo = groupTypeRepo;
+        this.bellRepo = bellRepo;
+        this.scheduleSlotRepo = scheduleSlotRepo;
     }
 
     public boolean isMultiTenantMode() {
@@ -41,6 +53,116 @@ public class SchoolSettingsService {
 
     public School getPrimarySchool() {
         return schoolRepo.findFirstByOrderByIdAsc().orElse(null);
+    }
+
+    @Transactional
+    public int updateSemesterSettings(School school,
+                                      LocalDate semesterStartDate,
+                                      LocalDate semesterEndDate,
+                                      boolean invertWeekParity,
+                                      boolean syncExistingSlots) {
+        if (semesterStartDate != null && semesterEndDate != null && semesterEndDate.isBefore(semesterStartDate)) {
+            semesterEndDate = semesterStartDate;
+        }
+
+        school.setSemesterStartDate(semesterStartDate);
+        school.setSemesterEndDate(semesterEndDate);
+        school.setInvertWeekParity(invertWeekParity);
+        schoolRepo.save(school);
+
+        if (syncExistingSlots) {
+            return scheduleSlotRepo.updateValidDatesForActiveSlots(
+                    school.getId(),
+                    semesterStartDate,
+                    semesterEndDate
+            );
+        }
+        return 0;
+    }
+
+    @Transactional
+    public int syncSlotsWithSemesterDates(School school) {
+        return scheduleSlotRepo.updateValidDatesForActiveSlots(
+                school.getId(),
+                school.getSemesterStartDate(),
+                school.getSemesterEndDate()
+        );
+    }
+
+    @Transactional
+    public List<SchoolBell> generateStandardBells(School school,
+                                                  LocalTime firstLessonStart,
+                                                  int lessonDurationMinutes,
+                                                  int shortBreakMinutes,
+                                                  int longBreakAfterLesson,
+                                                  int longBreakMinutes,
+                                                  int lessonsCount,
+                                                  String shiftName) {
+        int safeDuration = Math.max(15, Math.min(180, lessonDurationMinutes));
+        int safeShortBreak = Math.max(0, Math.min(60, shortBreakMinutes));
+        int safeLongBreak = Math.max(safeShortBreak, Math.min(90, longBreakMinutes));
+        int safeCount = Math.max(1, Math.min(16, lessonsCount));
+
+        bellRepo.deleteBySchoolId(school.getId());
+        bellRepo.flush();
+
+        String normalizedShift = (shiftName != null && !shiftName.isBlank()) ? shiftName.trim() : null;
+        List<SchoolBell> created = new ArrayList<>();
+        LocalTime cursor = firstLessonStart;
+
+        for (int num = 1; num <= safeCount; num++) {
+            LocalTime lessonEnd = cursor.plusMinutes(safeDuration);
+            if (!lessonEnd.isAfter(cursor)) {
+                break;
+            }
+            SchoolBell bell = new SchoolBell(school, num, cursor, lessonEnd, normalizedShift);
+            created.add(bellRepo.save(bell));
+
+            int breakToAdd = (longBreakAfterLesson > 0 && num == longBreakAfterLesson)
+                    ? safeLongBreak
+                    : safeShortBreak;
+            LocalTime nextStart = lessonEnd.plusMinutes(breakToAdd);
+            if (!nextStart.isAfter(lessonEnd)) {
+                break;
+            }
+            cursor = nextStart;
+        }
+
+        return created;
+    }
+
+    @Transactional
+    public boolean saveOrUpdateBell(School school,
+                                    Integer id,
+                                    Integer lessonNumber,
+                                    LocalTime startTime,
+                                    LocalTime endTime,
+                                    String shiftName) {
+        if (lessonNumber == null || lessonNumber < 1 || startTime == null || endTime == null || !endTime.isAfter(startTime)) {
+            return false;
+        }
+
+        Optional<SchoolBell> duplicate = bellRepo.findBySchoolIdAndLessonNumber(school.getId(), lessonNumber);
+        if (duplicate.isPresent() && (id == null || !duplicate.get().getId().equals(id))) {
+            return false;
+        }
+
+        SchoolBell bell = (id != null)
+                ? bellRepo.findByIdAndSchoolId(id, school.getId()).orElse(null)
+                : new SchoolBell();
+
+        if (bell == null) {
+            return false;
+        }
+
+        bell.setSchool(school);
+        bell.setLessonNumber(lessonNumber);
+        bell.setStartTime(startTime);
+        bell.setEndTime(endTime);
+        bell.setShiftName(shiftName != null && !shiftName.isBlank() ? shiftName.trim() : null);
+
+        bellRepo.save(bell);
+        return true;
     }
 
     public String generateUniqueCode(String rawName, Predicate<String> existsCheck) {

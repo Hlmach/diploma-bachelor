@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<div th:fragment="alerts">
+    <div class="alert alert-danger shadow-sm border-0 rounded-3 d-flex align-items-center mb-4" role="alert"
+         th:if="${param.error != null}">
+        <i class="fas fa-exclamation-triangle fa-lg me-3"></i>
+        <div>
+            <strong>Помилка!</strong>
+            <span th:if="${param.error[0] == 'last_admin'}">Неможливо видалити або деактивувати єдиного активного адміністратора закладу.</span>
+            <span th:if="${param.error[0] == 'conflict_teacher'}">Обраний викладач уже має заняття у цей час.</span>
+            <span th:if="${param.error[0] == 'conflict_room'}">Вказана аудиторія або кабінет уже зайняті у цей час.</span>
+            <span th:if="${param.error[0] == 'conflict_group'}">Для цієї групи вже заплановано інше заняття у цей час.</span>
+            <span th:if="${param.error[0] == 'conflict_student'}">У одного або кількох учнів виявлено накладку в розкладі.</span>
+            <span th:if="${param.error[0] == 'invalid_slot'}">Некоректний часовий інтервал або не обрано курс.</span>
+            <span th:if="${param.error[0] == 'invalid_bell'}">Час завершення уроку має бути пізнішим за час початку.</span>
+            <span th:if="${param.error[0] == 'not_found'}">Запис не знайдено або доступ заборонено.</span>
+        </div>
+        <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert"></button>
+    </div>
+
+    <div class="alert alert-success shadow-sm border-0 rounded-3 d-flex align-items-center mb-4" role="alert"
+         th:if="${param.saved != null}">
+        <i class="fas fa-check-circle fa-lg me-3"></i>
+        <div>
+            <span th:if="${param.saved[0] == 'school'}">Загальні налаштування та термінологію закладу збережено.</span>
+            <span th:if="${param.saved[0] == 'semester'}">Межі навчального семестру та правила парності тижнів оновлено.</span>
+            <span th:if="${param.saved[0] == 'semester_sync'}">Дати дії всіх активних слотів синхронізовано з межами семестру.</span>
+            <span th:if="${param.saved[0] == 'parity'}">Порядок чергування тижнів (Чисельник / Знаменник) змінено.</span>
+            <span th:if="${param.saved[0] == 'bells_generated'}">Розклад дзвінків закладу успішно згенеровано.</span>
+            <span th:if="${param.saved[0] == 'bell'}">Дзвінок уроку збережено.</span>
+            <span th:if="${param.saved[0] == 'bell_deleted'}">Дзвінок уроку видалено.</span>
+            <span th:if="${param.saved[0] == 'lesson_type'}">Вид заняття збережено.</span>
+            <span th:if="${param.saved[0] == 'group_type'}">Тип навчальної групи збережено.</span>
+            <span th:if="${param.saved[0] == 'schedule'}">Слот розкладу збережено без конфліктів.</span>
+            <span th:if="${param.saved[0] == 'schedule_duplicated'}">Слот розкладу успішно продубльовано.</span>
+            <span th:if="${param.saved[0] == 'schedule_split'}">Режим парності слота оновлено.</span>
+            <span th:if="${param.saved[0] == 'substitution'}">Тимчасову заміну викладача призначено.</span>
+        </div>
+        <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert"></button>
+    </div>
+</div>
+
+<th:block th:fragment="sortIcon(activeField, fieldName, dir)">
+    <i class="fas fa-sort text-black-50 small" th:if="${activeField != fieldName}"></i>
+    <i th:if="${activeField == fieldName}"
+       th:class="${'fas fa-sort-' + (dir == 'asc' ? 'up' : 'down') + ' text-primary'}"></i>
+</th:block>
+
+</body>
+</html>

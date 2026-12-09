@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<div th:fragment="content"
+     th:with="maxG=${school != null && school.maxGrade != null ? school.maxGrade : 12}">
+
+    <div class="modern-card p-4 mb-4">
+        <form th:action="@{/admin/dashboard}" method="get" class="row g-2 align-items-end">
+            <input type="hidden" name="activeTab" value="performance">
+            <div class="col-md-9">
+                <label class="small text-muted fw-bold ms-2 mb-1">Пошук учня, групи або предмету</label>
+                <input type="text" name="perfSearch" class="form-control bg-light border-0 rounded-pill ps-3 shadow-sm filter-input"
+                       placeholder="Введіть ім'я або назву групи..." th:value="${perfSearch}">
+            </div>
+            <div class="col-md-3 d-flex gap-2">
+                <button type="submit" class="btn btn-dark rounded-pill w-100 shadow-sm filter-input"><i class="fas fa-search me-1"></i> Знайти</button>
+                <a th:href="@{/admin/dashboard(activeTab='performance')}" class="btn btn-light border rounded-pill shadow-sm d-flex align-items-center justify-content-center filter-input px-3">
+                    <i class="fas fa-times"></i>
+                </a>
+            </div>
+        </form>
+    </div>
+
+    <div class="modern-card overflow-hidden">
+        <div class="p-4 pb-3 border-bottom bg-white">
+            <h5 class="fw-bold mb-0"><i class="fas fa-star me-2 text-warning"></i>Глобальний журнал успішності</h5>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="bg-light">
+                    <tr>
+                        <th class="ps-4">
+                            <a th:href="@{/admin/dashboard(activeTab='performance', perfSort='student', perfDir=${perfReverseDir}, perfSearch=${perfSearch})}"
+                               class="text-decoration-none text-muted d-flex align-items-center gap-1">
+                                Учень / Група
+                                <th:block th:replace="~{admin/fragments/common :: sortIcon(${perfSort}, 'student', ${perfDir})}"></th:block>
+                            </a>
+                        </th>
+                        <th>
+                            <a th:href="@{/admin/dashboard(activeTab='performance', perfSort='subject', perfDir=${perfReverseDir}, perfSearch=${perfSearch})}"
+                               class="text-decoration-none text-muted d-flex align-items-center gap-1">
+                                Предмет (Вчитель)
+                                <th:block th:replace="~{admin/fragments/common :: sortIcon(${perfSort}, 'subject', ${perfDir})}"></th:block>
+                            </a>
+                        </th>
+                        <th class="text-center">
+                            <a th:href="@{/admin/dashboard(activeTab='performance', perfSort='attendance', perfDir=${perfReverseDir}, perfSearch=${perfSearch})}"
+                               class="text-decoration-none text-muted d-flex align-items-center justify-content-center gap-1">
+                                Відвідування
+                                <th:block th:replace="~{admin/fragments/common :: sortIcon(${perfSort}, 'attendance', ${perfDir})}"></th:block>
+                            </a>
+                        </th>
+                        <th class="text-center">
+                            <a th:href="@{/admin/dashboard(activeTab='performance', perfSort='grade', perfDir=${perfReverseDir}, perfSearch=${perfSearch})}"
+                               class="text-decoration-none text-muted d-flex align-items-center justify-content-center gap-1">
+                                Сер. бал
+                                <th:block th:replace="~{admin/fragments/common :: sortIcon(${perfSort}, 'grade', ${perfDir})}"></th:block>
+                            </a>
+                        </th>
+                        <th>Останні оцінки</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="row : ${globalGradebook}">
+                        <td class="ps-4 fw-bold text-dark" th:text="${row.studentName}"></td>
+                        <td class="text-muted small text-uppercase" th:text="${row.subject}"></td>
+                        <td class="text-center tabular-nums">
+                            <div class="d-flex flex-column align-items-center" style="width: 100px; margin: 0 auto;">
+                                <span class="fw-bold small mb-1" th:text="${row.attendancePct} + '%'"></span>
+                                <div class="progress w-100 progress-custom" style="height: 6px;">
+                                    <div class="progress-bar" role="progressbar"
+                                         th:classappend="${row.attendancePct >= 90 ? 'bg-success' : (row.attendancePct >= 70 ? 'bg-warning' : 'bg-danger')}"
+                                         th:style="'width: ' + ${row.attendancePct} + '%'"></div>
+                                </div>
+                                <small class="text-muted mt-1" style="font-size: 0.65rem;" th:text="${row.totalLessons} + ' занять'"></small>
+                            </div>
+                        </td>
+                        <td class="text-center tabular-nums">
+                            <span class="fw-bold" th:classappend="'text-' + ${row.performanceColor}" th:text="${row.averageGrade}"></span>
+                        </td>
+                        <td>
+                            <div class="d-flex gap-1 overflow-auto py-1 grades-scroll tabular-nums">
+                                <span th:each="g : ${row.recentGrades}" class="grade-circle shadow-sm flex-shrink-0 grade-circle-xs"
+                                      th:with="ratio=${(g * 100) / maxG}"
+                                      th:classappend="${ratio >= 80 ? 'bg-success' : (ratio >= 58 ? 'bg-primary' : (ratio >= 33 ? 'bg-warning text-dark' : 'bg-danger'))}"
+                                      th:text="${g}"></span>
+                            </div>
+                        </td>
+                    </tr>
+                    <tr th:if="${#lists.isEmpty(globalGradebook)}">
+                        <td colspan="5" class="text-center py-5 text-muted">
+                            <i class="fas fa-folder-open fa-2x mb-3 text-light"></i>
+                            <p class="mb-0">Даних не знайдено</p>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+</body>
+</html>

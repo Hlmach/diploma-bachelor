@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<div th:fragment="content"
+     th:with="ltList=${allLessonTypes != null ? allLessonTypes : lessonTypes},
+              gtList=${allGroupTypes != null ? allGroupTypes : groupTypes}">
+
+    <!-- 1. ЗАГАЛЬНИЙ ПРОФІЛЬ ЗАКЛАДУ -->
+    <div class="modern-card p-4 mb-4">
+        <div class="d-flex justify-content-between align-items-center mb-3 pb-3 border-bottom">
+            <div>
+                <h5 class="fw-bold mb-1"><i class="fas fa-school me-2 text-primary"></i>Загальний профіль та термінологія закладу</h5>
+                <p class="text-muted small mb-0">Налаштування назви закладу, максимального балу оцінювання та термінів інтерфейсу</p>
+            </div>
+        </div>
+
+        <form th:action="@{/admin/settings/school}" method="post">
+            <div class="row g-3 mb-3">
+                <div class="col-md-5">
+                    <label class="form-label small fw-bold text-muted text-uppercase">Повна назва закладу</label>
+                    <input type="text" name="name" class="form-control bg-light border-0"
+                           th:value="${school != null ? school.name : ''}" required>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small fw-bold text-muted text-uppercase">Коротка назва</label>
+                    <input type="text" name="shortName" class="form-control bg-light border-0"
+                           th:value="${school != null ? school.shortName : ''}" placeholder="Напр: Ліцей №115">
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small fw-bold text-muted text-uppercase">Місто / населений пункт</label>
+                    <input type="text" name="city" class="form-control bg-light border-0"
+                           th:value="${school != null ? school.city : ''}" placeholder="Київ">
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small fw-bold text-muted text-uppercase">Макс. бал</label>
+                    <input type="number" name="maxGrade" min="2" max="100" class="form-control bg-light border-0 tabular-nums"
+                           th:value="${school != null && school.maxGrade != null ? school.maxGrade : 12}" required>
+                </div>
+            </div>
+
+            <div class="row g-3 mb-4">
+                <div class="col-md-3">
+                    <label class="form-label small fw-bold text-muted text-uppercase">Тип закладу</label>
+                    <select name="schoolType" class="form-select bg-light border-0">
+                        <option th:each="st : ${schoolTypes}"
+                                th:value="${st.name()}"
+                                th:selected="${school != null && school.schoolType == st}"
+                                th:text="${st.displayName}">Загальноосвітній</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small fw-bold text-muted text-uppercase">Назва підрозділів</label>
+                    <input type="text" name="groupLabel" class="form-control bg-light border-0"
+                           th:value="${school != null && school.groupLabel != null ? school.groupLabel : 'Класи та групи'}">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small fw-bold text-muted text-uppercase">Назва відповідального</label>
+                    <input type="text" name="curatorLabel" class="form-control bg-light border-0"
+                           th:value="${school != null && school.curatorLabel != null ? school.curatorLabel : 'Класний керівник'}">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small fw-bold text-muted text-uppercase">Одиниця розкладу</label>
+                    <input type="text" name="lessonLabel" class="form-control bg-light border-0"
+                           th:value="${school != null && school.lessonLabel != null ? school.lessonLabel : 'Урок'}">
+                </div>
+            </div>
+
+            <div class="text-end">
+                <button type="submit" class="btn btn-primary rounded-pill px-4 py-2 fw-bold shadow-sm">
+                    <i class="fas fa-save me-2"></i>Зберегти профіль закладу
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <!-- 2. НАВЧАЛЬНИЙ СЕМЕСТР ТА ЧЕРГУВАННЯ ТИЖНІВ -->
+    <div class="modern-card p-4 mb-4">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 pb-3 border-bottom">
+            <div>
+                <h5 class="fw-bold mb-1"><i class="fas fa-calendar-alt me-2 text-success"></i>Навчальний семестр та парність тижнів</h5>
+                <p class="text-muted small mb-0">Визначає автоматичний розрахунок тижнів «Чисельник / Знаменник» та період дії розкладу</p>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                <span class="badge rounded-pill px-3 py-2"
+                      th:classappend="${isCurrentNumeratorWeek == true ? 'bg-primary' : 'bg-info text-dark'}">
+                    Поточний тиждень: <strong th:text="${isCurrentNumeratorWeek == true ? 'Чисельник' : 'Знаменник'}">Чисельник</strong>
+                </span>
+                <form th:action="@{/admin/settings/semester/toggle-parity}" method="post" class="d-inline">
+                    <input type="hidden" name="redirectTab" value="settings">
+                    <button type="submit" class="btn btn-sm btn-outline-secondary rounded-pill px-3">
+                        <i class="fas fa-exchange-alt me-1"></i> Інвертувати
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <form th:action="@{/admin/settings/semester}" method="post">
+            <div class="row g-3 align-items-end">
+                <div class="col-md-3">
+                    <label class="form-label small fw-bold text-muted text-uppercase">Початок семестру</label>
+                    <input type="date" name="semesterStartDate" class="form-control bg-light border-0"
+                           th:value="${school != null && school.semesterStartDate != null ? school.semesterStartDate : ''}">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small fw-bold text-muted text-uppercase">Завершення семестру</label>
+                    <input type="date" name="semesterEndDate" class="form-control bg-light border-0"
+                           th:value="${school != null && school.semesterEndDate != null ? school.semesterEndDate : ''}">
+                </div>
+                <div class="col-md-3">
+                    <div class="form-check form-switch mb-2">
+                        <input class="form-check-input" type="checkbox" id="invertParityCheck" name="invertWeekParity" value="true"
+                               th:checked="${school != null && school.invertWeekParity == true}">
+                        <label class="form-check-label small" for="invertParityCheck">Інвертувати порядок тижнів</label>
+                    </div>
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" id="syncSlotsCheck" name="syncExistingSlots" value="true">
+                        <label class="form-check-label small" for="syncSlotsCheck">Оновити дати в існуючих слотах</label>
+                    </div>
+                </div>
+                <div class="col-md-3 text-end">
+                    <button type="submit" class="btn btn-success rounded-pill px-4 py-2 fw-bold shadow-sm w-100">
+                        <i class="fas fa-check me-2"></i>Зберегти семестр
+                    </button>
+                </div>
+            </div>
+        </form>
+    </div>
+
+    <!-- 3. РОЗКЛАД ДЗВІНКІВ -->
+    <div class="modern-card p-4 mb-4">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 pb-3 border-bottom">
+            <div>
+                <h5 class="fw-bold mb-1"><i class="fas fa-bell me-2 text-warning"></i>Розклад дзвінків закладу</h5>
+                <p class="text-muted small mb-0">Використовується для швидкого заповнення часу уроків при складанні розкладу</p>
+            </div>
+        </div>
+
+        <form th:action="@{/admin/settings/bells/save}" method="post" class="row g-2 align-items-end mb-4 p-3 rounded-3 bg-light">
+            <div class="col-md-2">
+                <label class="form-label small fw-bold text-muted">№ уроку</label>
+                <input type="number" name="lessonNumber" class="form-control border-0 tabular-nums"
+                       min="1" max="15"
+                       th:value="${schoolBells != null ? #lists.size(schoolBells) + 1 : 1}" required>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-bold text-muted">Початок</label>
+                <input type="time" name="startTime" class="form-control border-0" required>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-bold text-muted">Завершення</label>
+                <input type="time" name="endTime" class="form-control border-0" required>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small fw-bold text-muted">Зміна / Примітка (необов'язково)</label>
+                <input type="text" name="shiftName" class="form-control border-0" placeholder="Напр: Основна зміна">
+            </div>
+            <div class="col-md-2">
+                <button type="submit" class="btn btn-primary rounded-pill w-100 fw-semibold">
+                    <i class="fas fa-plus me-1"></i> Додати
+                </button>
+            </div>
+        </form>
+
+        <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle mb-0">
+                <thead class="bg-light">
+                    <tr>
+                        <th class="ps-3">№ уроку</th>
+                        <th>Початок</th>
+                        <th>Завершення</th>
+                        <th>Зміна / Примітка</th>
+                        <th class="text-end pe-3">Дії</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="b : ${schoolBells}">
+                        <td class="ps-3 fw-bold tabular-nums" th:text="${b.lessonNumber} + ' урок'">1 урок</td>
+                        <td class="tabular-nums" th:text="${b.startTime}">08:30</td>
+                        <td class="tabular-nums" th:text="${b.endTime}">09:15</td>
+                        <td class="text-muted small" th:text="${b.shiftName != null && !#strings.isEmpty(b.shiftName) ? b.shiftName : 'Основна зміна'}">Основна зміна</td>
+                        <td class="text-end pe-3">
+                            <div class="d-inline-flex gap-1">
+                                <button type="button" class="btn btn-sm btn-outline-primary rounded-circle btn-edit"
+                                        th:data-id="${b.id}"
+                                        th:data-lesson-number="${b.lessonNumber}"
+                                        th:data-start="${b.startTime}"
+                                        th:data-end="${b.endTime}"
+                                        th:data-shift="${b.shiftName}"
+                                        onclick="editBell(this)"
+                                        title="Редагувати дзвінок">
+                                    <i class="fas fa-pen fa-xs"></i>
+                                </button>
+                                <form th:action="@{/admin/settings/bells/delete}" method="post" class="d-inline">
+                                    <input type="hidden" name="id" th:value="${b.id}">
+                                    <button type="submit" class="btn btn-sm btn-outline-danger rounded-circle btn-edit" title="Видалити дзвінок">
+                                        <i class="fas fa-times fa-xs"></i>
+                                    </button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                    <tr th:if="${schoolBells == null or #lists.isEmpty(schoolBells)}">
+                        <td colspan="5" class="text-center py-3 text-muted small">Розклад дзвінків ще не налаштовано. Додайте перший урок через форму вище.</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- 4. ДОВІДНИКИ ВИДІВ ЗАНЯТЬ ТА ТИПІВ ГРУП -->
+    <div class="row g-4">
+        <div class="col-lg-7">
+            <div class="modern-card overflow-hidden h-100">
+                <div class="p-4 pb-3 border-bottom bg-white d-flex justify-content-between align-items-center">
+                    <div>
+                        <h5 class="fw-bold mb-0"><i class="fas fa-tags me-2 text-primary"></i>Види занять та колонок журналу</h5>
+                        <small class="text-muted">Вагові коефіцієнти та підсумкові колонки</small>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-primary rounded-pill px-3 shadow-sm" onclick="openNewLessonTypeModal()">
+                        <i class="fas fa-plus me-1"></i> Додати
+                    </button>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="bg-light">
+                            <tr>
+                                <th class="ps-4">Назва</th>
+                                <th>Позначка</th>
+                                <th class="text-center">Вага</th>
+                                <th class="text-center">Підсумк.</th>
+                                <th class="text-center">Статус</th>
+                                <th class="text-end pe-4">Дії</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr th:each="lessonTypeItem : ${ltList}">
+                                <td class="ps-4">
+                                    <span class="badge rounded-pill"
+                                          th:classappend="'bg-' + ${lessonTypeItem.badgeColor} + ' bg-opacity-10 text-' + ${lessonTypeItem.badgeColor} + ' border border-' + ${lessonTypeItem.badgeColor}">
+                                        <i class="fas me-1" th:classappend="${lessonTypeItem.iconClass}"></i>
+                                        <span th:text="${lessonTypeItem.name}">Урок</span>
+                                    </span>
+                                </td>
+                                <td class="fw-semibold text-muted small" th:text="${lessonTypeItem.shortName}">УР</td>
+                                <td class="text-center tabular-nums fw-bold" th:text="${lessonTypeItem.weight}">1.0</td>
+                                <td class="text-center">
+                                    <i th:if="${lessonTypeItem.isSummary == true}" class="fas fa-check-circle text-success"></i>
+                                    <span th:unless="${lessonTypeItem.isSummary == true}" class="text-muted">—</span>
+                                </td>
+                                <td class="text-center">
+                                    <span th:if="${lessonTypeItem.isActive == true}" class="badge bg-success rounded-pill">Активний</span>
+                                    <span th:unless="${lessonTypeItem.isActive == true}" class="badge bg-secondary rounded-pill">Вимкн.</span>
+                                </td>
+                                <td class="text-end pe-4">
+                                    <button type="button" class="btn btn-sm btn-outline-primary rounded-circle shadow-sm btn-edit"
+                                            th:data-id="${lessonTypeItem.id}"
+                                            th:data-name="${lessonTypeItem.name}"
+                                            th:data-short-name="${lessonTypeItem.shortName}"
+                                            th:data-color="${lessonTypeItem.badgeColor}"
+                                            th:data-icon="${lessonTypeItem.iconClass}"
+                                            th:data-weight="${lessonTypeItem.weight}"
+                                            th:data-summary="${lessonTypeItem.isSummary}"
+                                            th:data-active="${lessonTypeItem.isActive}"
+                                            onclick="editLessonType(this)">
+                                        <i class="fas fa-pen fa-sm"></i>
+                                    </button>
+                                </td>
+                            </tr>
+                            <tr th:if="${ltList == null or #lists.isEmpty(ltList)}">
+                                <td colspan="6" class="text-center py-4 text-muted">Довідник видів занять порожній</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-5">
+            <div class="modern-card overflow-hidden h-100">
+                <div class="p-4 pb-3 border-bottom bg-white d-flex justify-content-between align-items-center">
+                    <div>
+                        <h5 class="fw-bold mb-0"><i class="fas fa-layer-group me-2 text-info"></i>Типи навчальних груп</h5>
+                        <small class="text-muted">Класи, підгрупи, студії</small>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-info text-white rounded-pill px-3 shadow-sm" onclick="openNewGroupTypeModal()">
+                        <i class="fas fa-plus me-1"></i> Додати
+                    </button>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="bg-light">
+                            <tr>
+                                <th class="ps-4">Назва типу</th>
+                                <th class="text-center">Статус</th>
+                                <th class="text-end pe-4">Дії</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr th:each="groupTypeItem : ${gtList}">
+                                <td class="ps-4">
+                                    <span class="badge rounded-pill"
+                                          th:classappend="'bg-' + ${groupTypeItem.badgeColor} + ' bg-opacity-10 text-' + ${groupTypeItem.badgeColor} + ' border border-' + ${groupTypeItem.badgeColor}">
+                                        <i class="fas me-1" th:classappend="${groupTypeItem.iconClass}"></i>
+                                        <span th:text="${groupTypeItem.name}">Клас</span>
+                                    </span>
+                                </td>
+                                <td class="text-center">
+                                    <span th:if="${groupTypeItem.isActive == true}" class="badge bg-success rounded-pill">Активний</span>
+                                    <span th:unless="${groupTypeItem.isActive == true}" class="badge bg-secondary rounded-pill">Вимкн.</span>
+                                </td>
+                                <td class="text-end pe-4">
+                                    <button type="button" class="btn btn-sm btn-outline-primary rounded-circle shadow-sm btn-edit"
+                                            th:data-id="${groupTypeItem.id}"
+                                            th:data-name="${groupTypeItem.name}"
+                                            th:data-color="${groupTypeItem.badgeColor}"
+                                            th:data-icon="${groupTypeItem.iconClass}"
+                                            th:data-active="${groupTypeItem.isActive}"
+                                            onclick="editGroupType(this)">
+                                        <i class="fas fa-pen fa-sm"></i>
+                                    </button>
+                                </td>
+                            </tr>
+                            <tr th:if="${gtList == null or #lists.isEmpty(gtList)}">
+                                <td colspan="3" class="text-center py-4 text-muted">Довідник типів груп порожній</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: EDIT BELL -->
+    <div class="modal fade" id="bellModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg rounded-4">
+                <div class="modal-header border-0 pb-0 px-4 pt-4">
+                    <h5 class="modal-title fw-bold">Редагування дзвінка</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <form th:action="@{/admin/settings/bells/save}" method="post" id="bellForm">
+                        <input type="hidden" id="bellId" name="id">
+
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold text-muted text-uppercase">№ уроку</label>
+                                <input type="number" id="bellLessonNumber" name="lessonNumber" min="1" max="15" class="form-control bg-light border-0 tabular-nums" required>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold text-muted text-uppercase">Початок</label>
+                                <input type="time" id="bellStartTime" name="startTime" class="form-control bg-light border-0" required>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold text-muted text-uppercase">Завершення</label>
+                                <input type="time" id="bellEndTime" name="endTime" class="form-control bg-light border-0" required>
+                            </div>
+                        </div>
+
+                        <div class="mb-4">
+                            <label class="form-label small fw-bold text-muted text-uppercase">Зміна / Примітка</label>
+                            <input type="text" id="bellShiftName" name="shiftName" class="form-control bg-light border-0" placeholder="Напр: Основна зміна">
+                        </div>
+
+                        <button type="submit" class="btn btn-primary w-100 rounded-pill py-3 fw-bold shadow-sm">Зберегти зміни</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: LESSON TYPE -->
+    <div class="modal fade" id="lessonTypeModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg rounded-4">
+                <div class="modal-header border-0 pb-0 px-4 pt-4">
+                    <h5 class="modal-title fw-bold" id="lessonTypeModalTitle">Новий вид заняття</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <form th:action="@{/admin/settings/lesson-type/save}" method="post" id="lessonTypeForm">
+                        <input type="hidden" id="ltId" name="id">
+
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-8">
+                                <label class="form-label small fw-bold text-muted text-uppercase">Назва виду заняття</label>
+                                <input type="text" id="ltName" name="name" class="form-control bg-light border-0" placeholder="Напр: Контрольна робота" required>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold text-muted text-uppercase">Скорочення</label>
+                                <input type="text" id="ltShortName" name="shortName" maxlength="10" class="form-control bg-light border-0" placeholder="КР" required>
+                            </div>
+                        </div>
+
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold text-muted text-uppercase">Вага оцінки</label>
+                                <input type="number" step="0.1" min="0.1" max="10" id="ltWeight" name="weight" class="form-control bg-light border-0" value="1.0" required>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold text-muted text-uppercase">Колір бейджа</label>
+                                <select id="ltColor" name="badgeColor" class="form-select bg-light border-0">
+                                    <option value="primary">Синій (Primary)</option>
+                                    <option value="success">Зелений (Success)</option>
+                                    <option value="warning">Жовтий (Warning)</option>
+                                    <option value="danger">Червоний (Danger)</option>
+                                    <option value="info">Блакитний (Info)</option>
+                                    <option value="secondary">Сірий (Secondary)</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold text-muted text-uppercase">Іконка FA</label>
+                                <input type="text" id="ltIcon" name="iconClass" class="form-control bg-light border-0" value="fa-book-open" placeholder="fa-book-open">
+                            </div>
+                        </div>
+
+                        <div class="form-check form-switch mb-2">
+                            <input class="form-check-input" type="checkbox" id="ltSummary" name="isSummary" value="true">
+                            <label class="form-check-label ms-2" for="ltSummary">Підсумкова колонка (семестрова / тематична)</label>
+                        </div>
+
+                        <div class="form-check form-switch mb-4">
+                            <input class="form-check-input" type="checkbox" id="ltActive" name="isActive" value="true" checked>
+                            <label class="form-check-label ms-2" for="ltActive">Активний у журналі вчителя</label>
+                        </div>
+
+                        <button type="submit" class="btn btn-primary w-100 rounded-pill py-3 fw-bold shadow-sm">Зберегти</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: GROUP TYPE -->
+    <div class="modal fade" id="groupTypeModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg rounded-4">
+                <div class="modal-header border-0 pb-0 px-4 pt-4">
+                    <h5 class="modal-title fw-bold" id="groupTypeModalTitle">Новий тип навчальної групи</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <form th:action="@{/admin/settings/group-type/save}" method="post" id="groupTypeForm">
+                        <input type="hidden" id="gtId" name="id">
+
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold text-muted text-uppercase">Назва типу групи</label>
+                            <input type="text" id="gtName" name="name" class="form-control bg-light border-0" placeholder="Напр: Профільна підгрупа" required>
+                        </div>
+
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold text-muted text-uppercase">Колір бейджа</label>
+                                <select id="gtColor" name="badgeColor" class="form-select bg-light border-0">
+                                    <option value="primary">Синій (Primary)</option>
+                                    <option value="info">Блакитний (Info)</option>
+                                    <option value="success">Зелений (Success)</option>
+                                    <option value="warning">Жовтий (Warning)</option>
+                                    <option value="secondary">Сірий (Secondary)</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold text-muted text-uppercase">Іконка FA</label>
+                                <input type="text" id="gtIcon" name="iconClass" class="form-control bg-light border-0" value="fa-school" placeholder="fa-school">
+                            </div>
+                        </div>
+
+                        <div class="form-check form-switch mb-4">
+                            <input class="form-check-input" type="checkbox" id="gtActive" name="isActive" value="true" checked>
+                            <label class="form-check-label ms-2" for="gtActive">Активний при створенні груп</label>
+                        </div>
+
+                        <button type="submit" class="btn btn-info text-white w-100 rounded-pill py-3 fw-bold shadow-sm">Зберегти</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+</body>
+</html>

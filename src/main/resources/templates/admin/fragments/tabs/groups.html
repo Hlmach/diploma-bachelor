@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<div th:fragment="content"
+     th:with="gtList=${allGroupTypes != null ? allGroupTypes : groupTypes}">
+
+    <div class="modern-card p-4 mb-4">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
+            <div>
+                <h5 class="mb-1 fw-bold">
+                    <i class="fas fa-layer-group me-2 text-primary"></i>
+                    <span th:text="${school != null ? school.groupLabel : 'Класи, підгрупи та колективи'}">Класи та групи</span>
+                </h5>
+                <p class="text-muted small mb-0">
+                    Формуйте навчальні підрозділи, діліть їх на підгрупи та закріплюйте відповідальних (<span th:text="${school != null ? school.curatorLabel : 'Кураторів'}">Кураторів</span>)
+                </p>
+            </div>
+            <button class="btn btn-primary btn-lg rounded-pill shadow-sm px-4" onclick="openNewGroupModal()">
+                <i class="fas fa-plus-circle me-2"></i>Створити групу
+            </button>
+        </div>
+    </div>
+
+    <div class="modern-card overflow-hidden">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="bg-light">
+                    <tr>
+                        <th class="ps-4">ID</th>
+                        <th>Назва</th>
+                        <th>Тип</th>
+                        <th>Навч. рік</th>
+                        <th th:text="${school != null ? school.curatorLabel : 'Куратор'}">Куратор</th>
+                        <th class="text-center">Склад учнів</th>
+                        <th class="text-center">Статус</th>
+                        <th class="text-end pe-4">Дії</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="g : ${studyGroups}" th:classappend="${!g.isActive} ? 'table-secondary text-muted' : ''">
+                        <td class="ps-4 text-muted tabular-nums" th:text="${g.id}">1</td>
+                        <td>
+                            <div class="fw-bold text-dark fs-6">
+                                <i class="fas fa-users me-2 text-info"></i>
+                                <span th:text="${g.name}">1-А клас</span>
+                            </div>
+                        </td>
+                        <td>
+                            <th:block th:with="groupTypeInfo=${groupTypeMap != null ? groupTypeMap.get(g.groupType) : null}">
+                                <span th:if="${groupTypeInfo != null}"
+                                      class="badge rounded-pill"
+                                      th:classappend="'bg-' + ${groupTypeInfo.badgeColor} + ' bg-opacity-10 text-' + ${groupTypeInfo.badgeColor} + ' border border-' + ${groupTypeInfo.badgeColor}">
+                                    <i class="fas me-1" th:classappend="${groupTypeInfo.iconClass}"></i>
+                                    <span th:text="${groupTypeInfo.name}">Тип</span>
+                                </span>
+                                <span th:if="${groupTypeInfo == null}" class="badge bg-primary bg-opacity-10 text-primary border border-primary rounded-pill" th:text="${g.groupType}">CLASS</span>
+                            </th:block>
+                        </td>
+                        <td class="tabular-nums"><span class="badge bg-light text-dark border" th:text="${g.academicYear}">2026-2027</span></td>
+                        <td>
+                            <span th:if="${g.curator != null}" class="small fw-medium text-dark">
+                                <i class="fas fa-chalkboard-teacher me-1 text-warning"></i>
+                                <span th:text="${g.curator.fullName}">Куратор</span>
+                            </span>
+                            <span th:if="${g.curator == null}" class="small text-muted">— Не призначено —</span>
+                        </td>
+                        <td class="text-center tabular-nums">
+                            <span class="badge bg-success bg-opacity-10 text-success border border-success rounded-pill px-3">
+                                <i class="fas fa-user-graduate me-1"></i>
+                                <span th:text="${#sets.size(g.students)}">0</span> учнів
+                            </span>
+                        </td>
+                        <td class="text-center">
+                            <span th:if="${g.isActive}" class="badge bg-success rounded-pill">Активний</span>
+                            <span th:unless="${g.isActive}" class="badge bg-secondary rounded-pill">Архів</span>
+                        </td>
+                        <td class="text-end pe-4">
+                            <div class="d-flex gap-2 justify-content-end align-items-center">
+                                <form th:if="${#sets.size(g.students) >= 2}"
+                                      th:action="@{/admin/group/split}" method="post" class="d-inline"
+                                      onsubmit="return confirm('Поділити цю групу на 2 підгрупи за алфавітом?');">
+                                    <input type="hidden" name="sourceGroupId" th:value="${g.id}">
+                                    <button type="submit" class="btn btn-sm btn-outline-info rounded-pill px-2 shadow-sm" title="Поділити на 2 підгрупи">
+                                        <i class="fas fa-code-branch me-1"></i> Поділити
+                                    </button>
+                                </form>
+
+                                <button class="btn btn-sm btn-outline-primary rounded-circle shadow-sm btn-edit"
+                                        th:data-id="${g.id}"
+                                        th:data-name="${g.name}"
+                                        th:data-type="${g.groupType}"
+                                        th:data-year="${g.academicYear}"
+                                        th:data-curator-id="${g.curator != null ? g.curator.id : ''}"
+                                        th:data-is-active="${g.isActive}"
+                                        th:data-student-ids="${#strings.listJoin(g.students.![id], ',')}"
+                                        onclick="editGroup(this)" title="Редагувати групу">
+                                    <i class="fas fa-pen fa-sm"></i>
+                                </button>
+
+                                <button class="btn btn-sm btn-outline-danger rounded-circle shadow-sm btn-edit"
+                                        th:data-id="${g.id}"
+                                        onclick="confirmDeleteGroup(this)" title="Видалити групу">
+                                    <i class="fas fa-trash fa-sm"></i>
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                    <tr th:if="${#lists.isEmpty(studyGroups)}">
+                        <td colspan="8" class="text-center py-5 text-muted">
+                            <i class="fas fa-layer-group fa-2x mb-3 text-light"></i>
+                            <p class="mb-0">Ще не створено жодної навчальної групи</p>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- MODAL: GROUP -->
+    <div class="modal fade" id="groupModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content border-0 shadow-lg rounded-4">
+                <div class="modal-header border-0 pb-0 px-4 pt-4">
+                    <h5 class="modal-title fw-bold" id="groupModalTitle">Нова навчальна група</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <form th:action="@{/admin/group/save}" method="post" id="groupForm">
+                        <input type="hidden" id="groupId" name="id">
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-5">
+                                <label class="form-label small fw-bold text-muted text-uppercase">Назва</label>
+                                <input type="text" id="groupName" name="name" class="form-control bg-light border-0" placeholder="Напр: 8-А клас або Зведений хор" required>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold text-muted text-uppercase">Тип об'єднання</label>
+                                <select id="groupType" name="groupType" class="form-select bg-light border-0">
+                                    <option th:each="groupTypeItem : ${gtList}" th:if="${groupTypeItem.isActive}" th:value="${groupTypeItem.code}" th:text="${groupTypeItem.name}"></option>
+                                    <option th:if="${gtList == null || #lists.isEmpty(gtList)}" value="CLASS">Навчальний клас</option>
+                                    <option th:if="${gtList == null || #lists.isEmpty(gtList)}" value="SUBGROUP">Підгрупа</option>
+                                </select>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label small fw-bold text-muted text-uppercase">Навч. рік</label>
+                                <input type="text" id="groupYear" name="academicYear" class="form-control bg-light border-0" value="2026-2027" required>
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold text-muted text-uppercase" th:text="${school != null ? school.curatorLabel : 'Куратор / Керівник'}">Куратор / Керівник</label>
+                            <select id="groupCurator" name="curatorId" class="form-select bg-light border-0">
+                                <option value="">-- Без призначення --</option>
+                                <option th:each="tc : ${allTeachers}" th:value="${tc.id}" th:text="${tc.fullName} + (${tc.specialization != null} ? ' (' + ${tc.specialization} + ')' : '')"></option>
+                            </select>
+                        </div>
+
+                        <div class="mb-3">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <label class="form-label small fw-bold text-muted text-uppercase mb-0">Склад учнів (Ctrl / Cmd для вибору кількох)</label>
+                                <input type="text" id="groupStudentFilter" class="form-control form-control-sm bg-light border-0 rounded-pill px-3" style="max-width: 220px;" placeholder="Фільтр учнів..." oninput="filterGroupStudents()">
+                            </div>
+                            <select id="groupStudents" name="studentIds" class="form-select bg-light border-0" style="height: 180px;" multiple>
+                                <option th:each="st : ${allStudents}" th:value="${st.id}" th:text="${st.fullName} + ' (' + ${st.username} + ')'"></option>
+                            </select>
+                        </div>
+
+                        <div class="form-check form-switch mb-4">
+                            <input class="form-check-input form-switch-lg" type="checkbox" id="groupIsActive" name="isActive" value="true" checked>
+                            <label class="form-check-label ms-2" for="groupIsActive">Активна група</label>
+                        </div>
+
+                        <button type="submit" class="btn btn-primary w-100 rounded-pill py-3 fw-bold shadow-sm">
+                            <i class="fas fa-save me-2"></i>Зберегти групу
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+</body>
+</html>

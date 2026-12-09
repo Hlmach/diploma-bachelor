@@ -6,6 +6,7 @@ import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -49,6 +50,7 @@ import com.musicschool.diary.repository.LessonRecordRepository;
 import com.musicschool.diary.repository.LessonSessionRepository;
 import com.musicschool.diary.repository.ParentStudentLinkRepository;
 import com.musicschool.diary.repository.ScheduleSlotRepository;
+import com.musicschool.diary.repository.SchoolBellRepository;
 import com.musicschool.diary.repository.SchoolGroupTypeRepository;
 import com.musicschool.diary.repository.SchoolLessonTypeRepository;
 import com.musicschool.diary.repository.SchoolRepository;
@@ -58,11 +60,17 @@ import com.musicschool.diary.repository.TeacherSubstitutionRepository;
 import com.musicschool.diary.repository.UserRepository;
 import com.musicschool.diary.service.SchoolSettingsService;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 
 @Controller
 @RequestMapping("/admin")
 public class AdminController {
+
+    private static final Set<String> ALLOWED_TABS = Set.of(
+            "analytics", "performance", "users", "groups",
+            "enrollments", "schedule", "substitutions", "subjects", "settings", "audit"
+    );
 
     private final UserRepository userRepository;
     private final SubjectRepository subjectRepository;
@@ -78,6 +86,7 @@ public class AdminController {
     private final SchoolRepository schoolRepository;
     private final SchoolLessonTypeRepository lessonTypeRepository;
     private final SchoolGroupTypeRepository groupTypeRepository;
+    private final SchoolBellRepository schoolBellRepository;
     private final SchoolSettingsService settingsService;
 
     public AdminController(UserRepository userRepository,
@@ -94,6 +103,7 @@ public class AdminController {
                            SchoolRepository schoolRepository,
                            SchoolLessonTypeRepository lessonTypeRepository,
                            SchoolGroupTypeRepository groupTypeRepository,
+                           SchoolBellRepository schoolBellRepository,
                            SchoolSettingsService settingsService) {
         this.userRepository = userRepository;
         this.subjectRepository = subjectRepository;
@@ -109,6 +119,7 @@ public class AdminController {
         this.schoolRepository = schoolRepository;
         this.lessonTypeRepository = lessonTypeRepository;
         this.groupTypeRepository = groupTypeRepository;
+        this.schoolBellRepository = schoolBellRepository;
         this.settingsService = settingsService;
     }
 
@@ -269,6 +280,138 @@ public class AdminController {
         return startA.isBefore(endB) && endA.isAfter(startB);
     }
 
+    private boolean hasDateRangeOverlap(LocalDate startA, LocalDate endA, LocalDate startB, LocalDate endB) {
+        LocalDate effectiveStartA = (startA != null) ? startA : LocalDate.MIN;
+        LocalDate effectiveEndA = (endA != null) ? endA : LocalDate.MAX;
+        LocalDate effectiveStartB = (startB != null) ? startB : LocalDate.MIN;
+        LocalDate effectiveEndB = (endB != null) ? endB : LocalDate.MAX;
+        return !effectiveStartA.isAfter(effectiveEndB) && !effectiveStartB.isAfter(effectiveEndA);
+    }
+
+    private Set<Integer> resolveEnrollmentStudentIds(Enrollment enrollment, Integer schoolId) {
+        if (enrollment == null) {
+            return Collections.emptySet();
+        }
+        if (enrollment.isGroupEnrollment() && enrollment.getStudyGroup() != null) {
+            StudyGroup loadedGroup = studyGroupRepository
+                    .findByIdAndSchoolIdWithStudents(enrollment.getStudyGroup().getId(), schoolId)
+                    .orElse(enrollment.getStudyGroup());
+            if (loadedGroup.getStudents() != null) {
+                return loadedGroup.getStudents().stream()
+                        .map(User::getId)
+                        .filter(Objects::nonNull)
+                        .collect(Collectors.toSet());
+            }
+            return Collections.emptySet();
+        }
+        if (enrollment.getStudent() != null && enrollment.getStudent().getId() != null) {
+            return Set.of(enrollment.getStudent().getId());
+        }
+        return Collections.emptySet();
+    }
+
+    private String checkSlotConflict(School school,
+                                     Enrollment targetEnrollment,
+                                     DayOfWeek dayOfWeek,
+                                     LocalTime startTime,
+                                     LocalTime endTime,
+                                     String normalizedParity,
+                                     String normalizedRoom,
+                                     LocalDate validFrom,
+                                     LocalDate validTo,
+                                     Integer excludeSlotId) {
+        List<ScheduleSlot> daySlots = scheduleSlotRepository.findActiveSlotsOnDay(school.getId(), dayOfWeek, excludeSlotId);
+        Set<Integer> targetStudentIds = resolveEnrollmentStudentIds(targetEnrollment, school.getId());
+
+        for (ScheduleSlot existing : daySlots) {
+            if (!hasTimeOverlap(startTime, endTime, existing.getStartTime(), existing.getEndTime())) {
+                continue;
+            }
+            if (!existing.conflictsWithParity(normalizedParity)) {
+                continue;
+            }
+            if (!hasDateRangeOverlap(validFrom, validTo, existing.getValidFrom(), existing.getValidTo())) {
+                continue;
+            }
+
+            Enrollment otherEn = existing.getEnrollment();
+            if (otherEn == null) {
+                continue;
+            }
+
+            boolean sameTeacher = targetEnrollment.getTeacher() != null
+                    && otherEn.getTeacher() != null
+                    && Objects.equals(targetEnrollment.getTeacher().getId(), otherEn.getTeacher().getId());
+            if (sameTeacher) {
+                return "conflict_teacher";
+            }
+
+            boolean sameRoom = normalizedRoom != null
+                    && existing.getRoom() != null
+                    && normalizedRoom.equals(existing.getRoom().trim().toLowerCase());
+            if (sameRoom) {
+                return "conflict_room";
+            }
+
+            boolean sameGroup = targetEnrollment.isGroupEnrollment()
+                    && otherEn.isGroupEnrollment()
+                    && targetEnrollment.getStudyGroup() != null
+                    && otherEn.getStudyGroup() != null
+                    && Objects.equals(targetEnrollment.getStudyGroup().getId(), otherEn.getStudyGroup().getId());
+            if (sameGroup) {
+                return "conflict_group";
+            }
+
+            if (!targetStudentIds.isEmpty()) {
+                Set<Integer> otherStudentIds = resolveEnrollmentStudentIds(otherEn, school.getId());
+                for (Integer stId : targetStudentIds) {
+                    if (otherStudentIds.contains(stId)) {
+                        return "conflict_student";
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private String resolveStudentContact(Integer studentId, User student,
+                                         Map<Integer, Integer> studentParentMap,
+                                         Map<Integer, User> userByIdMap) {
+        Integer parentId = studentParentMap.get(studentId);
+        if (parentId != null) {
+            User parent = userByIdMap.get(parentId);
+            if (parent != null) {
+                if (parent.getPhoneNumber() != null && !parent.getPhoneNumber().isBlank()) {
+                    return parent.getPhoneNumber() + " (" + parent.getFullName() + ")";
+                }
+                return parent.getFullName() + " (телефон не вказано)";
+            }
+        }
+        if (student != null && student.getPhoneNumber() != null && !student.getPhoneNumber().isBlank()) {
+            return student.getPhoneNumber() + " (учень)";
+        }
+        return "Контакт не вказано";
+    }
+
+    private List<SchoolLessonType> getSortedLessonTypes(Integer schoolId) {
+        return lessonTypeRepository.findAll().stream()
+                .filter(lt -> lt.getSchool() != null && schoolId.equals(lt.getSchool().getId()))
+                .sorted(Comparator
+                        .comparing(SchoolLessonType::getSortOrder, Comparator.nullsLast(Comparator.naturalOrder()))
+                        .thenComparing(SchoolLessonType::getId, Comparator.nullsLast(Comparator.naturalOrder())))
+                .collect(Collectors.toList());
+    }
+
+    private List<SchoolGroupType> getSortedGroupTypes(Integer schoolId) {
+        return groupTypeRepository.findAll().stream()
+                .filter(gt -> gt.getSchool() != null && schoolId.equals(gt.getSchool().getId()))
+                .sorted(Comparator
+                        .comparing(SchoolGroupType::getSortOrder, Comparator.nullsLast(Comparator.naturalOrder()))
+                        .thenComparing(SchoolGroupType::getId, Comparator.nullsLast(Comparator.naturalOrder())))
+                .collect(Collectors.toList());
+    }
+
     @GetMapping("/dashboard")
     public String dashboard(
             @RequestParam(required = false) String roleFilter,
@@ -276,6 +419,7 @@ public class AdminController {
             @RequestParam(defaultValue = "id") String sort,
             @RequestParam(defaultValue = "asc") String dir,
 
+            @RequestParam(required = false) String enSearch,
             @RequestParam(required = false) Integer enStudentId,
             @RequestParam(required = false) Integer enGroupId,
             @RequestParam(required = false) Integer enTeacherId,
@@ -288,6 +432,7 @@ public class AdminController {
             @RequestParam(defaultValue = "asc") String perfDir,
 
             @RequestParam(defaultValue = "analytics") String activeTab,
+            HttpServletRequest request,
             HttpSession session,
             Model model) {
 
@@ -297,63 +442,65 @@ public class AdminController {
         School school = resolveSchool(session);
         if (school == null) return "redirect:/login";
 
+        String safeTab = ALLOWED_TABS.contains(activeTab) ? activeTab : "analytics";
+        LocalDate today = LocalDate.now();
+
+        populateCommonShellData(school, admin, today, safeTab, model);
+
+        switch (safeTab) {
+            case "analytics" -> loadAnalyticsTab(school, today, model);
+            case "performance" -> loadPerformanceTab(school, perfSearch, perfSort, perfDir, model);
+            case "users" -> loadUsersTab(school.getId(), roleFilter, userSearch, sort, dir, model);
+            case "groups" -> loadGroupsTab(school.getId(), model);
+            case "enrollments" -> loadEnrollmentsTab(school.getId(), enSearch, enStudentId, enGroupId, enTeacherId, enSubjectId, enSort, enDir, model);
+            case "schedule" -> loadScheduleTab(school, today, model);
+            case "substitutions" -> loadSubstitutionsTab(school.getId(), model);
+            case "subjects" -> model.addAttribute("subjects", subjectRepository.findBySchoolIdOrderByNameAsc(school.getId()));
+            case "settings" -> loadSettingsTab(school, today, model);
+            case "audit" -> model.addAttribute("auditLogs", auditLogRepository.findBySchoolIdOrderByCreatedAtDesc(school.getId()));
+        }
+
+        if ("true".equalsIgnoreCase(request.getHeader("HX-Request"))) {
+            return "admin/fragments/tabs/" + safeTab + " :: content";
+        }
+
+        return "admin-dashboard";
+    }
+
+    private void populateCommonShellData(School school, User admin, LocalDate today, String safeTab, Model model) {
         Integer schoolId = school.getId();
+        List<User> allSchoolUsers = userRepository.findBySchoolId(schoolId);
+        List<Subject> schoolSubjects = subjectRepository.findBySchoolIdOrderByNameAsc(schoolId);
+        List<ScheduleSlot> activeSlots = scheduleSlotRepository.findAllActiveBySchoolIdWithDetails(schoolId);
+
+        long activeSubsToday = substitutionRepository.findAll().stream()
+                .filter(sub -> (sub.getSchool() != null && schoolId.equals(sub.getSchool().getId()))
+                        || (sub.getEnrollment() != null && sub.getEnrollment().getSchool() != null && schoolId.equals(sub.getEnrollment().getSchool().getId())))
+                .filter(sub -> sub.getStartDate() != null && !sub.getStartDate().isAfter(today)
+                        && (sub.getEndDate() == null || !sub.getEndDate().isBefore(today)))
+                .count();
+
         model.addAttribute("adminName", admin.getFullName());
         model.addAttribute("school", school);
-        model.addAttribute("schoolTypes", SchoolType.values());
-
-        LocalDate today = LocalDate.now();
+        model.addAttribute("activeTab", safeTab);
         model.addAttribute("todayIsoDate", today.toString());
+        model.addAttribute("todayDateFormatted", today.format(DateTimeFormatter.ofPattern("dd.MM.yyyy")));
+        model.addAttribute("isCurrentNumeratorWeek", school.isNumeratorWeek(today));
 
-        List<SchoolLessonType> allLessonTypes = lessonTypeRepository.findAll().stream()
-                .filter(lt -> lt.getSchool() != null && schoolId.equals(lt.getSchool().getId()))
-                .sorted(Comparator
-                        .comparing(SchoolLessonType::getSortOrder, Comparator.nullsLast(Comparator.naturalOrder()))
-                        .thenComparing(SchoolLessonType::getId, Comparator.nullsLast(Comparator.naturalOrder())))
-                .collect(Collectors.toList());
+        model.addAttribute("totalUsers", allSchoolUsers.size());
+        model.addAttribute("totalGroups", studyGroupRepository.countBySchoolId(schoolId));
+        model.addAttribute("totalSubjects", schoolSubjects.size());
+        model.addAttribute("totalEnrollments", enrollmentRepository.countBySchoolId(schoolId));
+        model.addAttribute("totalScheduleSlots", activeSlots.size());
+        model.addAttribute("activeSubstitutionsTodayCount", activeSubsToday);
+    }
 
-        List<SchoolGroupType> allGroupTypes = groupTypeRepository.findAll().stream()
-                .filter(gt -> gt.getSchool() != null && schoolId.equals(gt.getSchool().getId()))
-                .sorted(Comparator
-                        .comparing(SchoolGroupType::getSortOrder, Comparator.nullsLast(Comparator.naturalOrder()))
-                        .thenComparing(SchoolGroupType::getId, Comparator.nullsLast(Comparator.naturalOrder())))
-                .collect(Collectors.toList());
-
-        Map<String, SchoolGroupType> groupTypeMap = allGroupTypes.stream()
-                .collect(Collectors.toMap(SchoolGroupType::getCode, gt -> gt, (a, b) -> a));
-
-        model.addAttribute("allLessonTypes", allLessonTypes);
-        model.addAttribute("allGroupTypes", allGroupTypes);
-        model.addAttribute("groupTypeMap", groupTypeMap);
-
-        String userSortProp = switch (sort) {
-            case "user" -> "fullName";
-            case "role" -> "role";
-            case "spec" -> "specialization";
-            default -> "id";
-        };
-        Sort userSortObj = Sort.by(dir.equalsIgnoreCase("asc") ? Sort.Direction.ASC : Sort.Direction.DESC, userSortProp);
-
-        List<User> users;
-        if (userSearch != null && !userSearch.isEmpty()) {
-            users = userRepository.searchUsersBySchool(schoolId, roleFilter, userSearch, userSortObj);
-        } else if (roleFilter != null && !roleFilter.isEmpty()) {
-            users = userRepository.findBySchoolIdAndRole(schoolId, roleFilter, userSortObj);
-        } else {
-            users = userRepository.findBySchoolId(schoolId);
-            Comparator<User> uComp = switch (userSortProp) {
-                case "fullName" -> Comparator.comparing(User::getFullName, String.CASE_INSENSITIVE_ORDER);
-                case "role" -> Comparator.comparing(User::getRole);
-                case "specialization" -> Comparator.comparing(u -> u.getSpecialization() != null ? u.getSpecialization() : "", String.CASE_INSENSITIVE_ORDER);
-                default -> Comparator.comparing(User::getId);
-            };
-            if ("desc".equalsIgnoreCase(dir)) uComp = uComp.reversed();
-            users.sort(uComp);
-        }
-        model.addAttribute("users", users);
-        model.addAttribute("userSearch", userSearch);
-
+    private void loadAnalyticsTab(School school, LocalDate today, Model model) {
+        Integer schoolId = school.getId();
+        List<Enrollment> allEnrollments = enrollmentRepository.findBySchoolId(schoolId);
+        List<StudyGroup> activeGroups = studyGroupRepository.findBySchoolIdAndIsActiveTrueOrderByNameAsc(schoolId);
         List<User> allSchoolUsers = userRepository.findBySchoolId(schoolId);
+
         Map<Integer, User> userByIdMap = allSchoolUsers.stream()
                 .collect(Collectors.toMap(User::getId, u -> u, (a, b) -> a));
         Set<Integer> schoolUserIds = userByIdMap.keySet();
@@ -366,21 +513,6 @@ public class AdminController {
         for (ParentStudentLink link : allLinks) {
             studentParentMap.put(link.getStudent().getId(), link.getParent().getId());
         }
-        model.addAttribute("studentParentMap", studentParentMap);
-
-        Map<Integer, List<Integer>> parentChildrenMap = new HashMap<>();
-        for (ParentStudentLink link : allLinks) {
-            parentChildrenMap.computeIfAbsent(link.getParent().getId(), k -> new ArrayList<>()).add(link.getStudent().getId());
-        }
-        model.addAttribute("parentChildrenMap", parentChildrenMap);
-
-        model.addAttribute("allParents", userRepository.findBySchoolIdAndRole(schoolId, "PARENT"));
-        model.addAttribute("subjects", subjectRepository.findBySchoolIdOrderByNameAsc(schoolId));
-
-        List<StudyGroup> allGroups = studyGroupRepository.findBySchoolIdOrderByAcademicYearDescNameAsc(schoolId);
-        List<StudyGroup> activeGroups = studyGroupRepository.findBySchoolIdAndIsActiveTrueOrderByNameAsc(schoolId);
-        model.addAttribute("studyGroups", allGroups);
-        model.addAttribute("activeGroups", activeGroups);
 
         Map<Integer, List<String>> studentGroupNamesMap = new HashMap<>();
         for (StudyGroup g : activeGroups) {
@@ -391,56 +523,13 @@ public class AdminController {
             }
         }
 
-        String enSortProp = switch (enSort) {
-            case "teacher" -> "teacher.fullName";
-            case "subject" -> "subject.name";
-            default -> "id";
-        };
-        Sort enSortObj = Sort.by(enDir.equalsIgnoreCase("asc") ? Sort.Direction.ASC : Sort.Direction.DESC, enSortProp);
-        List<Enrollment> filteredEnrollments = enrollmentRepository.findWithFiltersBySchool(
-                schoolId, enStudentId, enGroupId, enTeacherId, enSubjectId, enSortObj);
-        if ("student".equals(enSort)) {
-            Comparator<Enrollment> targetComp = Comparator.comparing(Enrollment::getTargetDisplayName, String.CASE_INSENSITIVE_ORDER);
-            if ("desc".equalsIgnoreCase(enDir)) targetComp = targetComp.reversed();
-            filteredEnrollments.sort(targetComp);
-        }
-        model.addAttribute("enrollments", filteredEnrollments);
-
-        List<Enrollment> allEnrollments = enrollmentRepository.findBySchoolId(schoolId);
-        allEnrollments.sort(Comparator
-                .comparing(Enrollment::getTargetDisplayName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))
-                .thenComparing(en -> en.getSubject() != null && en.getSubject().getName() != null ? en.getSubject().getName() : "", String.CASE_INSENSITIVE_ORDER));
-        model.addAttribute("allEnrollmentsList", allEnrollments);
-
-        List<TeacherSubstitution> substitutions = substitutionRepository.findAll().stream()
-                .filter(sub -> (sub.getSchool() != null && schoolId.equals(sub.getSchool().getId()))
-                        || (sub.getEnrollment() != null && sub.getEnrollment().getSchool() != null && schoolId.equals(sub.getEnrollment().getSchool().getId())))
-                .sorted(Comparator.comparing(TeacherSubstitution::getStartDate, Comparator.nullsLast(Comparator.reverseOrder()))
-                        .thenComparing(TeacherSubstitution::getId, Comparator.nullsLast(Comparator.reverseOrder())))
-                .collect(Collectors.toList());
-        model.addAttribute("substitutions", substitutions);
-
-        List<ScheduleSlot> scheduleSlots = scheduleSlotRepository
-                .findBySchoolIdAndIsActiveTrueOrderByDayOfWeekAscStartTimeAsc(schoolId);
-        model.addAttribute("scheduleSlots", scheduleSlots);
-        model.addAttribute("daysOfWeek", List.of(
-                DayOfWeek.MONDAY,
-                DayOfWeek.TUESDAY,
-                DayOfWeek.WEDNESDAY,
-                DayOfWeek.THURSDAY,
-                DayOfWeek.FRIDAY,
-                DayOfWeek.SATURDAY,
-                DayOfWeek.SUNDAY
-        ));
-
         List<StudentPerformanceDTO> globalGradebook = new ArrayList<>();
         double totalGradeSum = 0;
         int totalGradeCount = 0;
         long totalRecordsAll = 0;
         long totalPresentAll = 0;
         int countHigh = 0, countGood = 0, countMid = 0, countLow = 0;
-        Integer schoolMaxGrade = school.getMaxGrade();
-        int maxGrade = (schoolMaxGrade != null) ? schoolMaxGrade.intValue() : 12;
+        int maxGrade = (school.getMaxGrade() != null) ? school.getMaxGrade() : 12;
 
         LocalDate weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
         LocalDate prevWeekStart = weekStart.minusWeeks(1);
@@ -596,7 +685,6 @@ public class AdminController {
                 .thenComparing(Comparator.comparingInt(AbsentStudentAlert::getMissedCount).reversed())
                 .thenComparing(AbsentStudentAlert::getStudentName, String.CASE_INSENSITIVE_ORDER));
 
-        model.addAttribute("todayDateFormatted", today.format(DateTimeFormatter.ofPattern("dd.MM.yyyy")));
         model.addAttribute("hasTodayRecords", hasTodayRecords);
         model.addAttribute("todayAttendancePct", todayAttendancePct);
         model.addAttribute("todayPresentRecords", todayPresentRecords);
@@ -753,21 +841,6 @@ public class AdminController {
         model.addAttribute("weeklyGroupAttendance", weeklyGroupAttendance);
         model.addAttribute("weeklyRiskStudents", weeklyRiskStudents);
 
-        if (perfSearch != null && !perfSearch.isEmpty()) {
-            String lower = perfSearch.toLowerCase();
-            globalGradebook = globalGradebook.stream()
-                    .filter(d -> d.getStudentName().toLowerCase().contains(lower) || d.getSubject().toLowerCase().contains(lower))
-                    .collect(Collectors.toList());
-        }
-        Comparator<StudentPerformanceDTO> perfComp = switch (perfSort) {
-            case "grade" -> Comparator.comparingDouble(d -> Double.parseDouble(d.getAverageGrade().replace(',', '.')));
-            case "attendance" -> Comparator.comparingInt(StudentPerformanceDTO::getAttendancePct);
-            default -> Comparator.comparing(StudentPerformanceDTO::getStudentName);
-        };
-        if ("desc".equalsIgnoreCase(perfDir)) perfComp = perfComp.reversed();
-        globalGradebook.sort(perfComp);
-        model.addAttribute("globalGradebook", globalGradebook);
-
         List<StudentPerformanceDTO> topStudents = globalGradebook.stream()
                 .sorted((s1, s2) -> Double.compare(
                         Double.parseDouble(s2.getAverageGrade().replace(',', '.')),
@@ -795,40 +868,353 @@ public class AdminController {
         model.addAttribute("pctMid", totalGraded > 0 ? (countMid * 100 / totalGraded) : 0);
         model.addAttribute("pctLow", totalGraded > 0 ? (countLow * 100 / totalGraded) : 0);
 
-        List<User> schoolStudents = userRepository.findBySchoolIdAndRole(schoolId, "STUDENT");
-        List<User> schoolTeachers = userRepository.findBySchoolIdAndRole(schoolId, "TEACHER");
-        List<Subject> schoolSubjects = subjectRepository.findBySchoolIdOrderByNameAsc(schoolId);
+        long studentsCount = allSchoolUsers.stream().filter(u -> "STUDENT".equals(u.getRole())).count();
+        long teachersCount = allSchoolUsers.stream().filter(u -> "TEACHER".equals(u.getRole())).count();
+        model.addAttribute("totalStudents", studentsCount);
+        model.addAttribute("totalTeachers", teachersCount);
+    }
 
-        model.addAttribute("allStudents", schoolStudents);
-        model.addAttribute("allTeachers", schoolTeachers);
-        model.addAttribute("allSubjects", schoolSubjects);
-        model.addAttribute("totalUsers", schoolUserIds.size());
-        model.addAttribute("totalStudents", schoolStudents.size());
-        model.addAttribute("totalTeachers", schoolTeachers.size());
-        model.addAttribute("totalGroups", studyGroupRepository.countBySchoolId(schoolId));
-        model.addAttribute("totalSubjects", schoolSubjects.size());
-        model.addAttribute("totalEnrollments", enrollmentRepository.countBySchoolId(schoolId));
+    private void loadPerformanceTab(School school, String perfSearch, String perfSort, String perfDir, Model model) {
+        Integer schoolId = school.getId();
+        List<Enrollment> allEnrollments = enrollmentRepository.findBySchoolId(schoolId);
+        int maxGrade = (school.getMaxGrade() != null) ? school.getMaxGrade() : 12;
 
-        model.addAttribute("auditLogs", auditLogRepository.findBySchoolIdOrderByCreatedAtDesc(schoolId));
+        List<StudentPerformanceDTO> globalGradebook = new ArrayList<>();
+        for (Enrollment en : allEnrollments) {
+            List<LessonRecord> records = lessonRecordRepository.findByEnrollmentIdOrderByLessonDateDesc(en.getId());
+            List<LessonSession> sessions = lessonSessionRepository.findByEnrollmentIdOrderByLessonDateDesc(en.getId());
 
+            double sum = records.stream().filter(r -> r.getGrade() != null).mapToInt(LessonRecord::getGrade).sum();
+            long count = records.stream().filter(r -> r.getGrade() != null).count();
+            double avg = count > 0 ? sum / count : 0.0;
+
+            double avgRatio = avg / maxGrade;
+            String color = "secondary";
+            if (avgRatio >= 0.80) color = "success";
+            else if (avgRatio >= 0.58) color = "primary";
+            else if (avgRatio >= 0.33) color = "warning";
+            else if (avg > 0) color = "danger";
+
+            List<Integer> recentGrades = records.stream()
+                    .filter(r -> r.getGrade() != null)
+                    .map(LessonRecord::getGrade)
+                    .limit(5)
+                    .collect(Collectors.toList());
+
+            int attendancePct = (!records.isEmpty())
+                    ? (int) ((records.stream().filter(r -> Boolean.TRUE.equals(r.getIsPresent())).count() * 100) / records.size())
+                    : 0;
+
+            String targetLabel = en.isGroupEnrollment()
+                    ? "[" + school.getGroupLabel() + "] " + en.getStudyGroup().getName()
+                    : en.getTargetDisplayName();
+
+            globalGradebook.add(new StudentPerformanceDTO(
+                    en.getId(),
+                    targetLabel,
+                    en.getSubject().getName() + " (" + en.getTeacher().getFullName() + ")",
+                    String.format("%.1f", avg),
+                    color,
+                    sessions.size(),
+                    recentGrades,
+                    attendancePct
+            ));
+        }
+
+        if (perfSearch != null && !perfSearch.isEmpty()) {
+            String lower = perfSearch.toLowerCase();
+            globalGradebook = globalGradebook.stream()
+                    .filter(d -> d.getStudentName().toLowerCase().contains(lower) || d.getSubject().toLowerCase().contains(lower))
+                    .collect(Collectors.toList());
+        }
+
+        Comparator<StudentPerformanceDTO> perfComp = switch (perfSort) {
+            case "grade" -> Comparator.comparingDouble(d -> Double.parseDouble(d.getAverageGrade().replace(',', '.')));
+            case "attendance" -> Comparator.comparingInt(StudentPerformanceDTO::getAttendancePct);
+            case "subject" -> Comparator.comparing(StudentPerformanceDTO::getSubject, String.CASE_INSENSITIVE_ORDER);
+            default -> Comparator.comparing(StudentPerformanceDTO::getStudentName, String.CASE_INSENSITIVE_ORDER);
+        };
+        if ("desc".equalsIgnoreCase(perfDir)) perfComp = perfComp.reversed();
+        globalGradebook.sort(perfComp);
+
+        model.addAttribute("globalGradebook", globalGradebook);
+        model.addAttribute("perfSearch", perfSearch);
+        model.addAttribute("perfSort", perfSort);
+        model.addAttribute("perfDir", perfDir);
+        model.addAttribute("perfReverseDir", "asc".equalsIgnoreCase(perfDir) ? "desc" : "asc");
+    }
+
+    private void loadUsersTab(Integer schoolId, String roleFilter, String userSearch, String sort, String dir, Model model) {
+        String userSortProp = switch (sort) {
+            case "user" -> "fullName";
+            case "role" -> "role";
+            case "spec" -> "specialization";
+            default -> "id";
+        };
+        Sort userSortObj = Sort.by(dir.equalsIgnoreCase("asc") ? Sort.Direction.ASC : Sort.Direction.DESC, userSortProp);
+
+        List<User> users;
+        if (userSearch != null && !userSearch.isEmpty()) {
+            users = userRepository.searchUsersBySchool(schoolId, roleFilter, userSearch, userSortObj);
+        } else if (roleFilter != null && !roleFilter.isEmpty()) {
+            users = userRepository.findBySchoolIdAndRole(schoolId, roleFilter, userSortObj);
+        } else {
+            users = userRepository.findBySchoolId(schoolId);
+            Comparator<User> uComp = switch (userSortProp) {
+                case "fullName" -> Comparator.comparing(User::getFullName, String.CASE_INSENSITIVE_ORDER);
+                case "role" -> Comparator.comparing(User::getRole);
+                case "specialization" -> Comparator.comparing(u -> u.getSpecialization() != null ? u.getSpecialization() : "", String.CASE_INSENSITIVE_ORDER);
+                default -> Comparator.comparing(User::getId);
+            };
+            if ("desc".equalsIgnoreCase(dir)) uComp = uComp.reversed();
+            users.sort(uComp);
+        }
+
+        List<User> allSchoolUsers = userRepository.findBySchoolId(schoolId);
+        Set<Integer> schoolUserIds = allSchoolUsers.stream().map(User::getId).collect(Collectors.toSet());
+
+        List<ParentStudentLink> allLinks = parentLinkRepository.findAll().stream()
+                .filter(l -> schoolUserIds.contains(l.getStudent().getId()) && schoolUserIds.contains(l.getParent().getId()))
+                .toList();
+
+        Map<Integer, Integer> studentParentMap = new HashMap<>();
+        Map<Integer, List<Integer>> parentChildrenMap = new HashMap<>();
+        for (ParentStudentLink link : allLinks) {
+            studentParentMap.put(link.getStudent().getId(), link.getParent().getId());
+            parentChildrenMap.computeIfAbsent(link.getParent().getId(), k -> new ArrayList<>()).add(link.getStudent().getId());
+        }
+
+        model.addAttribute("users", users);
+        model.addAttribute("userSearch", userSearch);
         model.addAttribute("selectedRole", roleFilter);
         model.addAttribute("sortField", sort);
         model.addAttribute("sortDir", dir);
-        model.addAttribute("reverseSortDir", dir.equals("asc") ? "desc" : "asc");
+        model.addAttribute("reverseSortDir", "asc".equalsIgnoreCase(dir) ? "desc" : "asc");
+        model.addAttribute("studentParentMap", studentParentMap);
+        model.addAttribute("parentChildrenMap", parentChildrenMap);
+        model.addAttribute("allParents", userRepository.findBySchoolIdAndRole(schoolId, "PARENT"));
+        model.addAttribute("allStudents", userRepository.findBySchoolIdAndRole(schoolId, "STUDENT"));
+        model.addAttribute("allTeachers", userRepository.findBySchoolIdAndRole(schoolId, "TEACHER"));
+    }
+
+    private void loadGroupsTab(Integer schoolId, Model model) {
+        List<SchoolGroupType> allGroupTypes = getSortedGroupTypes(schoolId);
+        Map<String, SchoolGroupType> groupTypeMap = allGroupTypes.stream()
+                .collect(Collectors.toMap(SchoolGroupType::getCode, gt -> gt, (a, b) -> a));
+
+        model.addAttribute("studyGroups", studyGroupRepository.findBySchoolIdOrderByAcademicYearDescNameAsc(schoolId));
+        model.addAttribute("allGroupTypes", allGroupTypes);
+        model.addAttribute("groupTypeMap", groupTypeMap);
+        model.addAttribute("allTeachers", userRepository.findBySchoolIdAndRole(schoolId, "TEACHER"));
+        model.addAttribute("allStudents", userRepository.findBySchoolIdAndRole(schoolId, "STUDENT"));
+    }
+
+    private void loadEnrollmentsTab(Integer schoolId, String enSearch, Integer enStudentId, Integer enGroupId,
+                                    Integer enTeacherId, Integer enSubjectId, String enSort, String enDir, Model model) {
+        String enSortProp = switch (enSort) {
+            case "teacher" -> "teacher.fullName";
+            case "subject" -> "subject.name";
+            default -> "id";
+        };
+        Sort enSortObj = Sort.by(enDir.equalsIgnoreCase("asc") ? Sort.Direction.ASC : Sort.Direction.DESC, enSortProp);
+        List<Enrollment> filteredEnrollments = enrollmentRepository.findWithFiltersBySchool(
+                schoolId, enStudentId, enGroupId, enTeacherId, enSubjectId, enSortObj);
+
+        if (enSearch != null && !enSearch.isBlank()) {
+            String lower = enSearch.trim().toLowerCase();
+            filteredEnrollments = filteredEnrollments.stream()
+                    .filter(en -> (en.getTargetDisplayName() != null && en.getTargetDisplayName().toLowerCase().contains(lower))
+                            || (en.getSubject() != null && en.getSubject().getName() != null && en.getSubject().getName().toLowerCase().contains(lower))
+                            || (en.getTeacher() != null && en.getTeacher().getFullName() != null && en.getTeacher().getFullName().toLowerCase().contains(lower)))
+                    .collect(Collectors.toList());
+        }
+
+        if ("student".equals(enSort) || "target".equals(enSort)) {
+            Comparator<Enrollment> targetComp = Comparator.comparing(Enrollment::getTargetDisplayName, String.CASE_INSENSITIVE_ORDER);
+            if ("desc".equalsIgnoreCase(enDir)) targetComp = targetComp.reversed();
+            filteredEnrollments.sort(targetComp);
+        }
+
+        model.addAttribute("enrollments", filteredEnrollments);
+        model.addAttribute("enSearch", enSearch);
         model.addAttribute("filterEnStudent", enStudentId);
         model.addAttribute("filterEnGroup", enGroupId);
         model.addAttribute("filterEnTeacher", enTeacherId);
         model.addAttribute("filterEnSubject", enSubjectId);
+        model.addAttribute("studyGroups", studyGroupRepository.findBySchoolIdAndIsActiveTrueOrderByNameAsc(schoolId));
+        model.addAttribute("allStudents", userRepository.findBySchoolIdAndRole(schoolId, "STUDENT"));
+        model.addAttribute("allTeachers", userRepository.findBySchoolIdAndRole(schoolId, "TEACHER"));
+        model.addAttribute("subjects", subjectRepository.findBySchoolIdOrderByNameAsc(schoolId));
         model.addAttribute("enSortField", enSort);
         model.addAttribute("enSortDir", enDir);
-        model.addAttribute("enReverseSortDir", enDir.equals("asc") ? "desc" : "asc");
-        model.addAttribute("perfSearch", perfSearch);
-        model.addAttribute("perfSort", perfSort);
-        model.addAttribute("perfDir", perfDir);
-        model.addAttribute("perfReverseDir", "asc".equals(perfDir) ? "desc" : "asc");
-        model.addAttribute("activeTab", activeTab);
+        model.addAttribute("enReverseSortDir", "asc".equalsIgnoreCase(enDir) ? "desc" : "asc");
+    }
 
-        return "admin-dashboard";
+    private void loadScheduleTab(School school, LocalDate today, Model model) {
+        Integer schoolId = school.getId();
+        List<Enrollment> allEnrollments = enrollmentRepository.findBySchoolId(schoolId);
+        allEnrollments.sort(Comparator
+                .comparing(Enrollment::getTargetDisplayName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))
+                .thenComparing(en -> en.getSubject() != null && en.getSubject().getName() != null ? en.getSubject().getName() : "", String.CASE_INSENSITIVE_ORDER));
+
+        List<ScheduleSlot> scheduleSlots = scheduleSlotRepository.findAllActiveBySchoolIdWithDetails(schoolId);
+        Map<Integer, Long> enrollmentSlotCountMap = scheduleSlots.stream()
+                .filter(s -> s.getEnrollment() != null && s.getEnrollment().getId() != null)
+                .collect(Collectors.groupingBy(s -> s.getEnrollment().getId(), Collectors.counting()));
+
+        model.addAttribute("scheduleSlots", scheduleSlots);
+        model.addAttribute("enrollments", allEnrollments);
+        model.addAttribute("allEnrollmentsList", allEnrollments);
+        model.addAttribute("enrollmentSlotCountMap", enrollmentSlotCountMap);
+        model.addAttribute("schoolBells", schoolBellRepository.findBySchoolIdOrderByLessonNumberAsc(schoolId));
+        model.addAttribute("isCurrentNumeratorWeek", school.isNumeratorWeek(today));
+        model.addAttribute("currentSemesterWeekNumber", school.getSemesterWeekNumber(today));
+        model.addAttribute("daysOfWeek", List.of(
+                DayOfWeek.MONDAY,
+                DayOfWeek.TUESDAY,
+                DayOfWeek.WEDNESDAY,
+                DayOfWeek.THURSDAY,
+                DayOfWeek.FRIDAY,
+                DayOfWeek.SATURDAY,
+                DayOfWeek.SUNDAY
+        ));
+    }
+
+    private void loadSubstitutionsTab(Integer schoolId, Model model) {
+        List<Enrollment> allEnrollments = enrollmentRepository.findBySchoolId(schoolId);
+        allEnrollments.sort(Comparator
+                .comparing(Enrollment::getTargetDisplayName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))
+                .thenComparing(en -> en.getSubject() != null && en.getSubject().getName() != null ? en.getSubject().getName() : "", String.CASE_INSENSITIVE_ORDER));
+
+        List<TeacherSubstitution> substitutions = substitutionRepository.findAll().stream()
+                .filter(sub -> (sub.getSchool() != null && schoolId.equals(sub.getSchool().getId()))
+                        || (sub.getEnrollment() != null && sub.getEnrollment().getSchool() != null && schoolId.equals(sub.getEnrollment().getSchool().getId())))
+                .sorted(Comparator.comparing(TeacherSubstitution::getStartDate, Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(TeacherSubstitution::getId, Comparator.nullsLast(Comparator.reverseOrder())))
+                .collect(Collectors.toList());
+
+        model.addAttribute("substitutions", substitutions);
+        model.addAttribute("enrollments", allEnrollments);
+        model.addAttribute("allTeachers", userRepository.findBySchoolIdAndRole(schoolId, "TEACHER"));
+    }
+
+    private void loadSettingsTab(School school, LocalDate today, Model model) {
+        Integer schoolId = school.getId();
+        model.addAttribute("schoolTypes", SchoolType.values());
+        model.addAttribute("schoolBells", schoolBellRepository.findBySchoolIdOrderByLessonNumberAsc(schoolId));
+        model.addAttribute("allLessonTypes", getSortedLessonTypes(schoolId));
+        model.addAttribute("allGroupTypes", getSortedGroupTypes(schoolId));
+        model.addAttribute("isCurrentNumeratorWeek", school.isNumeratorWeek(today));
+        model.addAttribute("currentSemesterWeekNumber", school.getSemesterWeekNumber(today));
+    }
+
+    @PostMapping("/settings/semester")
+    @Transactional
+    public String updateSemesterSettings(@RequestParam(required = false) LocalDate semesterStartDate,
+                                         @RequestParam(required = false) LocalDate semesterEndDate,
+                                         @RequestParam(value = "invertWeekParity", defaultValue = "false") Boolean invertWeekParity,
+                                         @RequestParam(value = "syncExistingSlots", defaultValue = "false") Boolean syncExistingSlots,
+                                         HttpSession session) {
+        User admin = (User) session.getAttribute("user");
+        if (admin == null || !"ADMIN".equals(admin.getRole())) return "redirect:/login";
+
+        School school = resolveSchool(session);
+        if (school == null) return "redirect:/login";
+
+        int updatedSlots = settingsService.updateSemesterSettings(
+                school,
+                semesterStartDate,
+                semesterEndDate,
+                Boolean.TRUE.equals(invertWeekParity),
+                Boolean.TRUE.equals(syncExistingSlots)
+        );
+
+        String periodInfo = (school.getSemesterStartDate() != null ? school.getSemesterStartDate() : "не задано")
+                + " — "
+                + (school.getSemesterEndDate() != null ? school.getSemesterEndDate() : "не задано");
+        sendAudit(school, "Оновлено межі навчального семестру (" + periodInfo + ")"
+                + (updatedSlots > 0 ? ", оновлено дат у слотах розкладу: " + updatedSlots : "") + ".");
+
+        return "redirect:/admin/dashboard?activeTab=settings&saved=semester";
+    }
+
+    @PostMapping("/settings/semester/toggle-parity")
+    @Transactional
+    public String toggleSemesterParity(@RequestParam(defaultValue = "settings") String redirectTab,
+                                       HttpSession session) {
+        User admin = (User) session.getAttribute("user");
+        if (admin == null || !"ADMIN".equals(admin.getRole())) return "redirect:/login";
+
+        School school = resolveSchool(session);
+        if (school == null) return "redirect:/login";
+
+        boolean nextInvert = !Boolean.TRUE.equals(school.getInvertWeekParity());
+        school.setInvertWeekParity(nextInvert);
+        schoolRepository.save(school);
+
+        String currentLabel = school.isNumeratorWeek(LocalDate.now()) ? "Чисельник" : "Знаменник";
+        sendAudit(school, "Змінено порядок чергування тижнів. Поточний тиждень встановлено як: " + currentLabel + ".");
+
+        String safeTab = "schedule".equals(redirectTab) ? "schedule" : "settings";
+        return "redirect:/admin/dashboard?activeTab=" + safeTab + "&saved=parity";
+    }
+
+    @PostMapping("/settings/semester/sync-slots")
+    @Transactional
+    public String syncSlotsWithSemester(HttpSession session) {
+        User admin = (User) session.getAttribute("user");
+        if (admin == null || !"ADMIN".equals(admin.getRole())) return "redirect:/login";
+
+        School school = resolveSchool(session);
+        if (school == null) return "redirect:/login";
+
+        int count = settingsService.syncSlotsWithSemesterDates(school);
+        sendAudit(school, "Масово оновлено дати дії слотів розкладу під межі семестру (оновлено слотів: " + count + ").");
+
+        return "redirect:/admin/dashboard?activeTab=settings&saved=semester_sync";
+    }
+
+    @PostMapping("/settings/bells/save")
+    @Transactional
+    public String saveSchoolBell(@RequestParam(required = false) Integer id,
+                                 @RequestParam Integer lessonNumber,
+                                 @RequestParam LocalTime startTime,
+                                 @RequestParam LocalTime endTime,
+                                 @RequestParam(required = false) String shiftName,
+                                 HttpSession session) {
+        User admin = (User) session.getAttribute("user");
+        if (admin == null || !"ADMIN".equals(admin.getRole())) return "redirect:/login";
+
+        School school = resolveSchool(session);
+        if (school == null) return "redirect:/login";
+
+        boolean ok = settingsService.saveOrUpdateBell(school, id, lessonNumber, startTime, endTime, shiftName);
+        if (!ok) {
+            return "redirect:/admin/dashboard?activeTab=settings&error=invalid_bell";
+        }
+
+        sendAudit(school, (id == null ? "Додано дзвінок уроку №" : "Оновлено дзвінок уроку №")
+                + lessonNumber + " (" + startTime + " – " + endTime + ").");
+
+        return "redirect:/admin/dashboard?activeTab=settings&saved=bell";
+    }
+
+    @PostMapping("/settings/bells/delete")
+    @Transactional
+    public String deleteSchoolBell(@RequestParam Integer id, HttpSession session) {
+        User admin = (User) session.getAttribute("user");
+        if (admin == null || !"ADMIN".equals(admin.getRole())) return "redirect:/login";
+
+        School school = resolveSchool(session);
+        if (school == null) return "redirect:/login";
+
+        schoolBellRepository.findByIdAndSchoolId(id, school.getId()).ifPresent(bell -> {
+            int num = bell.getLessonNumber();
+            schoolBellRepository.delete(bell);
+            sendAudit(school, "Видалено дзвінок уроку №" + num + ".");
+        });
+
+        return "redirect:/admin/dashboard?activeTab=settings&saved=bell_deleted";
     }
 
     @PostMapping("/schedule/save")
@@ -840,7 +1226,7 @@ public class AdminController {
                                    @RequestParam LocalTime endTime,
                                    @RequestParam(required = false) Integer lessonNumber,
                                    @RequestParam(required = false) String room,
-                                   @RequestParam(defaultValue = "PRACTICAL") String lessonType,
+                                   @RequestParam(defaultValue = "EVERY") String weekParity,
                                    @RequestParam(required = false) LocalDate validFrom,
                                    @RequestParam(required = false) LocalDate validTo,
                                    HttpSession session) {
@@ -855,6 +1241,10 @@ public class AdminController {
             return "redirect:/admin/dashboard?activeTab=schedule&error=invalid_slot";
         }
 
+        if (validFrom != null && validTo != null && validTo.isBefore(validFrom)) {
+            validTo = validFrom;
+        }
+
         boolean isNew = (id == null);
         ScheduleSlot slot = isNew
                 ? new ScheduleSlot()
@@ -863,28 +1253,23 @@ public class AdminController {
             return "redirect:/admin/dashboard?activeTab=schedule&error=not_found";
         }
 
-        List<ScheduleSlot> daySlots = scheduleSlotRepository.findActiveSlotsOnDay(school.getId(), dayOfWeek, slot.getId());
+        String normalizedParity = ScheduleSlot.normalizeParity(weekParity);
         String normalizedRoom = (room != null && !room.isBlank()) ? room.trim().toLowerCase() : null;
 
-        for (ScheduleSlot existing : daySlots) {
-            if (!hasTimeOverlap(startTime, endTime, existing.getStartTime(), existing.getEndTime())) {
-                continue;
-            }
-            Enrollment otherEn = existing.getEnrollment();
-            boolean sameTeacher = enrollment.getTeacher() != null && otherEn != null && otherEn.getTeacher() != null
-                    && Objects.equals(enrollment.getTeacher().getId(), otherEn.getTeacher().getId());
-            boolean sameGroup = enrollment.isGroupEnrollment() && otherEn != null && otherEn.isGroupEnrollment()
-                    && enrollment.getStudyGroup() != null && otherEn.getStudyGroup() != null
-                    && Objects.equals(enrollment.getStudyGroup().getId(), otherEn.getStudyGroup().getId());
-            boolean sameStudent = !enrollment.isGroupEnrollment() && otherEn != null && !otherEn.isGroupEnrollment()
-                    && enrollment.getStudent() != null && otherEn.getStudent() != null
-                    && Objects.equals(enrollment.getStudent().getId(), otherEn.getStudent().getId());
-            boolean sameRoom = normalizedRoom != null && existing.getRoom() != null
-                    && normalizedRoom.equals(existing.getRoom().trim().toLowerCase());
-
-            if (sameTeacher || sameGroup || sameStudent || sameRoom) {
-                return "redirect:/admin/dashboard?activeTab=schedule&error=time_conflict";
-            }
+        String conflictCode = checkSlotConflict(
+                school,
+                enrollment,
+                dayOfWeek,
+                startTime,
+                endTime,
+                normalizedParity,
+                normalizedRoom,
+                validFrom,
+                validTo,
+                slot.getId()
+        );
+        if (conflictCode != null) {
+            return "redirect:/admin/dashboard?activeTab=schedule&error=" + conflictCode;
         }
 
         slot.setSchool(school);
@@ -894,18 +1279,127 @@ public class AdminController {
         slot.setEndTime(endTime);
         slot.setLessonNumber(lessonNumber);
         slot.setRoom(room != null && !room.isBlank() ? room.trim() : null);
-        slot.setLessonType(lessonType != null && !lessonType.isBlank() ? lessonType.trim() : "PRACTICAL");
+        if (slot.getLessonType() == null || slot.getLessonType().isBlank()) {
+            slot.setLessonType("PRACTICAL");
+        }
+        slot.setWeekParity(normalizedParity);
         slot.setValidFrom(validFrom);
         slot.setValidTo(validTo);
         slot.setIsActive(true);
 
         scheduleSlotRepository.save(slot);
 
+        String parityLabel = switch (normalizedParity) {
+            case ScheduleSlot.PARITY_NUMERATOR -> " [Чисельник]";
+            case ScheduleSlot.PARITY_DENOMINATOR -> " [Знаменник]";
+            default -> "";
+        };
+
         sendAudit(school, (isNew ? "Додано слот розкладу: " : "Оновлено слот розкладу: ")
                 + enrollment.getTargetDisplayName() + " — " + enrollment.getSubject().getName()
-                + " (" + dayOfWeek + " " + startTime + "-" + endTime + ")");
+                + " (" + dayOfWeek + " " + startTime + "-" + endTime + ")" + parityLabel);
 
         return "redirect:/admin/dashboard?activeTab=schedule&saved=schedule";
+    }
+
+    @PostMapping("/schedule/duplicate")
+    @Transactional
+    public String duplicateScheduleSlot(@RequestParam Integer sourceSlotId,
+                                        @RequestParam DayOfWeek targetDayOfWeek,
+                                        @RequestParam(required = false) Integer targetLessonNumber,
+                                        @RequestParam(required = false) LocalTime targetStartTime,
+                                        @RequestParam(required = false) LocalTime targetEndTime,
+                                        @RequestParam(required = false) String targetWeekParity,
+                                        HttpSession session) {
+        User admin = (User) session.getAttribute("user");
+        if (admin == null || !"ADMIN".equals(admin.getRole())) return "redirect:/login";
+
+        School school = resolveSchool(session);
+        if (school == null) return "redirect:/login";
+
+        ScheduleSlot source = scheduleSlotRepository.findByIdAndSchoolId(sourceSlotId, school.getId()).orElse(null);
+        if (source == null || source.getEnrollment() == null) {
+            return "redirect:/admin/dashboard?activeTab=schedule&error=not_found";
+        }
+
+        LocalTime start = (targetStartTime != null) ? targetStartTime : source.getStartTime();
+        LocalTime end = (targetEndTime != null) ? targetEndTime : source.getEndTime();
+        Integer lessonNum = (targetLessonNumber != null) ? targetLessonNumber : source.getLessonNumber();
+        String parity = (targetWeekParity != null && !targetWeekParity.isBlank())
+                ? ScheduleSlot.normalizeParity(targetWeekParity)
+                : source.getNormalizedParity();
+
+        if (!end.isAfter(start)) {
+            return "redirect:/admin/dashboard?activeTab=schedule&error=invalid_slot";
+        }
+
+        String normalizedRoom = (source.getRoom() != null && !source.getRoom().isBlank())
+                ? source.getRoom().trim().toLowerCase()
+                : null;
+
+        String conflictCode = checkSlotConflict(
+                school,
+                source.getEnrollment(),
+                targetDayOfWeek,
+                start,
+                end,
+                parity,
+                normalizedRoom,
+                source.getValidFrom(),
+                source.getValidTo(),
+                null
+        );
+        if (conflictCode != null) {
+            return "redirect:/admin/dashboard?activeTab=schedule&error=" + conflictCode;
+        }
+
+        ScheduleSlot copy = new ScheduleSlot();
+        copy.setSchool(school);
+        copy.setEnrollment(source.getEnrollment());
+        copy.setDayOfWeek(targetDayOfWeek);
+        copy.setStartTime(start);
+        copy.setEndTime(end);
+        copy.setLessonNumber(lessonNum);
+        copy.setRoom(source.getRoom());
+        copy.setLessonType(source.getLessonType() != null && !source.getLessonType().isBlank()
+                ? source.getLessonType()
+                : "PRACTICAL");
+        copy.setWeekParity(parity);
+        copy.setValidFrom(source.getValidFrom());
+        copy.setValidTo(source.getValidTo());
+        copy.setIsActive(true);
+
+        scheduleSlotRepository.save(copy);
+
+        sendAudit(school, "Продубльовано слот розкладу: "
+                + source.getEnrollment().getTargetDisplayName() + " — " + source.getEnrollment().getSubject().getName()
+                + " на " + targetDayOfWeek + " (" + start + "-" + end + ").");
+
+        return "redirect:/admin/dashboard?activeTab=schedule&saved=schedule_duplicated";
+    }
+
+    @PostMapping("/schedule/split-parity")
+    @Transactional
+    public String splitSlotParity(@RequestParam Integer id,
+                                  @RequestParam(defaultValue = "NUMERATOR") String targetParity,
+                                  HttpSession session) {
+        User admin = (User) session.getAttribute("user");
+        if (admin == null || !"ADMIN".equals(admin.getRole())) return "redirect:/login";
+
+        School school = resolveSchool(session);
+        if (school == null) return "redirect:/login";
+
+        scheduleSlotRepository.findByIdAndSchoolId(id, school.getId()).ifPresent(slot -> {
+            String normalized = ScheduleSlot.normalizeParity(targetParity);
+            if (!ScheduleSlot.PARITY_EVERY.equals(normalized)) {
+                slot.setWeekParity(normalized);
+                scheduleSlotRepository.save(slot);
+                String label = ScheduleSlot.PARITY_NUMERATOR.equals(normalized) ? "Чисельник" : "Знаменник";
+                sendAudit(school, "Переведено слот розкладу #" + id + " у режим: " + label + ".");
+            }
+        });
+
+        return "redirect:/admin/dashboard?activeTab=schedule&saved=schedule_split";
     }
 
     @PostMapping("/schedule/delete")
@@ -1025,25 +1519,6 @@ public class AdminController {
         });
 
         return "redirect:/admin/dashboard?activeTab=substitutions";
-    }
-
-    private String resolveStudentContact(Integer studentId, User student,
-                                         Map<Integer, Integer> studentParentMap,
-                                         Map<Integer, User> userByIdMap) {
-        Integer parentId = studentParentMap.get(studentId);
-        if (parentId != null) {
-            User parent = userByIdMap.get(parentId);
-            if (parent != null) {
-                if (parent.getPhoneNumber() != null && !parent.getPhoneNumber().isBlank()) {
-                    return parent.getPhoneNumber() + " (" + parent.getFullName() + ")";
-                }
-                return parent.getFullName() + " (телефон не вказано)";
-            }
-        }
-        if (student != null && student.getPhoneNumber() != null && !student.getPhoneNumber().isBlank()) {
-            return student.getPhoneNumber() + " (учень)";
-        }
-        return "Контакт не вказано";
     }
 
     @PostMapping("/settings/school")

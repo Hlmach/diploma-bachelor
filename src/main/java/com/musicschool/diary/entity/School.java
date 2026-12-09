@@ -1,6 +1,10 @@
 package com.musicschool.diary.entity;
 
+import java.time.DayOfWeek;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.time.temporal.TemporalAdjusters;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -48,6 +52,15 @@ public class School {
     @Column(name = "max_grade", nullable = false)
     private Integer maxGrade = 12;
 
+    @Column(name = "semester_start_date")
+    private LocalDate semesterStartDate;
+
+    @Column(name = "semester_end_date")
+    private LocalDate semesterEndDate;
+
+    @Column(name = "invert_week_parity", nullable = false)
+    private Boolean invertWeekParity = false;
+
     @Column(name = "is_active", nullable = false)
     private Boolean isActive = true;
 
@@ -65,6 +78,40 @@ public class School {
         if (this.maxGrade == null || this.maxGrade < 1) {
             this.maxGrade = 12;
         }
+        if (this.invertWeekParity == null) {
+            this.invertWeekParity = false;
+        }
+    }
+
+    public boolean isNumeratorWeek(LocalDate targetDate) {
+        LocalDate date = (targetDate != null) ? targetDate : LocalDate.now();
+        LocalDate anchor = (this.semesterStartDate != null)
+                ? this.semesterStartDate
+                : LocalDate.of(date.getYear(), 9, 1);
+
+        LocalDate anchorMonday = anchor.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        LocalDate targetMonday = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+
+        long weeksBetween = ChronoUnit.WEEKS.between(anchorMonday, targetMonday);
+        boolean numerator = (Math.floorMod(weeksBetween, 2) == 0);
+
+        if (Boolean.TRUE.equals(this.invertWeekParity)) {
+            numerator = !numerator;
+        }
+        return numerator;
+    }
+
+    public long getSemesterWeekNumber(LocalDate targetDate) {
+        LocalDate date = (targetDate != null) ? targetDate : LocalDate.now();
+        LocalDate anchor = (this.semesterStartDate != null)
+                ? this.semesterStartDate
+                : LocalDate.of(date.getYear(), 9, 1);
+
+        LocalDate anchorMonday = anchor.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        LocalDate targetMonday = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+
+        long weeksBetween = ChronoUnit.WEEKS.between(anchorMonday, targetMonday);
+        return weeksBetween >= 0 ? weeksBetween + 1 : weeksBetween;
     }
 
     public Integer getId() {
@@ -145,6 +192,30 @@ public class School {
 
     public void setMaxGrade(Integer maxGrade) {
         this.maxGrade = maxGrade;
+    }
+
+    public LocalDate getSemesterStartDate() {
+        return semesterStartDate;
+    }
+
+    public void setSemesterStartDate(LocalDate semesterStartDate) {
+        this.semesterStartDate = semesterStartDate;
+    }
+
+    public LocalDate getSemesterEndDate() {
+        return semesterEndDate;
+    }
+
+    public void setSemesterEndDate(LocalDate semesterEndDate) {
+        this.semesterEndDate = semesterEndDate;
+    }
+
+    public Boolean getInvertWeekParity() {
+        return invertWeekParity;
+    }
+
+    public void setInvertWeekParity(Boolean invertWeekParity) {
+        this.invertWeekParity = invertWeekParity;
     }
 
     public Boolean getIsActive() {

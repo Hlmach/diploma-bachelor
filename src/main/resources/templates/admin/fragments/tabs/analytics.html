@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<div th:fragment="content"
+     th:with="maxG=${school != null && school.maxGrade != null ? school.maxGrade : 12}">
+
+    <div class="row g-3 mb-4">
+        <div class="col-xl-3 col-md-6">
+            <div class="kpi-card">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <span class="text-uppercase fw-bold text-muted" style="font-size: 0.72rem; letter-spacing: 0.04em;">Явка за сьогодні</span>
+                    <div class="kpi-icon-box bg-success bg-opacity-10 text-success">
+                        <i class="fas fa-user-check"></i>
+                    </div>
+                </div>
+                <div th:if="${hasTodayRecords == true}" th:with="tPct=${todayAttendancePct != null ? todayAttendancePct : 0}">
+                    <div class="d-flex align-items-baseline gap-2">
+                        <span class="h2 fw-extrabold mb-0 tabular-nums"
+                              th:classappend="${tPct >= 85 ? 'text-success' : (tPct >= 70 ? 'text-warning' : 'text-danger')}"
+                              th:text="${tPct} + '%'">0%</span>
+                        <span th:if="${todayDelta != null}" class="badge rounded-pill tabular-nums"
+                              th:classappend="${todayDelta >= 0 ? 'bg-success bg-opacity-10 text-success' : 'bg-danger bg-opacity-10 text-danger'}">
+                            <span th:text="${todayDelta > 0 ? '+' + todayDelta + '%' : todayDelta + '%'}">0%</span> до попер. дня
+                        </span>
+                    </div>
+                    <div class="text-muted small mt-2 tabular-nums">
+                        Занять: <strong th:text="${todaySessionsCount ?: 0}">0</strong> · Відмічено учнів: <strong th:text="${todayMarkedStudentsCount ?: 0}">0</strong>
+                    </div>
+                </div>
+                <div th:unless="${hasTodayRecords == true}">
+                    <div class="fw-bold text-secondary mt-1" style="font-size: 1.05rem;">Очікування відміток</div>
+                    <div class="text-muted small mt-2">За сьогодні ще немає записів у журналі</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-xl-3 col-md-6">
+            <div class="kpi-card">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <span class="text-uppercase fw-bold text-muted" style="font-size: 0.72rem; letter-spacing: 0.04em;">
+                        Явка за тиждень (<span th:text="${weekRangeFormatted ?: 'Пн–Пт'}">Пн–Пт</span>)
+                    </span>
+                    <div class="kpi-icon-box bg-primary bg-opacity-10 text-primary">
+                        <i class="fas fa-calendar-week"></i>
+                    </div>
+                </div>
+                <div th:if="${hasWeekRecords == true}">
+                    <div class="d-flex align-items-baseline gap-2">
+                        <span class="h2 fw-extrabold mb-0 text-dark tabular-nums" th:text="${weekAttendancePct ?: 0} + '%'">0%</span>
+                        <span th:if="${weekDelta != null}" class="badge rounded-pill tabular-nums"
+                              th:classappend="${weekDelta >= 0 ? 'bg-success bg-opacity-10 text-success' : 'bg-danger bg-opacity-10 text-danger'}">
+                            <span th:text="${weekDelta > 0 ? '+' + weekDelta + '%' : weekDelta + '%'}">0%</span> до мин. тижня
+                        </span>
+                    </div>
+                    <div class="text-muted small mt-2 tabular-nums">
+                        Присутніх відміток: <strong th:text="${weekPresentRecords ?: 0}">0</strong> із <strong th:text="${weekTotalRecords ?: 0}">0</strong> (загалом: <span th:text="${schoolAttendance ?: 0} + '%'">0%</span>)
+                    </div>
+                </div>
+                <div th:unless="${hasWeekRecords == true}">
+                    <div class="h2 fw-extrabold mb-0 text-secondary tabular-nums">—</div>
+                    <div class="text-muted small mt-2 tabular-nums">Загальна за семестр: <strong th:text="${schoolAttendance ?: 0} + '%'">0%</strong></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-xl-3 col-md-6">
+            <div class="kpi-card">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <span class="text-uppercase fw-bold text-muted" style="font-size: 0.72rem; letter-spacing: 0.04em;">Середній бал (із <span th:text="${maxG}">12</span>)</span>
+                    <div class="kpi-icon-box bg-info bg-opacity-10 text-info">
+                        <i class="fas fa-graduation-cap"></i>
+                    </div>
+                </div>
+                <div class="h2 fw-extrabold mb-0 text-dark tabular-nums" th:text="${schoolAverage ?: '0.0'}">0.0</div>
+                <div class="text-muted small mt-2 tabular-nums">
+                    Всього учнів у закладі: <strong th:text="${totalStudents ?: 0}">0</strong>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-xl-3 col-md-6">
+            <div class="kpi-card">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <span class="text-uppercase fw-bold text-muted" style="font-size: 0.72rem; letter-spacing: 0.04em;">Активних курсів</span>
+                    <div class="kpi-icon-box bg-warning bg-opacity-10 text-warning">
+                        <i class="fas fa-layer-group"></i>
+                    </div>
+                </div>
+                <div class="h2 fw-extrabold mb-0 text-dark tabular-nums" th:text="${totalEnrollments ?: 0}">0</div>
+                <div class="text-muted small mt-2 tabular-nums">
+                    Груп: <strong th:text="${totalGroups ?: 0}">0</strong> · Вчителів: <strong th:text="${totalTeachers ?: 0}">0</strong>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-4 mb-4">
+        <div class="col-lg-7">
+            <div class="modern-card h-100 d-flex flex-column">
+                <div class="p-4 pb-3 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <div>
+                        <h5 class="fw-bold mb-0"><i class="fas fa-chart-column me-2 text-primary"></i>Динаміка відвідуваності за тиждень</h5>
+                        <small class="text-muted">Поденний зріз за період <span th:text="${weekRangeFormatted ?: 'Пн–Пт'}">Пн–Пт</span></small>
+                    </div>
+                    <span class="badge bg-light text-dark border rounded-pill px-3 py-1 tabular-nums">
+                        Сьогодні: <strong th:text="${todayDateFormatted ?: ''}">07.12.2026</strong>
+                    </span>
+                </div>
+
+                <div class="p-4 flex-grow-1 d-flex flex-column justify-content-between">
+                    <div th:if="${weeklyDays != null and !#lists.isEmpty(weeklyDays)}" class="week-chart-grid mb-4">
+                        <div th:each="day : ${weeklyDays}" class="week-day-col" th:classappend="${day.today ? 'is-today' : ''}">
+                            <span class="small fw-bold tabular-nums"
+                                  th:classappend="${day.hasData ? (day.attendancePct >= 85 ? 'text-success' : (day.attendancePct >= 70 ? 'text-warning' : 'text-danger')) : 'text-muted'}"
+                                  th:text="${day.hasData ? (day.attendancePct + '%') : (day.future ? '—' : '0%')}">0%</span>
+
+                            <div class="week-bar-track"
+                                 th:title="${day.dayShort + ' (' + day.dateLabel + '): ' + day.presentCount + '/' + day.totalCount + ' відміток, занять: ' + day.sessionsCount}">
+                                <div th:if="${day.hasData}" class="week-bar-fill"
+                                     th:classappend="${day.attendancePct >= 85 ? 'bg-success' : (day.attendancePct >= 70 ? 'bg-warning' : 'bg-danger')}"
+                                     th:style="'height: ' + ${day.attendancePct} + '%'"></div>
+                                <div th:unless="${day.hasData}" class="week-bar-fill bg-secondary bg-opacity-25" style="height: 6%;"></div>
+                            </div>
+
+                            <div class="text-center">
+                                <div class="fw-bold small" th:classappend="${day.today ? 'text-primary' : 'text-dark'}" th:text="${day.dayShort}">Пн</div>
+                                <div class="text-muted tabular-nums" style="font-size: 0.7rem;" th:text="${day.dateLabel}">07.12</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="border-top pt-3">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <span class="small fw-bold text-uppercase text-muted" style="letter-spacing: 0.04em;">
+                                Відвідуваність за групами цього тижня
+                            </span>
+                            <span class="small text-muted">Від найнижчої явки</span>
+                        </div>
+                        <div th:if="${weeklyGroupAttendance == null or #lists.isEmpty(weeklyGroupAttendance)}" class="text-muted small py-2">
+                            Активних груп ще не створено.
+                        </div>
+                        <th:block th:if="${weeklyGroupAttendance != null}" th:each="grp, iterStat : ${weeklyGroupAttendance}">
+                            <div th:if="${iterStat.index < 5}" class="mb-2">
+                                <div class="d-flex justify-content-between align-items-center small mb-1">
+                                    <div>
+                                        <span class="fw-bold text-dark" th:text="${grp.groupName}">1-А клас</span>
+                                        <span class="text-muted ms-1" style="font-size: 0.76rem;" th:text="'(' + ${grp.curatorName} + ')'"></span>
+                                    </div>
+                                    <div class="tabular-nums">
+                                        <span th:if="${grp.hasData}" class="fw-bold"
+                                              th:classappend="${grp.attendancePct >= 85 ? 'text-success' : (grp.attendancePct >= 70 ? 'text-warning' : 'text-danger')}"
+                                              th:text="${grp.attendancePct} + '%'">85%</span>
+                                        <span th:if="${grp.hasData}" class="text-muted ms-1" style="font-size: 0.74rem;"
+                                              th:text="'(' + ${grp.presentCount} + '/' + ${grp.totalCount} + ')'"></span>
+                                        <span th:unless="${grp.hasData}" class="text-muted">Немає відміток</span>
+                                    </div>
+                                </div>
+                                <div class="progress bg-light" style="height: 6px; border-radius: 999px;">
+                                    <div th:if="${grp.hasData}" class="progress-bar" role="progressbar"
+                                         th:classappend="${grp.attendancePct >= 85 ? 'bg-success' : (grp.attendancePct >= 70 ? 'bg-warning' : 'bg-danger')}"
+                                         th:style="'width: ' + ${grp.attendancePct} + '%'"></div>
+                                </div>
+                            </div>
+                        </th:block>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-5">
+            <div class="modern-card h-100 d-flex flex-column">
+                <div class="p-4 pb-3 border-bottom d-flex justify-content-between align-items-center">
+                    <div>
+                        <h5 class="fw-bold mb-0"><i class="fas fa-user-clock me-2 text-danger"></i>Оперативний контроль пропусків</h5>
+                        <small class="text-muted">Контакти родин та систематичні пропуски</small>
+                    </div>
+                    <span class="badge bg-danger bg-opacity-10 text-danger border border-danger rounded-pill px-3 py-1 tabular-nums"
+                          th:text="${(todayAbsentStudents != null ? #lists.size(todayAbsentStudents) : 0)} + ' сьогодні'">0 сьогодні</span>
+                </div>
+
+                <div class="p-3 absent-scroll-list flex-grow-1">
+                    <div class="px-2 pt-1 pb-2">
+                        <div class="small fw-bold text-uppercase text-muted mb-2" style="font-size: 0.72rem; letter-spacing: 0.04em;">
+                            Відсутні сьогодні (<span th:text="${todayDateFormatted ?: ''}">07.12.2026</span>)
+                        </div>
+
+                        <div th:if="${todayAbsentStudents == null or #lists.isEmpty(todayAbsentStudents)}" class="text-center py-4 bg-light rounded-3">
+                            <i class="fas fa-check-circle text-success fa-lg mb-2"></i>
+                            <div class="small fw-semibold text-dark">Зафіксованих пропусків за сьогодні немає</div>
+                        </div>
+
+                        <div th:if="${todayAbsentStudents != null}" th:each="ab : ${todayAbsentStudents}" class="p-3 mb-2 rounded-3 border bg-white">
+                            <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                                <div>
+                                    <div class="fw-bold text-dark" style="font-size: 0.9rem;" th:text="${ab.studentName}">ПІБ учня</div>
+                                    <div class="text-muted" style="font-size: 0.76rem;" th:text="${ab.groupLabel}">Група</div>
+                                </div>
+                                <span th:if="${ab.fullDayAbsent}" class="badge bg-danger rounded-pill tabular-nums">
+                                    Весь день (<span th:text="${ab.missedCount} + '/' + ${ab.totalCount}">0/0</span>)
+                                </span>
+                                <span th:unless="${ab.fullDayAbsent}" class="badge bg-warning text-dark rounded-pill tabular-nums">
+                                    Пропущено <span th:text="${ab.missedCount} + ' із ' + ${ab.totalCount}">0 із 0</span>
+                                </span>
+                            </div>
+                            <div class="small text-secondary mb-1">
+                                <i class="fas fa-book me-1 text-muted"></i>
+                                <span th:text="${ab.missedSubjects}">Предмети</span>
+                            </div>
+                            <div class="small fw-medium text-primary tabular-nums">
+                                <i class="fas fa-phone-alt me-1"></i>
+                                <span th:text="${ab.contactInfo}">Телефон батьків</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div th:if="${weeklyRiskStudents != null and !#lists.isEmpty(weeklyRiskStudents)}" class="px-2 pt-3 mt-2 border-top">
+                        <div class="small fw-bold text-uppercase text-danger mb-2" style="font-size: 0.72rem; letter-spacing: 0.04em;">
+                            Систематичні пропуски за тиждень (&lt; 50% явки)
+                        </div>
+                        <div th:each="rk : ${weeklyRiskStudents}" class="p-2.5 mb-2 rounded-3 bg-danger bg-opacity-10 border border-danger border-opacity-25">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span class="fw-bold text-dark small" th:text="${rk.studentName}">Учень</span>
+                                <span class="badge bg-danger rounded-pill tabular-nums"
+                                      th:text="${rk.attendancePct} + '% (' + ${rk.missedCount} + ' проп.)'">0%</span>
+                            </div>
+                            <div class="text-muted" style="font-size: 0.74rem;">
+                                <span th:text="${rk.groupLabel}">Група</span> · <span th:text="${rk.contactInfo}">Контакт</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-4 mb-4">
+        <div class="col-md-6">
+            <div class="modern-card h-100">
+                <div class="p-4 pb-3 border-bottom"><h5 class="fw-bold mb-0"><i class="fas fa-trophy me-2 text-warning"></i>Топ-5 Учнів / Груп</h5></div>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="bg-light"><tr><th class="ps-4">Учень / Група</th><th>Предмет</th><th class="text-center">Бал</th></tr></thead>
+                        <tbody>
+                            <tr th:each="st : ${topStudents}">
+                                <td class="ps-4 fw-bold text-dark" th:text="${st.studentName}"></td>
+                                <td class="text-muted small text-uppercase" th:text="${st.subject}"></td>
+                                <td class="text-center tabular-nums"><span class="badge rounded-pill" th:classappend="'bg-' + ${st.performanceColor}" th:text="${st.averageGrade}"></span></td>
+                            </tr>
+                            <tr th:if="${topStudents == null or #lists.isEmpty(topStudents)}"><td colspan="3" class="text-center text-muted py-4">Немає даних</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6">
+            <div class="modern-card h-100">
+                <div class="p-4 pb-3 border-bottom"><h5 class="fw-bold mb-0"><i class="fas fa-chart-bar me-2 text-primary"></i>Популярні предмети</h5></div>
+                <div class="p-4">
+                    <div th:each="sub : ${subjectStats}" class="mb-4">
+                        <div class="d-flex justify-content-between small mb-1">
+                            <span class="fw-bold text-dark" th:text="${sub.name}"></span>
+                            <span class="text-muted tabular-nums"><span th:text="${sub.count}"></span> призначень (<span th:text="${sub.percentage}"></span>%)</span>
+                        </div>
+                        <div class="progress progress-custom bg-light"><div class="progress-bar bg-primary" role="progressbar" th:style="'width: ' + ${sub.percentage} + '%'"></div></div>
+                    </div>
+                    <div th:if="${subjectStats == null or #lists.isEmpty(subjectStats)}" class="text-center text-muted py-4">Немає активних курсів</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modern-card p-4">
+        <h5 class="fw-bold mb-4"><i class="fas fa-chart-area me-2 text-muted"></i>Розподіл успішності (шкала 1–<span th:text="${maxG}">12</span>)</h5>
+        <div class="mb-3"><div class="d-flex justify-content-between small mb-1"><span class="fw-bold text-success">Високий рівень (≥ 80%)</span><span class="tabular-nums" th:text="${pctHigh ?: 0} + '%'"></span></div><div class="progress progress-custom bg-light"><div class="progress-bar bg-success" role="progressbar" th:style="'width: ' + ${pctHigh ?: 0} + '%'"></div></div></div>
+        <div class="mb-3"><div class="d-flex justify-content-between small mb-1"><span class="fw-bold text-primary">Достатній рівень (58–79%)</span><span class="tabular-nums" th:text="${pctGood ?: 0} + '%'"></span></div><div class="progress progress-custom bg-light"><div class="progress-bar bg-primary" role="progressbar" th:style="'width: ' + ${pctGood ?: 0} + '%'"></div></div></div>
+        <div class="mb-3"><div class="d-flex justify-content-between small mb-1"><span class="fw-bold text-warning">Середній рівень (33–57%)</span><span class="tabular-nums" th:text="${pctMid ?: 0} + '%'"></span></div><div class="progress progress-custom bg-light"><div class="progress-bar bg-warning" role="progressbar" th:style="'width: ' + ${pctMid ?: 0} + '%'"></div></div></div>
+        <div><div class="d-flex justify-content-between small mb-1"><span class="fw-bold text-danger">Початковий рівень (&lt; 33%)</span><span class="tabular-nums" th:text="${pctLow ?: 0} + '%'"></span></div><div class="progress progress-custom bg-light"><div class="progress-bar bg-danger" role="progressbar" th:style="'width: ' + ${pctLow ?: 0} + '%'"></div></div></div>
+    </div>
+</div>
+
+</body>
+</html>

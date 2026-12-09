@@ -4,6 +4,8 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.temporal.ChronoUnit;
+import java.time.temporal.TemporalAdjusters;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -20,6 +22,10 @@ import jakarta.persistence.Table;
 @Entity
 @Table(name = "schedule_slots")
 public class ScheduleSlot {
+
+    public static final String PARITY_EVERY = "EVERY";
+    public static final String PARITY_NUMERATOR = "NUMERATOR";
+    public static final String PARITY_DENOMINATOR = "DENOMINATOR";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -52,6 +58,9 @@ public class ScheduleSlot {
     @Column(name = "lesson_type", length = 32)
     private String lessonType = "PRACTICAL";
 
+    @Column(name = "week_parity", nullable = false, length = 16)
+    private String weekParity = PARITY_EVERY;
+
     @Column(name = "valid_from")
     private LocalDate validFrom;
 
@@ -80,7 +89,60 @@ public class ScheduleSlot {
         if (this.validTo != null && date.isAfter(this.validTo)) {
             return false;
         }
+
+        String parity = getNormalizedParity();
+        if (PARITY_EVERY.equals(parity)) {
+            return true;
+        }
+
+        boolean numeratorWeek = resolveNumeratorWeek(date);
+        if (PARITY_NUMERATOR.equals(parity)) {
+            return numeratorWeek;
+        }
+        if (PARITY_DENOMINATOR.equals(parity)) {
+            return !numeratorWeek;
+        }
         return true;
+    }
+
+    public boolean conflictsWithParity(String otherParity) {
+        String p1 = getNormalizedParity();
+        String p2 = normalizeParity(otherParity);
+        if (PARITY_EVERY.equals(p1) || PARITY_EVERY.equals(p2)) {
+            return true;
+        }
+        return p1.equals(p2);
+    }
+
+    public String getNormalizedParity() {
+        return normalizeParity(this.weekParity);
+    }
+
+    public static String normalizeParity(String value) {
+        if (value == null || value.isBlank()) {
+            return PARITY_EVERY;
+        }
+        String upper = value.trim().toUpperCase();
+        if (PARITY_NUMERATOR.equals(upper) || PARITY_DENOMINATOR.equals(upper)) {
+            return upper;
+        }
+        return PARITY_EVERY;
+    }
+
+    private boolean resolveNumeratorWeek(LocalDate date) {
+        School targetSchool = (this.school != null)
+                ? this.school
+                : (this.enrollment != null ? this.enrollment.getSchool() : null);
+
+        if (targetSchool != null) {
+            return targetSchool.isNumeratorWeek(date);
+        }
+
+        LocalDate anchor = LocalDate.of(date.getYear(), 9, 1);
+        LocalDate anchorMonday = anchor.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        LocalDate targetMonday = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        long weeksBetween = ChronoUnit.WEEKS.between(anchorMonday, targetMonday);
+        return Math.floorMod(weeksBetween, 2) == 0;
     }
 
     public Integer getId() {
@@ -153,6 +215,14 @@ public class ScheduleSlot {
 
     public void setLessonType(String lessonType) {
         this.lessonType = lessonType;
+    }
+
+    public String getWeekParity() {
+        return weekParity;
+    }
+
+    public void setWeekParity(String weekParity) {
+        this.weekParity = normalizeParity(weekParity);
     }
 
     public LocalDate getValidFrom() {

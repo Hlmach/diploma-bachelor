@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<div th:fragment="content">
+    <div class="modern-card p-4 mb-4">
+        <div class="d-flex justify-content-between align-items-end flex-wrap gap-3">
+            <form th:action="@{/admin/dashboard}" method="get" class="d-flex gap-2 align-items-end flex-grow-1 flex-wrap">
+                <input type="hidden" name="activeTab" value="users">
+                <div class="col-md-3">
+                    <label class="small text-muted fw-bold ms-2 mb-1">Пошук</label>
+                    <input type="text" name="userSearch" class="form-control bg-light border-0 rounded-pill ps-3 shadow-sm filter-input"
+                           placeholder="Ім'я або логін..." th:value="${userSearch}">
+                </div>
+                <div class="col-md-3">
+                    <label class="small text-muted fw-bold ms-2 mb-1">Роль</label>
+                    <select name="roleFilter" class="form-select bg-light border-0 rounded-pill ps-3 shadow-sm filter-input" onchange="this.form.submit()">
+                        <option value="">Всі користувачі</option>
+                        <option value="TEACHER" th:selected="${selectedRole == 'TEACHER'}">Вчителі</option>
+                        <option value="STUDENT" th:selected="${selectedRole == 'STUDENT'}">Учні</option>
+                        <option value="PARENT" th:selected="${selectedRole == 'PARENT'}">Батьки</option>
+                        <option value="ADMIN" th:selected="${selectedRole == 'ADMIN'}">Адміни</option>
+                    </select>
+                </div>
+                <div class="col-auto d-flex gap-2">
+                    <button type="submit" class="btn btn-dark rounded-pill shadow-sm filter-input px-4"><i class="fas fa-search"></i></button>
+                    <a th:href="@{/admin/dashboard(activeTab='users')}" class="btn btn-light border rounded-pill shadow-sm d-flex align-items-center justify-content-center filter-input px-3" title="Скинути">
+                        <i class="fas fa-sync-alt"></i>
+                    </a>
+                </div>
+            </form>
+            <button class="btn btn-primary btn-lg rounded-pill shadow-sm px-4" onclick="openNewUserModal()">
+                <i class="fas fa-user-plus me-2"></i>Додати
+            </button>
+        </div>
+    </div>
+
+    <div class="modern-card overflow-hidden">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="bg-light">
+                    <tr>
+                        <th class="ps-4">ID</th>
+                        <th>
+                            <a th:href="@{/admin/dashboard(activeTab='users', sort='user', dir=${reverseSortDir}, roleFilter=${selectedRole}, userSearch=${userSearch})}"
+                               class="text-decoration-none text-muted d-flex align-items-center gap-1">
+                                Користувач
+                                <th:block th:replace="~{admin/fragments/common :: sortIcon(${sortField}, 'user', ${sortDir})}"></th:block>
+                            </a>
+                        </th>
+                        <th>Логін / Пароль</th>
+                        <th>
+                            <a th:href="@{/admin/dashboard(activeTab='users', sort='role', dir=${reverseSortDir}, roleFilter=${selectedRole}, userSearch=${userSearch})}"
+                               class="text-decoration-none text-muted d-flex align-items-center gap-1">
+                                Роль
+                                <th:block th:replace="~{admin/fragments/common :: sortIcon(${sortField}, 'role', ${sortDir})}"></th:block>
+                            </a>
+                        </th>
+                        <th>
+                            <a th:href="@{/admin/dashboard(activeTab='users', sort='spec', dir=${reverseSortDir}, roleFilter=${selectedRole}, userSearch=${userSearch})}"
+                               class="text-decoration-none text-muted d-flex align-items-center gap-1">
+                                Спеціалізація
+                                <th:block th:replace="~{admin/fragments/common :: sortIcon(${sortField}, 'spec', ${sortDir})}"></th:block>
+                            </a>
+                        </th>
+                        <th>Телефон</th>
+                        <th class="text-end pe-4">Дії</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="u : ${users}" th:classappend="${!u.isActive} ? 'table-secondary text-muted' : ''">
+                        <td class="ps-4 text-muted tabular-nums" th:text="${u.id}">1</td>
+                        <td>
+                            <div class="d-flex align-items-center">
+                                <div class="rounded-circle d-flex align-items-center justify-content-center me-3 fw-bold border icon-circle-md"
+                                     th:classappend="${!u.isActive} ? 'bg-secondary text-white' : 'bg-light text-dark'">
+                                    <span th:text="${#strings.substring(u.fullName, 0, 1)}">A</span>
+                                </div>
+                                <div>
+                                    <span class="fw-bold" th:text="${u.fullName}">ПІБ</span>
+                                    <span th:if="${!u.isActive}" class="badge bg-secondary ms-2" style="font-size: 0.6rem;">Деактивовано</span>
+                                </div>
+                            </div>
+                        </td>
+                        <td>
+                            <div class="small"><i class="fas fa-user me-1 text-muted"></i> <span th:text="${u.username}"></span></div>
+                            <div class="small text-success"><i class="fas fa-lock me-1"></i> <span>Захищено</span></div>
+                        </td>
+                        <td>
+                            <span th:if="${u.role == 'ADMIN'}" class="badge bg-danger bg-opacity-10 text-danger border border-danger rounded-pill">Адмін</span>
+                            <span th:if="${u.role == 'TEACHER'}" class="badge bg-warning bg-opacity-10 text-warning border border-warning rounded-pill">Вчитель</span>
+                            <span th:if="${u.role == 'STUDENT'}" class="badge bg-success bg-opacity-10 text-success border border-success rounded-pill">Учень</span>
+                            <span th:if="${u.role == 'PARENT'}" class="badge badge-parent rounded-pill">Батьки</span>
+                        </td>
+                        <td><span th:text="${u.specialization != null ? u.specialization : '—'}" class="small text-muted"></span></td>
+                        <td class="tabular-nums">
+                            <span th:if="${u.phoneNumber != null}" class="small"><i class="fas fa-phone-alt me-1 text-muted"></i><span th:text="${u.phoneNumber}"></span></span>
+                        </td>
+                        <td class="text-end pe-4">
+                            <button class="btn btn-sm btn-outline-primary rounded-circle shadow-sm btn-edit"
+                                    th:data-id="${u.id}"
+                                    th:data-username="${u.username}"
+                                    th:data-fullname="${u.fullName}"
+                                    th:data-role="${u.role}"
+                                    th:data-spec="${u.specialization}"
+                                    th:data-phone="${u.phoneNumber}"
+                                    th:data-is-active="${u.isActive}"
+                                    th:data-parent-id="${studentParentMap.get(u.id)}"
+                                    th:data-children-ids="${parentChildrenMap.get(u.id)}"
+                                    onclick="editUser(this)"><i class="fas fa-pen fa-sm"></i></button>
+                            <button class="btn btn-sm btn-outline-danger rounded-circle shadow-sm btn-edit"
+                                    th:data-id="${u.id}"
+                                    th:data-role="${u.role}"
+                                    onclick="confirmDeleteUser(this)"><i class="fas fa-trash fa-sm"></i></button>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- MODAL: USER -->
+    <div class="modal fade" id="userModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg rounded-4">
+                <div class="modal-header border-0 pb-0 px-4 pt-4">
+                    <h5 class="modal-title fw-bold" id="modalTitle">Новий користувач</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <form th:action="@{/admin/user/save}" method="post" id="userForm">
+                        <input type="hidden" id="userId" name="id">
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold text-muted text-uppercase">ПІБ</label>
+                            <input type="text" id="fullName" name="fullName" class="form-control bg-light border-0" required>
+                        </div>
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold text-muted text-uppercase">Логін</label>
+                                <input type="text" id="username" name="username" class="form-control bg-light border-0" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold text-muted text-uppercase">Пароль</label>
+                                <input type="text" id="password" name="password" class="form-control bg-light border-0">
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold text-muted text-uppercase">Роль</label>
+                            <select id="role" name="role" class="form-select bg-light border-0" onchange="toggleFields()">
+                                <option value="STUDENT">Учень</option>
+                                <option value="TEACHER">Вчитель</option>
+                                <option value="PARENT">Батьки</option>
+                                <option value="ADMIN">Адміністратор</option>
+                            </select>
+                        </div>
+                        <div class="mb-3" id="phoneBlock">
+                            <label class="form-label small fw-bold text-muted text-uppercase">Номер телефону</label>
+                            <input type="text" id="phoneNumber" name="phoneNumber" class="form-control bg-light border-0" placeholder="+380...">
+                        </div>
+                        <div class="mb-4" id="specBlock" style="display: none;">
+                            <label class="form-label small fw-bold text-muted text-uppercase">Спеціалізація</label>
+                            <input type="text" id="specialization" name="specialization" class="form-control bg-light border-0" placeholder="Напр: Математика або Фортепіано">
+                        </div>
+                        <div class="mb-4" id="parentBlock" style="display: none;">
+                            <label class="form-label small fw-bold text-muted text-uppercase">Прив'язати до батьків</label>
+                            <select id="parentId" name="parentId" class="form-select bg-light border-0">
+                                <option value="">-- Оберіть батьків --</option>
+                                <option th:each="p : ${allParents}" th:value="${p.id}" th:text="${p.fullName}"></option>
+                            </select>
+                        </div>
+                        <div class="mb-4" id="childrenBlock" style="display: none;">
+                            <label class="form-label small fw-bold text-muted text-uppercase">Діти (Ctrl для вибору кількох)</label>
+                            <select id="childrenIds" name="childrenIds" class="form-select bg-light border-0" multiple>
+                                <option th:each="st : ${allStudents}" th:value="${st.id}" th:text="${st.fullName} + ' (' + ${st.username} + ')'"></option>
+                            </select>
+                        </div>
+                        <div class="form-check form-switch mb-4">
+                            <input class="form-check-input form-switch-lg" type="checkbox" id="isActive" name="isActive" checked>
+                            <label class="form-check-label ms-2" for="isActive">Активний акаунт (Дозволено вхід)</label>
+                        </div>
+                        <button type="submit" class="btn btn-primary w-100 rounded-pill py-3 fw-bold shadow-sm">Зберегти</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+</body>
+</html>

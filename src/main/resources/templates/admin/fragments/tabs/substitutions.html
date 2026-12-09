@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<div th:fragment="content">
+    <div class="modern-card p-4 mb-4">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
+            <div>
+                <h5 class="mb-1 fw-bold"><i class="fas fa-user-clock me-2 text-warning"></i>Журнал тимчасових замін</h5>
+                <p class="text-muted small mb-0">
+                    На період заміни вчитель-замісник отримує тимчасовий доступ до ведення журналу та виставлення оцінок замість основного викладача
+                </p>
+            </div>
+            <button class="btn btn-primary btn-lg rounded-pill shadow-sm px-4" onclick="openNewSubstitutionModal(null)">
+                <i class="fas fa-plus-circle me-2"></i>Призначити заміну
+            </button>
+        </div>
+    </div>
+
+    <div class="modern-card overflow-hidden">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="bg-light">
+                    <tr>
+                        <th class="ps-4">ID</th>
+                        <th>Період дії</th>
+                        <th>Група / Учень та предмет</th>
+                        <th>Основний вчитель</th>
+                        <th>Вчитель на заміну</th>
+                        <th>Причина</th>
+                        <th class="text-end pe-4">Дії</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="sub : ${substitutions}">
+                        <td class="ps-4 text-muted tabular-nums" th:text="${sub.id}">1</td>
+                        <td class="tabular-nums">
+                            <span class="badge bg-warning bg-opacity-10 text-dark border border-warning rounded-pill px-3 py-1 fw-semibold">
+                                <i class="fas fa-calendar-alt me-1 text-warning"></i>
+                                <span th:if="${sub.startDate != null && sub.endDate != null && sub.startDate.equals(sub.endDate)}"
+                                      th:text="${#temporals.format(sub.startDate, 'dd.MM.yyyy')}">08.12.2026</span>
+                                <span th:unless="${sub.startDate != null && sub.endDate != null && sub.startDate.equals(sub.endDate)}"
+                                      th:text="${#temporals.format(sub.startDate, 'dd.MM.yyyy')} + ' – ' + ${#temporals.format(sub.endDate, 'dd.MM.yyyy')}">
+                                    08.12.2026 – 12.12.2026
+                                </span>
+                            </span>
+                        </td>
+                        <td>
+                            <div class="fw-bold text-dark"
+                                 th:text="${sub.enrollment != null && sub.enrollment.studyGroup != null ? sub.enrollment.studyGroup.name : (sub.enrollment != null && sub.enrollment.student != null ? sub.enrollment.student.fullName : '—')}">
+                                Група
+                            </div>
+                            <div class="small text-primary fw-medium"
+                                 th:text="${sub.enrollment != null && sub.enrollment.subject != null ? sub.enrollment.subject.name : ''}">
+                                Предмет
+                            </div>
+                        </td>
+                        <td class="text-muted">
+                            <span th:text="${sub.enrollment != null && sub.enrollment.teacher != null ? sub.enrollment.teacher.fullName : '—'}">Основний вчитель</span>
+                        </td>
+                        <td>
+                            <span class="fw-bold text-success">
+                                <i class="fas fa-user-check me-1"></i>
+                                <span th:text="${sub.substituteTeacher != null ? sub.substituteTeacher.fullName : '—'}">Замісник</span>
+                            </span>
+                        </td>
+                        <td>
+                            <span class="small text-muted" th:text="${sub.reason != null && !#strings.isEmpty(sub.reason) ? sub.reason : '—'}">—</span>
+                        </td>
+                        <td class="text-end pe-4">
+                            <form th:action="@{/admin/substitution/delete}" method="post" class="d-inline"
+                                  onsubmit="return confirm('Скасувати цю заміну?');">
+                                <input type="hidden" name="id" th:value="${sub.id}">
+                                <button type="submit" class="btn btn-sm btn-outline-danger rounded-pill px-3 shadow-sm">
+                                    <i class="fas fa-ban me-1"></i> Скасувати
+                                </button>
+                            </form>
+                        </td>
+                    </tr>
+                    <tr th:if="${substitutions == null or #lists.isEmpty(substitutions)}">
+                        <td colspan="7" class="text-center py-5 text-muted">
+                            <i class="fas fa-user-clock fa-2x mb-3 text-light"></i>
+                            <p class="mb-0">Активних або запланованих замін немає</p>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- MODAL: SUBSTITUTION -->
+    <div class="modal fade" id="substitutionModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg rounded-4">
+                <div class="modal-header border-0 pb-0 px-4 pt-4">
+                    <h5 class="modal-title fw-bold">Призначення заміни вчителя</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <form th:action="@{/admin/substitution/save}" method="post" id="substitutionForm">
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold text-muted text-uppercase">Курс / Призначення</label>
+                            <select id="subEnrollmentId" name="enrollmentId" class="form-select bg-light border-0"
+                                    onchange="filterSubstituteTeachers()" required>
+                                <option value="">-- Оберіть курс та основного вчителя --</option>
+                                <option th:each="en : ${enrollments}"
+                                        th:value="${en.id}"
+                                        th:data-teacher-id="${en.teacher != null ? en.teacher.id : ''}"
+                                        th:text="${(en.studyGroup != null ? en.studyGroup.name : (en.student != null ? en.student.fullName : 'Учень')) + ' — ' + (en.subject != null ? en.subject.name : '') + ' [Осн.: ' + (en.teacher != null ? en.teacher.fullName : '') + ']'}">
+                                </option>
+                            </select>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold text-muted text-uppercase">Вчитель на заміну</label>
+                            <select id="subTeacherId" name="substituteTeacherId" class="form-select bg-light border-0" required>
+                                <option value="">-- Оберіть вчителя-замісника --</option>
+                                <option th:each="t : ${allTeachers}"
+                                        th:value="${t.id}"
+                                        th:text="${t.fullName} + (${t.specialization != null} ? ' (' + ${t.specialization} + ')' : '')">
+                                </option>
+                            </select>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold text-muted text-uppercase d-block">Тривалість заміни</label>
+                            <div class="btn-group w-100" role="group">
+                                <input type="radio" class="btn-check" name="subPeriodMode" id="subSingleDay" checked onchange="toggleSubstitutionDates()">
+                                <label class="btn btn-outline-primary fw-semibold" for="subSingleDay">На один день</label>
+
+                                <input type="radio" class="btn-check" name="subPeriodMode" id="subDateRange" onchange="toggleSubstitutionDates()">
+                                <label class="btn btn-outline-primary fw-semibold" for="subDateRange">Період (кілька днів)</label>
+                            </div>
+                        </div>
+
+                        <div class="row g-3 mb-3">
+                            <div class="col">
+                                <label id="subStartLabel" class="form-label small fw-bold text-muted text-uppercase">Дата заняття</label>
+                                <input type="date" id="subStartDate" name="startDate" class="form-control bg-light border-0"
+                                       onchange="syncSingleDayEndDate()" required>
+                            </div>
+                            <div class="col" id="subEndCol" style="display: none;">
+                                <label class="form-label small fw-bold text-muted text-uppercase">Дата завершення</label>
+                                <input type="date" id="subEndDate" name="endDate" class="form-control bg-light border-0">
+                            </div>
+                        </div>
+
+                        <div class="mb-4">
+                            <label class="form-label small fw-bold text-muted text-uppercase">Причина / Примітка (необов'язково)</label>
+                            <input type="text" name="reason" class="form-control bg-light border-0" placeholder="Напр: Лікарняний, курси підвищення кваліфікації">
+                        </div>
+
+                        <button type="submit" class="btn btn-primary w-100 rounded-pill py-3 fw-bold shadow-sm">
+                            <i class="fas fa-user-check me-2"></i>Підтвердити заміну
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+</body>
+</html>

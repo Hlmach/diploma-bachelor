@@ -1878,3 +1878,851 @@ function editBell(btn) {
         }
     });
 })();
+
+/* ==================== КОНСТРУКТОР КЛАСІВ ТА ПІДГРУП ==================== */
+
+const classConstructorState = {
+    groupId: null,
+    currentStep: 1,
+    allSubjects: [],
+    allTeachers: [],
+    allStudents: [],
+    selectedSubjects: [], // [{ subjectId, subjectName, journalOrder, teacherId, hasSubgroups }]
+    selectedStudents: [], // [{ studentId, fullName, username, studyMode }]
+    subgroupsBySubject: {} // { subjectId: [{ subgroupId, name, teacherId, studentIds }] }
+};
+
+const subgroupSplitState = {
+    parentGroupId: null,
+    parentGroupName: '',
+    subjectId: null,
+    subjectName: '',
+    journalOrder: 100,
+    onsiteStudents: [], // [{ studentId, fullName }]
+    subgroups: []       // [{ subgroupId, name, teacherId, studentIds: [] }]
+};
+
+function loadConstructorDictionariesFromDom() {
+    classConstructorState.allSubjects = Array.from(document.querySelectorAll('#ctorSubjectsSource > div')).map(el => ({
+        id: Number(el.dataset.id),
+        name: el.dataset.name || ''
+    }));
+
+    classConstructorState.allTeachers = Array.from(document.querySelectorAll('#ctorTeachersSource > div')).map(el => ({
+        id: Number(el.dataset.id),
+        name: el.dataset.name || '',
+        spec: el.dataset.spec || ''
+    }));
+
+    classConstructorState.allStudents = Array.from(document.querySelectorAll('#ctorStudentsSource > div')).map(el => ({
+        id: Number(el.dataset.id),
+        name: el.dataset.name || '',
+        username: el.dataset.username || ''
+    }));
+}
+
+function escapeHtmlSafe(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function showConstructorAlert(msg) {
+    const box = document.getElementById('ctorAlertBox');
+    if (!box) return;
+    if (!msg) {
+        box.classList.add('d-none');
+        box.textContent = '';
+    } else {
+        box.textContent = msg;
+        box.classList.remove('d-none');
+    }
+}
+
+function switchConstructorStep(step) {
+    classConstructorState.currentStep = step;
+    showConstructorAlert(null);
+
+    document.querySelectorAll('#ctorStepTabs .nav-link').forEach(btn => {
+        const s = Number(btn.dataset.step);
+        btn.classList.toggle('active', s === step);
+        const badge = btn.querySelector('.badge.rounded-circle');
+        if (badge) {
+            badge.className = s === step
+                ? 'badge bg-white text-primary rounded-circle me-1'
+                : 'badge bg-secondary text-white rounded-circle me-1';
+        }
+    });
+
+    [1, 2, 3].forEach(s => {
+        const panel = document.getElementById('ctorStepPanel' + s);
+        if (panel) panel.classList.toggle('d-none', s !== step);
+    });
+
+    const prevBtn = document.getElementById('ctorPrevBtn');
+    const nextBtn = document.getElementById('ctorNextBtn');
+    if (prevBtn) prevBtn.classList.toggle('d-none', step === 1);
+    if (nextBtn) nextBtn.classList.toggle('d-none', step === 3);
+
+    if (step === 2) {
+        renderConstructorAvailableSubjects();
+        renderConstructorSelectedSubjects();
+    } else if (step === 3) {
+        renderConstructorAvailableStudents();
+        renderConstructorSelectedStudents();
+    }
+}
+
+function nextConstructorStep() {
+    if (classConstructorState.currentStep === 1) {
+        const name = (document.getElementById('ctorGroupName')?.value || '').trim();
+        if (!name) {
+            showConstructorAlert('Вкажіть назву класу або групи перед переходом далі.');
+            document.getElementById('ctorGroupName')?.focus();
+            return;
+        }
+    }
+    if (classConstructorState.currentStep < 3) {
+        switchConstructorStep(classConstructorState.currentStep + 1);
+    }
+}
+
+function prevConstructorStep() {
+    if (classConstructorState.currentStep > 1) {
+        switchConstructorStep(classConstructorState.currentStep - 1);
+    }
+}
+
+function updateConstructorCounters() {
+    const subjBadge = document.getElementById('ctorSubjectsCountBadge');
+    const studBadge = document.getElementById('ctorStudentsCountBadge');
+    if (subjBadge) subjBadge.textContent = classConstructorState.selectedSubjects.length;
+    if (studBadge) studBadge.textContent = classConstructorState.selectedStudents.length;
+
+    const onsiteCount = classConstructorState.selectedStudents.filter(s => s.studyMode !== 'INDIVIDUAL').length;
+    const indCount = classConstructorState.selectedStudents.filter(s => s.studyMode === 'INDIVIDUAL').length;
+    const onsiteEl = document.getElementById('ctorOnsiteCount');
+    const indEl = document.getElementById('ctorIndividualCount');
+    if (onsiteEl) onsiteEl.textContent = onsiteCount;
+    if (indEl) indEl.textContent = indCount;
+}
+
+async function openClassConstructorModal(groupId, initialStep = 1) {
+    loadConstructorDictionariesFromDom();
+    showConstructorAlert(null);
+
+    classConstructorState.groupId = groupId || null;
+    classConstructorState.selectedSubjects = [];
+    classConstructorState.selectedStudents = [];
+    classConstructorState.subgroupsBySubject = {};
+
+    const titleEl = document.getElementById('ctorModalTitle');
+    const subtitleEl = document.getElementById('ctorModalSubtitle');
+    const nameInput = document.getElementById('ctorGroupName');
+    const typeSelect = document.getElementById('ctorGroupType');
+    const yearInput = document.getElementById('ctorAcademicYear');
+    const curatorSelect = document.getElementById('ctorCuratorId');
+
+    if (!groupId) {
+        if (titleEl) titleEl.textContent = 'Створення нового класу / групи';
+        if (subtitleEl) subtitleEl.textContent = 'Крок за кроком: основні дані, навчальний план із порядком у журналі та учні';
+        if (nameInput) nameInput.value = '';
+        if (typeSelect && typeSelect.options.length > 0) typeSelect.selectedIndex = 0;
+        if (yearInput) yearInput.value = '2026-2027';
+        if (curatorSelect) curatorSelect.value = '';
+
+        updateConstructorCounters();
+        switchConstructorStep(initialStep);
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('classConstructorModal')).show();
+        return;
+    }
+
+    try {
+        const resp = await fetch(`/admin/api/classes/${groupId}`);
+        const data = await resp.json();
+        if (!resp.ok) {
+            alert(data.error || 'Не вдалося завантажити дані класу');
+            return;
+        }
+
+        if (titleEl) titleEl.textContent = `Редагування: ${data.name}`;
+        if (subtitleEl) subtitleEl.textContent = 'Змінюйте навчальний план, порядок дисциплін у табелі, підгрупи та форми навчання учнів';
+        if (nameInput) nameInput.value = data.name || '';
+        if (typeSelect && data.groupType) typeSelect.value = data.groupType;
+        if (yearInput) yearInput.value = data.academicYear || '2026-2027';
+        if (curatorSelect) curatorSelect.value = data.curatorId ? String(data.curatorId) : '';
+
+        classConstructorState.selectedSubjects = (data.subjects || []).map(s => ({
+            subjectId: s.subjectId,
+            subjectName: s.subjectName,
+            journalOrder: s.journalOrder || 100,
+            teacherId: s.teacherId || null,
+            hasSubgroups: Boolean(s.hasSubgroups)
+        }));
+
+        const studentMetaById = new Map(classConstructorState.allStudents.map(st => [st.id, st]));
+        classConstructorState.selectedStudents = (data.students || []).map(st => {
+            const meta = studentMetaById.get(st.studentId);
+            return {
+                studentId: st.studentId,
+                fullName: st.fullName || (meta ? meta.name : `Учень #${st.studentId}`),
+                username: meta ? meta.username : '',
+                studyMode: st.studyMode || 'ONSITE'
+            };
+        });
+
+        classConstructorState.subgroupsBySubject = data.subgroupsBySubject || {};
+
+        updateConstructorCounters();
+        switchConstructorStep(initialStep);
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('classConstructorModal')).show();
+    } catch (e) {
+        alert('Помилка з’єднання із сервером при завантаженні класу.');
+    }
+}
+
+/* --- КРОК 2: Дисципліни та порядок у журналі --- */
+
+function renderConstructorAvailableSubjects() {
+    const container = document.getElementById('ctorAvailableSubjectsList');
+    if (!container) return;
+
+    const query = (document.getElementById('ctorSubjectSearch')?.value || '').trim().toLowerCase();
+    const selectedIds = new Set(classConstructorState.selectedSubjects.map(s => s.subjectId));
+
+    const filtered = classConstructorState.allSubjects.filter(s =>
+        !query || s.name.toLowerCase().includes(query)
+    );
+
+    if (filtered.length === 0) {
+        container.innerHTML = '<div class="text-muted small text-center py-3">Дисциплін не знайдено</div>';
+        return;
+    }
+
+    container.innerHTML = filtered.map(subj => {
+        const checked = selectedIds.has(subj.id);
+        return `
+            <label class="list-group-item list-group-item-action d-flex align-items-center gap-2 py-2 px-3 bg-white border-bottom" style="cursor: pointer;">
+                <input type="checkbox" class="form-check-input mt-0"
+                       ${checked ? 'checked' : ''}
+                       onchange="toggleConstructorSubject(${subj.id}, this.checked)">
+                <span class="small fw-medium text-dark">${escapeHtmlSafe(subj.name)}</span>
+            </label>
+        `;
+    }).join('');
+}
+
+function toggleConstructorSubject(subjectId, isSelected) {
+    if (isSelected) {
+        if (classConstructorState.selectedSubjects.some(s => s.subjectId === subjectId)) return;
+        const subjMeta = classConstructorState.allSubjects.find(s => s.id === subjectId);
+        if (!subjMeta) return;
+
+        const maxOrder = classConstructorState.selectedSubjects.reduce(
+            (max, item) => Math.max(max, Number(item.journalOrder) || 0), 0
+        );
+
+        classConstructorState.selectedSubjects.push({
+            subjectId: subjMeta.id,
+            subjectName: subjMeta.name,
+            journalOrder: maxOrder + 1,
+            teacherId: null,
+            hasSubgroups: Boolean(classConstructorState.subgroupsBySubject[subjMeta.id]?.length)
+        });
+    } else {
+        classConstructorState.selectedSubjects = classConstructorState.selectedSubjects.filter(
+            s => s.subjectId !== subjectId
+        );
+    }
+
+    updateConstructorCounters();
+    renderConstructorAvailableSubjects();
+    renderConstructorSelectedSubjects();
+}
+
+function addAllSubjectsToConstructor() {
+    const selectedIds = new Set(classConstructorState.selectedSubjects.map(s => s.subjectId));
+    let nextOrder = classConstructorState.selectedSubjects.reduce(
+        (max, item) => Math.max(max, Number(item.journalOrder) || 0), 0
+    ) + 1;
+
+    classConstructorState.allSubjects.forEach(subj => {
+        if (!selectedIds.has(subj.id)) {
+            classConstructorState.selectedSubjects.push({
+                subjectId: subj.id,
+                subjectName: subj.name,
+                journalOrder: nextOrder++,
+                teacherId: null,
+                hasSubgroups: Boolean(classConstructorState.subgroupsBySubject[subj.id]?.length)
+            });
+        }
+    });
+
+    updateConstructorCounters();
+    renderConstructorAvailableSubjects();
+    renderConstructorSelectedSubjects();
+}
+
+function renumberConstructorSubjectsSequential() {
+    classConstructorState.selectedSubjects.sort((a, b) => (a.journalOrder || 100) - (b.journalOrder || 100));
+    classConstructorState.selectedSubjects.forEach((item, idx) => {
+        item.journalOrder = idx + 1;
+    });
+    renderConstructorSelectedSubjects();
+}
+
+function moveConstructorSubject(index, direction) {
+    const list = classConstructorState.selectedSubjects;
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= list.length) return;
+
+    const temp = list[index];
+    list[index] = list[targetIdx];
+    list[targetIdx] = temp;
+
+    list.forEach((item, idx) => {
+        item.journalOrder = idx + 1;
+    });
+    renderConstructorSelectedSubjects();
+}
+
+function updateConstructorSubjectOrder(subjectId, rawVal) {
+    const item = classConstructorState.selectedSubjects.find(s => s.subjectId === subjectId);
+    if (!item) return;
+    const parsed = parseInt(rawVal, 10);
+    item.journalOrder = (!isNaN(parsed) && parsed > 0) ? parsed : 1;
+    classConstructorState.selectedSubjects.sort((a, b) => (a.journalOrder || 100) - (b.journalOrder || 100));
+    renderConstructorSelectedSubjects();
+}
+
+function updateConstructorSubjectTeacher(subjectId, rawTeacherId) {
+    const item = classConstructorState.selectedSubjects.find(s => s.subjectId === subjectId);
+    if (!item) return;
+    item.teacherId = rawTeacherId ? Number(rawTeacherId) : null;
+}
+
+function renderConstructorSelectedSubjects() {
+    const tbody = document.getElementById('ctorSelectedSubjectsBody');
+    if (!tbody) return;
+
+    classConstructorState.selectedSubjects.sort((a, b) => (a.journalOrder || 100) - (b.journalOrder || 100));
+
+    if (classConstructorState.selectedSubjects.length === 0) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="4" class="text-center py-4 text-muted small">
+                    Оберіть дисципліни зі списку ліворуч та вкажіть їх порядковий номер у журналі
+                </td>
+            </tr>
+        `;
+        return;
+    }
+
+    tbody.innerHTML = classConstructorState.selectedSubjects.map((item, idx) => {
+        const subList = classConstructorState.subgroupsBySubject[item.subjectId] || [];
+        const hasSubs = item.hasSubgroups || subList.length > 0;
+
+        const teacherOptions = ['<option value="">-- Не призначено --</option>']
+            .concat(classConstructorState.allTeachers.map(tc => {
+                const selected = item.teacherId === tc.id ? 'selected' : '';
+                const label = tc.spec ? `${tc.name} (${tc.spec})` : tc.name;
+                return `<option value="${tc.id}" ${selected}>${escapeHtmlSafe(label)}</option>`;
+            })).join('');
+
+        return `
+            <tr>
+                <td class="ps-3">
+                    <div class="d-flex align-items-center gap-1">
+                        <input type="number" min="1"
+                               class="form-control form-control-sm text-center fw-bold tabular-nums"
+                               style="width: 58px;"
+                               value="${item.journalOrder}"
+                               onchange="updateConstructorSubjectOrder(${item.subjectId}, this.value)">
+                        <div class="btn-group-vertical btn-group-sm">
+                            <button type="button" class="btn btn-light border py-0 px-1" ${idx === 0 ? 'disabled' : ''}
+                                    onclick="moveConstructorSubject(${idx}, -1)" title="Вище">
+                                <i class="fas fa-chevron-up" style="font-size: 0.65rem;"></i>
+                            </button>
+                            <button type="button" class="btn btn-light border py-0 px-1" ${idx === classConstructorState.selectedSubjects.length - 1 ? 'disabled' : ''}
+                                    onclick="moveConstructorSubject(${idx}, 1)" title="Нижче">
+                                <i class="fas fa-chevron-down" style="font-size: 0.65rem;"></i>
+                            </button>
+                        </div>
+                    </div>
+                </td>
+                <td>
+                    <div class="fw-semibold text-dark small">${escapeHtmlSafe(item.subjectName)}</div>
+                    ${hasSubs ? `<span class="badge bg-info bg-opacity-10 text-info border border-info rounded-pill" style="font-size: 0.7rem;">Поділено на ${subList.length || 2} підгр.</span>` : ''}
+                </td>
+                <td>
+                    ${hasSubs
+                        ? '<span class="small text-muted fst-italic">Призначаються у підгрупах</span>'
+                        : `<select class="form-select form-select-sm bg-light border-0" onchange="updateConstructorSubjectTeacher(${item.subjectId}, this.value)">${teacherOptions}</select>`
+                    }
+                </td>
+                <td class="text-end pe-3">
+                    <div class="d-inline-flex gap-1 align-items-center">
+                        <button type="button"
+                                class="btn btn-sm ${hasSubs ? 'btn-info text-white' : 'btn-outline-info'} rounded-pill px-2"
+                                onclick="handleOpenSubgroupSplit(${item.subjectId})"
+                                title="Поділити дисципліну на підгрупи">
+                            <i class="fas fa-code-branch"></i>
+                        </button>
+                        <button type="button"
+                                class="btn btn-sm btn-outline-danger rounded-circle"
+                                onclick="toggleConstructorSubject(${item.subjectId}, false)"
+                                title="Прибрати дисципліну">
+                            <i class="fas fa-times"></i>
+                        </button>
+                    </div>
+                </td>
+            </tr>
+        `;
+    }).join('');
+}
+
+/* --- КРОК 3: Учні та форма навчання --- */
+
+function renderConstructorAvailableStudents() {
+    const container = document.getElementById('ctorAvailableStudentsList');
+    const countBadge = document.getElementById('ctorAvailableStudentsCount');
+    if (!container) return;
+
+    const query = (document.getElementById('ctorStudentSearch')?.value || '').trim().toLowerCase();
+    const selectedIds = new Set(classConstructorState.selectedStudents.map(s => s.studentId));
+
+    const available = classConstructorState.allStudents.filter(st => {
+        if (selectedIds.has(st.id)) return false;
+        if (!query) return true;
+        return st.name.toLowerCase().includes(query) || st.username.toLowerCase().includes(query);
+    });
+
+    if (countBadge) countBadge.textContent = available.length;
+
+    if (available.length === 0) {
+        container.innerHTML = '<div class="text-muted small text-center py-3">Усіх учнів додано або збігів не знайдено</div>';
+        return;
+    }
+
+    container.innerHTML = available.map(st => `
+        <div class="list-group-item d-flex justify-content-between align-items-center py-2 px-3 bg-white border-bottom">
+            <div class="min-w-0 pe-2">
+                <div class="small fw-semibold text-dark text-truncate">${escapeHtmlSafe(st.name)}</div>
+                <div class="text-muted" style="font-size: 0.72rem;">${escapeHtmlSafe(st.username)}</div>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-2 flex-shrink-0"
+                    onclick="addStudentToConstructor(${st.id})">
+                <i class="fas fa-plus"></i>
+            </button>
+        </div>
+    `).join('');
+}
+
+function addStudentToConstructor(studentId) {
+    if (classConstructorState.selectedStudents.some(s => s.studentId === studentId)) return;
+    const meta = classConstructorState.allStudents.find(s => s.id === studentId);
+    if (!meta) return;
+
+    classConstructorState.selectedStudents.push({
+        studentId: meta.id,
+        fullName: meta.name,
+        username: meta.username,
+        studyMode: 'ONSITE'
+    });
+
+    classConstructorState.selectedStudents.sort((a, b) => a.fullName.localeCompare(b.fullName, 'uk'));
+    updateConstructorCounters();
+    renderConstructorAvailableStudents();
+    renderConstructorSelectedStudents();
+}
+
+function removeStudentFromConstructor(studentId) {
+    classConstructorState.selectedStudents = classConstructorState.selectedStudents.filter(
+        s => s.studentId !== studentId
+    );
+    updateConstructorCounters();
+    renderConstructorAvailableStudents();
+    renderConstructorSelectedStudents();
+}
+
+function setConstructorStudentMode(studentId, mode) {
+    const item = classConstructorState.selectedStudents.find(s => s.studentId === studentId);
+    if (!item) return;
+    item.studyMode = mode === 'INDIVIDUAL' ? 'INDIVIDUAL' : 'ONSITE';
+    updateConstructorCounters();
+    renderConstructorSelectedStudents();
+}
+
+function renderConstructorSelectedStudents() {
+    const tbody = document.getElementById('ctorSelectedStudentsBody');
+    if (!tbody) return;
+
+    classConstructorState.selectedStudents.sort((a, b) => a.fullName.localeCompare(b.fullName, 'uk'));
+
+    if (classConstructorState.selectedStudents.length === 0) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="4" class="text-center py-4 text-muted small">
+                    Додайте учнів зі списку ліворуч та вкажіть їхню форму навчання (очна або індивідуальна)
+                </td>
+            </tr>
+        `;
+        return;
+    }
+
+    tbody.innerHTML = classConstructorState.selectedStudents.map((st, idx) => {
+        const isIndividual = st.studyMode === 'INDIVIDUAL';
+        return `
+            <tr class="${isIndividual ? 'table-warning bg-opacity-25' : ''}">
+                <td class="ps-3 text-muted small tabular-nums">${idx + 1}</td>
+                <td>
+                    <div class="fw-semibold text-dark small">${escapeHtmlSafe(st.fullName)}</div>
+                    <div class="text-muted" style="font-size: 0.72rem;">
+                        ${isIndividual
+                            ? '<i class="fas fa-eye-slash text-warning me-1"></i>Приховано із журналу класу'
+                            : '<i class="fas fa-eye text-success me-1"></i>Відображається в журналі'}
+                    </div>
+                </td>
+                <td>
+                    <div class="btn-group btn-group-sm w-100" role="group">
+                        <button type="button"
+                                class="btn ${!isIndividual ? 'btn-success' : 'btn-outline-secondary'}"
+                                onclick="setConstructorStudentMode(${st.studentId}, 'ONSITE')">
+                            Очна
+                        </button>
+                        <button type="button"
+                                class="btn ${isIndividual ? 'btn-warning text-dark fw-semibold' : 'btn-outline-secondary'}"
+                                onclick="setConstructorStudentMode(${st.studentId}, 'INDIVIDUAL')">
+                            Індивідуальна
+                        </button>
+                    </div>
+                </td>
+                <td class="text-end pe-3">
+                    <button type="button" class="btn btn-sm btn-outline-danger rounded-circle"
+                            onclick="removeStudentFromConstructor(${st.studentId})"
+                            title="Вилучити з класу">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </td>
+            </tr>
+        `;
+    }).join('');
+}
+
+/* --- Збереження класу --- */
+
+async function saveClassConstructor(keepOpenForSubgroups = false) {
+    showConstructorAlert(null);
+
+    const name = (document.getElementById('ctorGroupName')?.value || '').trim();
+    const groupType = document.getElementById('ctorGroupType')?.value || 'CLASS';
+    const academicYear = (document.getElementById('ctorAcademicYear')?.value || '2026-2027').trim();
+    const curatorVal = document.getElementById('ctorCuratorId')?.value || '';
+
+    if (!name) {
+        switchConstructorStep(1);
+        showConstructorAlert('Вкажіть назву класу або групи.');
+        return null;
+    }
+
+    const payload = {
+        groupId: classConstructorState.groupId,
+        name,
+        groupType,
+        academicYear,
+        curatorId: curatorVal ? Number(curatorVal) : null,
+        subjects: classConstructorState.selectedSubjects.map(s => ({
+            subjectId: s.subjectId,
+            journalOrder: Number(s.journalOrder) || 100,
+            teacherId: s.teacherId || null
+        })),
+        students: classConstructorState.selectedStudents.map((st, idx) => ({
+            studentId: st.studentId,
+            studyMode: st.studyMode || 'ONSITE',
+            journalIndex: idx + 1
+        }))
+    };
+
+    const saveBtn = document.getElementById('ctorSaveBtn');
+    if (saveBtn) saveBtn.disabled = true;
+
+    try {
+        const resp = await fetch('/admin/api/classes/save', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+            showConstructorAlert(data.error || 'Помилка збереження класу.');
+            return null;
+        }
+
+        classConstructorState.groupId = data.groupId;
+
+        if (keepOpenForSubgroups) {
+            return data.groupId;
+        }
+
+        window.location.href = '/admin/dashboard?activeTab=groups';
+        return data.groupId;
+    } catch (e) {
+        showConstructorAlert('Помилка мережі при збереженні класу.');
+        return null;
+    } finally {
+        if (saveBtn) saveBtn.disabled = false;
+    }
+}
+
+/* ==================== МОДАЛЬНЕ ВІКНО ПОДІЛУ НА ПІДГРУПИ ==================== */
+
+async function handleOpenSubgroupSplit(subjectId) {
+    // Якщо клас ще не збережено в БД — спочатку зберігаємо його, щоб зафіксувати учнів
+    if (!classConstructorState.groupId) {
+        const savedId = await saveClassConstructor(true);
+        if (!savedId) return;
+    }
+
+    const onsiteStudents = classConstructorState.selectedStudents
+        .filter(st => st.studyMode !== 'INDIVIDUAL')
+        .map(st => ({ studentId: st.studentId, fullName: st.fullName }));
+
+    if (onsiteStudents.length < 2) {
+        showConstructorAlert('Для поділу на підгрупи у класі має бути щонайменше 2 учні з очною формою навчання (Крок 3).');
+        return;
+    }
+
+    const subj = classConstructorState.selectedSubjects.find(s => s.subjectId === subjectId);
+    const parentName = (document.getElementById('ctorGroupName')?.value || 'Клас').trim();
+
+    subgroupSplitState.parentGroupId = classConstructorState.groupId;
+    subgroupSplitState.parentGroupName = parentName;
+    subgroupSplitState.subjectId = subjectId;
+    subgroupSplitState.subjectName = subj ? subj.subjectName : 'Дисципліна';
+    subgroupSplitState.journalOrder = subj ? (subj.journalOrder || 100) : 100;
+    subgroupSplitState.onsiteStudents = onsiteStudents;
+
+    const existingSubs = classConstructorState.subgroupsBySubject[subjectId];
+    if (existingSubs && existingSubs.length >= 2) {
+        subgroupSplitState.subgroups = existingSubs.map(sub => ({
+            subgroupId: sub.subgroupId || null,
+            name: sub.name || '',
+            teacherId: sub.teacherId || null,
+            studentIds: [...(sub.studentIds || [])]
+        }));
+    } else {
+        autoDistributeSubgroups(2, false);
+    }
+
+    document.getElementById('subSplitModalTitle').textContent = `Підгрупи: ${subgroupSplitState.subjectName}`;
+    document.getElementById('subSplitModalSubtitle').textContent =
+        `Клас «${parentName}» • Очних учнів для розподілу: ${onsiteStudents.length}`;
+
+    populateCopySubgroupsDropdown();
+    renderSubgroupSplitCards();
+
+    const alertBox = document.getElementById('subSplitAlertBox');
+    if (alertBox) alertBox.classList.add('d-none');
+
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('subgroupSplitModal')).show();
+}
+
+function populateCopySubgroupsDropdown() {
+    const select = document.getElementById('subSplitCopySourceSelect');
+    const wrapper = document.getElementById('subSplitCopyWrapper');
+    if (!select || !wrapper) return;
+
+    const otherSubjectsWithSubs = classConstructorState.selectedSubjects.filter(s =>
+        s.subjectId !== subgroupSplitState.subjectId &&
+        classConstructorState.subgroupsBySubject[s.subjectId]?.length >= 2
+    );
+
+    if (otherSubjectsWithSubs.length === 0) {
+        wrapper.classList.add('d-none');
+        return;
+    }
+
+    wrapper.classList.remove('d-none');
+    select.innerHTML = ['<option value="">Копіювати склад з предмета...</option>']
+        .concat(otherSubjectsWithSubs.map(s =>
+            `<option value="${s.subjectId}">${escapeHtmlSafe(s.subjectName)}</option>`
+        )).join('');
+}
+
+function copySubgroupsFromSelectedSubject() {
+    const sourceSubjectId = Number(document.getElementById('subSplitCopySourceSelect')?.value);
+    if (!sourceSubjectId) return;
+
+    const sourceSubs = classConstructorState.subgroupsBySubject[sourceSubjectId];
+    if (!sourceSubs || sourceSubs.length < 2) return;
+
+    const allowedIds = new Set(subgroupSplitState.onsiteStudents.map(s => s.studentId));
+
+    subgroupSplitState.subgroups = sourceSubs.map((src, idx) => ({
+        subgroupId: subgroupSplitState.subgroups[idx]?.subgroupId || null,
+        name: `${subgroupSplitState.parentGroupName} — ${subgroupSplitState.subjectName} (Підгрупа ${idx + 1})`,
+        teacherId: subgroupSplitState.subgroups[idx]?.teacherId || null,
+        studentIds: (src.studentIds || []).filter(id => allowedIds.has(id))
+    }));
+
+    renderSubgroupSplitCards();
+}
+
+function autoDistributeSubgroups(partsCount = 2, shouldRender = true) {
+    const sorted = [...subgroupSplitState.onsiteStudents].sort((a, b) =>
+        a.fullName.localeCompare(b.fullName, 'uk')
+    );
+    const total = sorted.length;
+    const baseSize = Math.floor(total / partsCount);
+    const remainder = total % partsCount;
+
+    const newSubgroups = [];
+    let cursor = 0;
+
+    for (let i = 0; i < partsCount; i++) {
+        const size = baseSize + (i < remainder ? 1 : 0);
+        const chunk = sorted.slice(cursor, cursor + size).map(s => s.studentId);
+        cursor += size;
+
+        const existing = subgroupSplitState.subgroups[i];
+        newSubgroups.push({
+            subgroupId: existing ? existing.subgroupId : null,
+            name: `${subgroupSplitState.parentGroupName} — ${subgroupSplitState.subjectName} (Підгрупа ${i + 1})`,
+            teacherId: existing ? existing.teacherId : null,
+            studentIds: chunk
+        });
+    }
+
+    subgroupSplitState.subgroups = newSubgroups;
+    if (shouldRender) {
+        renderSubgroupSplitCards();
+    }
+}
+
+function assignStudentToSubgroup(studentId, targetSubIdx) {
+    subgroupSplitState.subgroups.forEach((sub, idx) => {
+        sub.studentIds = sub.studentIds.filter(id => id !== studentId);
+        if (idx === targetSubIdx) {
+            sub.studentIds.push(studentId);
+        }
+    });
+    renderSubgroupSplitCards();
+}
+
+function renderSubgroupSplitCards() {
+    const container = document.getElementById('subSplitCardsContainer');
+    const warnBox = document.getElementById('subSplitUnassignedWarning');
+    if (!container) return;
+
+    const colClass = subgroupSplitState.subgroups.length === 3 ? 'col-lg-4' : 'col-lg-6';
+    const assignedSet = new Set(subgroupSplitState.subgroups.flatMap(s => s.studentIds));
+    const unassigned = subgroupSplitState.onsiteStudents.filter(st => !assignedSet.has(st.studentId));
+
+    if (warnBox) {
+        if (unassigned.length > 0) {
+            warnBox.classList.remove('d-none');
+            warnBox.innerHTML = `<i class="fas fa-exclamation-triangle me-1"></i> Не розподілено учнів: <strong>${unassigned.length}</strong> (${unassigned.map(u => escapeHtmlSafe(u.fullName)).join(', ')})`;
+        } else {
+            warnBox.classList.add('d-none');
+        }
+    }
+
+    container.innerHTML = subgroupSplitState.subgroups.map((sub, subIdx) => {
+        const teacherOptions = ['<option value="">-- Оберіть вчителя --</option>']
+            .concat(classConstructorState.allTeachers.map(tc => {
+                const selected = sub.teacherId === tc.id ? 'selected' : '';
+                return `<option value="${tc.id}" ${selected}>${escapeHtmlSafe(tc.name)}</option>`;
+            })).join('');
+
+        const studentsHtml = subgroupSplitState.onsiteStudents.map(st => {
+            const inThisSub = sub.studentIds.includes(st.studentId);
+            return `
+                <label class="list-group-item d-flex justify-content-between align-items-center py-2 px-3 ${inThisSub ? 'bg-primary bg-opacity-10' : 'bg-white'}" style="cursor: pointer;">
+                    <span class="small ${inThisSub ? 'fw-bold text-primary' : 'text-muted'}">${escapeHtmlSafe(st.fullName)}</span>
+                    <input type="radio" class="form-check-input mt-0"
+                           name="sub_assign_${st.studentId}"
+                           ${inThisSub ? 'checked' : ''}
+                           onchange="assignStudentToSubgroup(${st.studentId}, ${subIdx})">
+                </label>
+            `;
+        }).join('');
+
+        return `
+            <div class="${colClass}">
+                <div class="border rounded-4 p-3 h-100 bg-white shadow-sm">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span class="badge bg-primary rounded-pill">Підгрупа ${subIdx + 1}</span>
+                        <span class="small text-muted tabular-nums">Учнів: <strong>${sub.studentIds.length}</strong></span>
+                    </div>
+                    <div class="mb-2">
+                        <input type="text" class="form-control form-control-sm bg-light border-0 fw-semibold"
+                               value="${escapeHtmlSafe(sub.name)}"
+                               onchange="subgroupSplitState.subgroups[${subIdx}].name = this.value">
+                    </div>
+                    <div class="mb-3">
+                        <select class="form-select form-select-sm bg-light border-0"
+                                onchange="subgroupSplitState.subgroups[${subIdx}].teacherId = this.value ? Number(this.value) : null">
+                            ${teacherOptions}
+                        </select>
+                    </div>
+                    <div class="list-group list-group-flush border rounded-3 overflow-auto" style="max-height: 260px;">
+                        ${studentsHtml}
+                    </div>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+async function saveSubgroupsSplit() {
+    const alertBox = document.getElementById('subSplitAlertBox');
+    if (alertBox) alertBox.classList.add('d-none');
+
+    const payload = {
+        parentGroupId: subgroupSplitState.parentGroupId,
+        subjectId: subgroupSplitState.subjectId,
+        journalOrder: subgroupSplitState.journalOrder,
+        subgroups: subgroupSplitState.subgroups.map(sub => ({
+            subgroupId: sub.subgroupId,
+            name: sub.name,
+            teacherId: sub.teacherId,
+            studentIds: sub.studentIds
+        }))
+    };
+
+    try {
+        const resp = await fetch(`/admin/api/classes/${subgroupSplitState.parentGroupId}/subgroups`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+            if (alertBox) {
+                alertBox.textContent = data.error || 'Помилка збереження підгруп.';
+                alertBox.classList.remove('d-none');
+            }
+            return;
+        }
+
+        // Оновлюємо стан у конструкторі класу та закриваємо модалку підгруп
+        classConstructorState.subgroupsBySubject[subgroupSplitState.subjectId] = subgroupSplitState.subgroups;
+        const subj = classConstructorState.selectedSubjects.find(s => s.subjectId === subgroupSplitState.subjectId);
+        if (subj) {
+            subj.hasSubgroups = true;
+            subj.teacherId = null;
+        }
+
+        renderConstructorSelectedSubjects();
+        bootstrap.Modal.getInstance(document.getElementById('subgroupSplitModal'))?.hide();
+    } catch (e) {
+        if (alertBox) {
+            alertBox.textContent = 'Помилка з’єднання із сервером.';
+            alertBox.classList.remove('d-none');
+        }
+    }
+}

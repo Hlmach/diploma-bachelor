@@ -5,6 +5,26 @@
 <div th:fragment="content"
      th:with="gtList=${allGroupTypes != null ? allGroupTypes : groupTypes}">
 
+    <!-- Приховані довідники для JS-конструктора (без ризику помилок серіалізації JPA-проксі) -->
+    <div id="ctorSubjectsSource" class="d-none">
+        <div th:each="s : ${subjects}"
+             th:data-id="${s.id}"
+             th:data-name="${s.name}"></div>
+    </div>
+    <div id="ctorTeachersSource" class="d-none">
+        <div th:each="tc : ${allTeachers}"
+             th:data-id="${tc.id}"
+             th:data-name="${tc.fullName}"
+             th:data-spec="${tc.specialization != null ? tc.specialization : ''}"></div>
+    </div>
+    <div id="ctorStudentsSource" class="d-none">
+        <div th:each="st : ${allStudents}"
+             th:data-id="${st.id}"
+             th:data-name="${st.fullName}"
+             th:data-username="${st.username}"></div>
+    </div>
+
+    <!-- Заголовок розділу -->
     <div class="modern-card p-4 mb-4">
         <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
             <div>
@@ -13,15 +33,16 @@
                     <span th:text="${school != null ? school.groupLabel : 'Класи, підгрупи та колективи'}">Класи та групи</span>
                 </h5>
                 <p class="text-muted small mb-0">
-                    Формуйте навчальні підрозділи, діліть їх на підгрупи та закріплюйте відповідальних (<span th:text="${school != null ? school.curatorLabel : 'Кураторів'}">Кураторів</span>)
+                    Формуйте класи, налаштовуйте навчальний план з порядком дисциплін у журналі/табелі, діліть предмети на підгрупи та визначайте форму навчання учнів
                 </p>
             </div>
-            <button class="btn btn-primary btn-lg rounded-pill shadow-sm px-4" onclick="openNewGroupModal()">
-                <i class="fas fa-plus-circle me-2"></i>Створити групу
+            <button type="button" class="btn btn-primary btn-lg rounded-pill shadow-sm px-4" onclick="openClassConstructorModal(null, 1)">
+                <i class="fas fa-plus-circle me-2"></i>Створити клас / групу
             </button>
         </div>
     </div>
 
+    <!-- Таблиця класів та підгруп -->
     <div class="modern-card overflow-hidden">
         <div class="table-responsive">
             <table class="table table-hover align-middle mb-0">
@@ -31,19 +52,27 @@
                         <th>Назва</th>
                         <th>Тип</th>
                         <th>Навч. рік</th>
-                        <th th:text="${school != null ? school.curatorLabel : 'Куратор'}">Куратор</th>
+                        <th th:text="${school != null ? school.curatorLabel : 'Класний керівник'}">Класний керівник</th>
                         <th class="text-center">Склад учнів</th>
                         <th class="text-center">Статус</th>
                         <th class="text-end pe-4">Дії</th>
                     </tr>
                 </thead>
                 <tbody>
-                    <tr th:each="g : ${studyGroups}" th:classappend="${!g.isActive} ? 'table-secondary text-muted' : ''">
+                    <tr th:each="g : ${studyGroups}"
+                        th:classappend="${!g.isActive} ? 'table-secondary text-muted' : (${g.isSubgroup()} ? 'bg-light bg-opacity-50' : '')">
                         <td class="ps-4 text-muted tabular-nums" th:text="${g.id}">1</td>
                         <td>
-                            <div class="fw-bold text-dark fs-6">
-                                <i class="fas fa-users me-2 text-info"></i>
-                                <span th:text="${g.name}">1-А клас</span>
+                            <div class="fw-bold text-dark fs-6 d-flex align-items-center gap-2 flex-wrap">
+                                <span th:if="${g.isSubgroup()}" class="text-muted ms-2">
+                                    <i class="fas fa-level-up-alt fa-rotate-90 text-info"></i>
+                                </span>
+                                <i th:unless="${g.isSubgroup()}" class="fas fa-users text-primary"></i>
+                                <span th:text="${g.name}">8-А клас</span>
+                                <span th:if="${g.parentGroup != null}"
+                                      class="badge bg-info bg-opacity-10 text-info border border-info rounded-pill fw-normal"
+                                      style="font-size: 0.72rem;"
+                                      th:text="'Підгрупа класу ' + ${g.parentGroup.name}">Підгрупа</span>
                             </div>
                         </td>
                         <td>
@@ -54,22 +83,35 @@
                                     <i class="fas me-1" th:classappend="${groupTypeInfo.iconClass}"></i>
                                     <span th:text="${groupTypeInfo.name}">Тип</span>
                                 </span>
-                                <span th:if="${groupTypeInfo == null}" class="badge bg-primary bg-opacity-10 text-primary border border-primary rounded-pill" th:text="${g.groupType}">CLASS</span>
+                                <span th:if="${groupTypeInfo == null}"
+                                      class="badge bg-primary bg-opacity-10 text-primary border border-primary rounded-pill"
+                                      th:text="${g.groupType}">CLASS</span>
                             </th:block>
                         </td>
-                        <td class="tabular-nums"><span class="badge bg-light text-dark border" th:text="${g.academicYear}">2026-2027</span></td>
+                        <td class="tabular-nums">
+                            <span class="badge bg-light text-dark border" th:text="${g.academicYear}">2026-2027</span>
+                        </td>
                         <td>
                             <span th:if="${g.curator != null}" class="small fw-medium text-dark">
                                 <i class="fas fa-chalkboard-teacher me-1 text-warning"></i>
-                                <span th:text="${g.curator.fullName}">Куратор</span>
+                                <span th:text="${g.curator.fullName}">Керівник</span>
                             </span>
                             <span th:if="${g.curator == null}" class="small text-muted">— Не призначено —</span>
                         </td>
                         <td class="text-center tabular-nums">
-                            <span class="badge bg-success bg-opacity-10 text-success border border-success rounded-pill px-3">
-                                <i class="fas fa-user-graduate me-1"></i>
-                                <span th:text="${#sets.size(g.students)}">0</span> учнів
-                            </span>
+                            <div class="d-inline-flex flex-column align-items-center gap-1">
+                                <span class="badge bg-success bg-opacity-10 text-success border border-success rounded-pill px-3">
+                                    <i class="fas fa-user-graduate me-1"></i>
+                                    <span th:text="${#lists.size(g.onsiteStudents)}">0</span> очно
+                                </span>
+                                <span th:if="${!g.isSubgroup() && #lists.size(g.individualStudents) > 0}"
+                                      class="badge bg-warning bg-opacity-10 text-dark border border-warning rounded-pill px-2"
+                                      style="font-size: 0.72rem;"
+                                      title="Не відображаються у загальному журналі класу">
+                                    <i class="fas fa-user-shield me-1 text-warning"></i>
+                                    <span th:text="${#lists.size(g.individualStudents)}">0</span> індив.
+                                </span>
+                            </div>
                         </td>
                         <td class="text-center">
                             <span th:if="${g.isActive}" class="badge bg-success rounded-pill">Активний</span>
@@ -77,30 +119,38 @@
                         </td>
                         <td class="text-end pe-4">
                             <div class="d-flex gap-2 justify-content-end align-items-center">
-                                <form th:if="${#sets.size(g.students) >= 2}"
-                                      th:action="@{/admin/group/split}" method="post" class="d-inline"
-                                      onsubmit="return confirm('Поділити цю групу на 2 підгрупи за алфавітом?');">
-                                    <input type="hidden" name="sourceGroupId" th:value="${g.id}">
-                                    <button type="submit" class="btn btn-sm btn-outline-info rounded-pill px-2 shadow-sm" title="Поділити на 2 підгрупи">
-                                        <i class="fas fa-code-branch me-1"></i> Поділити
-                                    </button>
-                                </form>
+                                <!-- Швидкий перехід до навчального плану та підгруп для основного класу -->
+                                <button th:if="${!g.isSubgroup()}"
+                                        type="button"
+                                        class="btn btn-sm btn-outline-info rounded-pill px-3 shadow-sm"
+                                        th:onclick="'openClassConstructorModal(' + ${g.id} + ', 2)'"
+                                        title="Навчальний план, порядок у журналі та підгрупи">
+                                    <i class="fas fa-book-open me-1"></i> План і підгрупи
+                                </button>
 
-                                <button class="btn btn-sm btn-outline-primary rounded-circle shadow-sm btn-edit"
-                                        th:data-id="${g.id}"
-                                        th:data-name="${g.name}"
-                                        th:data-type="${g.groupType}"
-                                        th:data-year="${g.academicYear}"
-                                        th:data-curator-id="${g.curator != null ? g.curator.id : ''}"
-                                        th:data-is-active="${g.isActive}"
-                                        th:data-student-ids="${#strings.listJoin(g.students.![id], ',')}"
-                                        onclick="editGroup(this)" title="Редагувати групу">
+                                <!-- Редагування основного класу у конструкторі -->
+                                <button th:if="${!g.isSubgroup()}"
+                                        type="button"
+                                        class="btn btn-sm btn-outline-primary rounded-circle shadow-sm btn-edit"
+                                        th:onclick="'openClassConstructorModal(' + ${g.id} + ', 1)'"
+                                        title="Редагувати клас у конструкторі">
                                     <i class="fas fa-pen fa-sm"></i>
                                 </button>
 
-                                <button class="btn btn-sm btn-outline-danger rounded-circle shadow-sm btn-edit"
+                                <!-- Редагування підгрупи через батьківський клас -->
+                                <button th:if="${g.isSubgroup() && g.parentGroup != null}"
+                                        type="button"
+                                        class="btn btn-sm btn-outline-primary rounded-circle shadow-sm btn-edit"
+                                        th:onclick="'openClassConstructorModal(' + ${g.parentGroup.id} + ', 2)'"
+                                        title="Налаштувати підгрупи у батьківському класі">
+                                    <i class="fas fa-code-branch fa-sm"></i>
+                                </button>
+
+                                <button type="button"
+                                        class="btn btn-sm btn-outline-danger rounded-circle shadow-sm btn-edit"
                                         th:data-id="${g.id}"
-                                        onclick="confirmDeleteGroup(this)" title="Видалити групу">
+                                        onclick="confirmDeleteGroup(this)"
+                                        title="Видалити">
                                     <i class="fas fa-trash fa-sm"></i>
                                 </button>
                             </div>
@@ -109,7 +159,7 @@
                     <tr th:if="${#lists.isEmpty(studyGroups)}">
                         <td colspan="8" class="text-center py-5 text-muted">
                             <i class="fas fa-layer-group fa-2x mb-3 text-light"></i>
-                            <p class="mb-0">Ще не створено жодної навчальної групи</p>
+                            <p class="mb-0">Ще не створено жодного класу чи навчальної групи</p>
                         </td>
                     </tr>
                 </tbody>
@@ -117,67 +167,278 @@
         </div>
     </div>
 
-    <!-- MODAL: GROUP -->
-    <div class="modal fade" id="groupModal" tabindex="-1">
-        <div class="modal-dialog modal-dialog-centered modal-lg">
+    <!-- ==================== MODAL 1: КОНСТРУКТОР КЛАСУ (3 КРОКИ) ==================== -->
+    <div class="modal fade" id="classConstructorModal" tabindex="-1" data-bs-backdrop="static">
+        <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
             <div class="modal-content border-0 shadow-lg rounded-4">
-                <div class="modal-header border-0 pb-0 px-4 pt-4">
-                    <h5 class="modal-title fw-bold" id="groupModalTitle">Нова навчальна група</h5>
+                <div class="modal-header border-bottom px-4 py-3 bg-light rounded-top-4">
+                    <div>
+                        <h5 class="modal-title fw-bold mb-0" id="ctorModalTitle">Створення класу</h5>
+                        <div class="text-muted small" id="ctorModalSubtitle">Налаштування класу, навчального плану та контингенту учнів</div>
+                    </div>
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
+
+                <!-- Навігація по кроках -->
+                <div class="px-4 pt-3 pb-2 bg-white border-bottom">
+                    <ul class="nav nav-pills nav-fill gap-2" id="ctorStepTabs">
+                        <li class="nav-item">
+                            <button type="button" class="nav-link active fw-semibold rounded-pill py-2" data-step="1" onclick="switchConstructorStep(1)">
+                                <span class="badge bg-white text-primary rounded-circle me-1">1</span>
+                                Основні дані та керівник
+                            </button>
+                        </li>
+                        <li class="nav-item">
+                            <button type="button" class="nav-link fw-semibold rounded-pill py-2" data-step="2" onclick="switchConstructorStep(2)">
+                                <span class="badge bg-secondary text-white rounded-circle me-1" id="ctorStep2Badge">2</span>
+                                Дисципліни та порядок у журналі
+                                <span class="badge bg-primary bg-opacity-10 text-primary ms-1 tabular-nums" id="ctorSubjectsCountBadge">0</span>
+                            </button>
+                        </li>
+                        <li class="nav-item">
+                            <button type="button" class="nav-link fw-semibold rounded-pill py-2" data-step="3" onclick="switchConstructorStep(3)">
+                                <span class="badge bg-secondary text-white rounded-circle me-1" id="ctorStep3Badge">3</span>
+                                Учні та форма навчання
+                                <span class="badge bg-success bg-opacity-10 text-success ms-1 tabular-nums" id="ctorStudentsCountBadge">0</span>
+                            </button>
+                        </li>
+                    </ul>
+                </div>
+
                 <div class="modal-body p-4">
-                    <form th:action="@{/admin/group/save}" method="post" id="groupForm">
-                        <input type="hidden" id="groupId" name="id">
-                        <div class="row g-3 mb-3">
+                    <div id="ctorAlertBox" class="alert alert-danger d-none rounded-3 py-2 px-3 small mb-3"></div>
+
+                    <!-- КРОК 1: ОСНОВНІ ДАНІ -->
+                    <div id="ctorStepPanel1" class="ctor-step-panel">
+                        <div class="row g-3">
                             <div class="col-md-5">
-                                <label class="form-label small fw-bold text-muted text-uppercase">Назва</label>
-                                <input type="text" id="groupName" name="name" class="form-control bg-light border-0" placeholder="Напр: 8-А клас або Зведений хор" required>
+                                <label class="form-label small fw-bold text-muted text-uppercase">Назва класу / групи *</label>
+                                <input type="text" id="ctorGroupName" class="form-control form-control-lg bg-light border-0"
+                                       placeholder="Напр: 8-А клас" required>
                             </div>
                             <div class="col-md-4">
                                 <label class="form-label small fw-bold text-muted text-uppercase">Тип об'єднання</label>
-                                <select id="groupType" name="groupType" class="form-select bg-light border-0">
-                                    <option th:each="groupTypeItem : ${gtList}" th:if="${groupTypeItem.isActive}" th:value="${groupTypeItem.code}" th:text="${groupTypeItem.name}"></option>
+                                <select id="ctorGroupType" class="form-select form-select-lg bg-light border-0">
+                                    <option th:each="groupTypeItem : ${gtList}"
+                                            th:if="${groupTypeItem.isActive && groupTypeItem.code != 'SUBGROUP'}"
+                                            th:value="${groupTypeItem.code}"
+                                            th:text="${groupTypeItem.name}"></option>
                                     <option th:if="${gtList == null || #lists.isEmpty(gtList)}" value="CLASS">Навчальний клас</option>
-                                    <option th:if="${gtList == null || #lists.isEmpty(gtList)}" value="SUBGROUP">Підгрупа</option>
                                 </select>
                             </div>
                             <div class="col-md-3">
-                                <label class="form-label small fw-bold text-muted text-uppercase">Навч. рік</label>
-                                <input type="text" id="groupYear" name="academicYear" class="form-control bg-light border-0" value="2026-2027" required>
+                                <label class="form-label small fw-bold text-muted text-uppercase">Навчальний рік *</label>
+                                <input type="text" id="ctorAcademicYear" class="form-control form-control-lg bg-light border-0"
+                                       value="2026-2027" required>
+                            </div>
+                            <div class="col-md-12">
+                                <label class="form-label small fw-bold text-muted text-uppercase"
+                                       th:text="${school != null ? school.curatorLabel : 'Класний керівник'}">Класний керівник</label>
+                                <select id="ctorCuratorId" class="form-select form-select-lg bg-light border-0">
+                                    <option value="">-- Без призначення --</option>
+                                    <option th:each="tc : ${allTeachers}"
+                                            th:value="${tc.id}"
+                                            th:text="${tc.fullName} + (${tc.specialization != null} ? ' (' + ${tc.specialization} + ')' : '')"></option>
+                                </select>
+                                <div class="form-text">
+                                    Класний керівник бачить у своєму кабінеті повний склад класу (і очних, і індивідуальних учнів).
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- КРОК 2: НАВЧАЛЬНИЙ ПЛАН ТА ПОРЯДОК У ЖУРНАЛІ -->
+                    <div id="ctorStepPanel2" class="ctor-step-panel d-none">
+                        <div class="row g-4">
+                            <!-- Ліва колонка: каталог усіх дисциплін закладу -->
+                            <div class="col-lg-4">
+                                <div class="border rounded-4 p-3 bg-light h-100 d-flex flex-column">
+                                    <div class="d-flex justify-content-between align-items-center mb-2">
+                                        <span class="fw-bold small text-uppercase text-muted">Перелік дисциплін</span>
+                                        <button type="button" class="btn btn-sm btn-link text-decoration-none p-0 fw-semibold"
+                                                onclick="addAllSubjectsToConstructor()">
+                                            + Обрати всі
+                                        </button>
+                                    </div>
+                                    <input type="text" id="ctorSubjectSearch"
+                                           class="form-control form-control-sm bg-white border rounded-pill px-3 mb-2"
+                                           placeholder="Пошук дисципліни..."
+                                           oninput="renderConstructorAvailableSubjects()">
+                                    <div id="ctorAvailableSubjectsList"
+                                         class="list-group list-group-flush overflow-auto flex-grow-1 rounded-3"
+                                         style="max-height: 360px;">
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Права колонка: обрані предмети класу з номером у журналі та вчителем -->
+                            <div class="col-lg-8">
+                                <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                                    <div>
+                                        <span class="fw-bold text-dark">Дисципліни класу (порядок у журналі та табелі)</span>
+                                        <div class="text-muted small">Порядковий номер визначає послідовність предметів у табелі / свідоцтві</div>
+                                    </div>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill"
+                                            onclick="renumberConstructorSubjectsSequential()">
+                                        <i class="fas fa-sort-numeric-down me-1"></i>Перенумерувати 1..N
+                                    </button>
+                                </div>
+
+                                <div class="table-responsive border rounded-4" style="max-height: 390px;">
+                                    <table class="table table-sm table-hover align-middle mb-0">
+                                        <thead class="bg-light sticky-top">
+                                            <tr>
+                                                <th style="width: 115px;" class="ps-3">№ у журналі</th>
+                                                <th>Дисципліна</th>
+                                                <th style="width: 240px;">Вчитель-предметник</th>
+                                                <th style="width: 150px;" class="text-end pe-3">Підгрупи / Дія</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="ctorSelectedSubjectsBody">
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- КРОК 3: УЧНІ ТА ФОРМА НАВЧАННЯ -->
+                    <div id="ctorStepPanel3" class="ctor-step-panel d-none">
+                        <div class="alert alert-info border-0 bg-info bg-opacity-10 text-dark small rounded-3 py-2 px-3 mb-3 d-flex align-items-center gap-2">
+                            <i class="fas fa-info-circle text-info fs-5"></i>
+                            <div>
+                                Учні з формою навчання <strong>«Очна»</strong> відображаються у загальному класному журналі вчителя.
+                                Учні з формою <strong>«Індивідуальна»</strong> закріплені за класом і класним керівником, але приховані із загального журналу класу (для них автоматично створюються індивідуальні навчальні плани).
                             </div>
                         </div>
 
-                        <div class="mb-3">
-                            <label class="form-label small fw-bold text-muted text-uppercase" th:text="${school != null ? school.curatorLabel : 'Куратор / Керівник'}">Куратор / Керівник</label>
-                            <select id="groupCurator" name="curatorId" class="form-select bg-light border-0">
-                                <option value="">-- Без призначення --</option>
-                                <option th:each="tc : ${allTeachers}" th:value="${tc.id}" th:text="${tc.fullName} + (${tc.specialization != null} ? ' (' + ${tc.specialization} + ')' : '')"></option>
-                            </select>
-                        </div>
-
-                        <div class="mb-3">
-                            <div class="d-flex justify-content-between align-items-center mb-1">
-                                <label class="form-label small fw-bold text-muted text-uppercase mb-0">Склад учнів (Ctrl / Cmd для вибору кількох)</label>
-                                <input type="text" id="groupStudentFilter" class="form-control form-control-sm bg-light border-0 rounded-pill px-3" style="max-width: 220px;" placeholder="Фільтр учнів..." oninput="filterGroupStudents()">
+                        <div class="row g-4">
+                            <!-- Ліва колонка: доступні учні -->
+                            <div class="col-lg-5">
+                                <div class="border rounded-4 p-3 bg-light h-100 d-flex flex-column">
+                                    <div class="d-flex justify-content-between align-items-center mb-2">
+                                        <span class="fw-bold small text-uppercase text-muted">Учні закладу</span>
+                                        <span class="badge bg-secondary bg-opacity-10 text-secondary tabular-nums" id="ctorAvailableStudentsCount">0</span>
+                                    </div>
+                                    <input type="text" id="ctorStudentSearch"
+                                           class="form-control form-control-sm bg-white border rounded-pill px-3 mb-2"
+                                           placeholder="Пошук за ПІБ або логіном..."
+                                           oninput="renderConstructorAvailableStudents()">
+                                    <div id="ctorAvailableStudentsList"
+                                         class="list-group list-group-flush overflow-auto flex-grow-1 rounded-3"
+                                         style="max-height: 350px;">
+                                    </div>
+                                </div>
                             </div>
-                            <select id="groupStudents" name="studentIds" class="form-select bg-light border-0" style="height: 180px;" multiple>
-                                <option th:each="st : ${allStudents}" th:value="${st.id}" th:text="${st.fullName} + ' (' + ${st.username} + ')'"></option>
-                            </select>
-                        </div>
 
-                        <div class="form-check form-switch mb-4">
-                            <input class="form-check-input form-switch-lg" type="checkbox" id="groupIsActive" name="isActive" value="true" checked>
-                            <label class="form-check-label ms-2" for="groupIsActive">Активна група</label>
-                        </div>
+                            <!-- Права колонка: учні класу з формою навчання -->
+                            <div class="col-lg-7">
+                                <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                                    <span class="fw-bold text-dark">Склад класу</span>
+                                    <div class="d-flex gap-2 small">
+                                        <span class="badge bg-success bg-opacity-10 text-success border border-success rounded-pill px-2 py-1 tabular-nums">
+                                            Очна: <strong id="ctorOnsiteCount">0</strong>
+                                        </span>
+                                        <span class="badge bg-warning bg-opacity-10 text-dark border border-warning rounded-pill px-2 py-1 tabular-nums">
+                                            Індивідуальна: <strong id="ctorIndividualCount">0</strong>
+                                        </span>
+                                    </div>
+                                </div>
 
-                        <button type="submit" class="btn btn-primary w-100 rounded-pill py-3 fw-bold shadow-sm">
-                            <i class="fas fa-save me-2"></i>Зберегти групу
+                                <div class="table-responsive border rounded-4" style="max-height: 360px;">
+                                    <table class="table table-sm table-hover align-middle mb-0">
+                                        <thead class="bg-light sticky-top">
+                                            <tr>
+                                                <th style="width: 45px;" class="ps-3">#</th>
+                                                <th>ПІБ учня</th>
+                                                <th style="width: 215px;">Форма навчання</th>
+                                                <th style="width: 50px;" class="text-end pe-3"></th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="ctorSelectedStudentsBody">
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Футер конструктора з навігацією та збереженням -->
+                <div class="modal-footer border-top px-4 py-3 bg-light rounded-bottom-4 d-flex justify-content-between">
+                    <div>
+                        <button type="button" class="btn btn-outline-secondary rounded-pill px-4 d-none" id="ctorPrevBtn" onclick="prevConstructorStep()">
+                            <i class="fas fa-arrow-left me-1"></i> Назад
                         </button>
-                    </form>
+                    </div>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-light border rounded-pill px-4" data-bs-dismiss="modal">Скасувати</button>
+                        <button type="button" class="btn btn-outline-primary rounded-pill px-4" id="ctorNextBtn" onclick="nextConstructorStep()">
+                            Далі <i class="fas fa-arrow-right ms-1"></i>
+                        </button>
+                        <button type="button" class="btn btn-primary rounded-pill px-4 fw-bold shadow-sm" id="ctorSaveBtn" onclick="saveClassConstructor(false)">
+                            <i class="fas fa-save me-2"></i>Зберегти клас
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>
     </div>
+
+    <!-- ==================== MODAL 2: ПОДІЛ ПРЕДМЕТА НА ПІДГРУПИ ==================== -->
+    <div class="modal fade" id="subgroupSplitModal" tabindex="-1" data-bs-backdrop="static">
+        <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
+            <div class="modal-content border-0 shadow-lg rounded-4">
+                <div class="modal-header border-bottom px-4 py-3 bg-light rounded-top-4">
+                    <div>
+                        <h5 class="modal-title fw-bold mb-0" id="subSplitModalTitle">Поділ дисципліни на підгрупи</h5>
+                        <div class="text-muted small" id="subSplitModalSubtitle">Розподіл очних учнів класу між підгрупами</div>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+
+                <div class="modal-body p-4">
+                    <div id="subSplitAlertBox" class="alert alert-danger d-none rounded-3 py-2 px-3 small mb-3"></div>
+
+                    <!-- Панель швидких дій -->
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 p-3 bg-light rounded-4 border">
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                            <span class="small fw-bold text-muted text-uppercase">Авторозподіл:</span>
+                            <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3" onclick="autoDistributeSubgroups(2)">
+                                <i class="fas fa-columns me-1"></i> На 2 підгрупи за алфавітом
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3" onclick="autoDistributeSubgroups(3)">
+                                <i class="fas fa-th-large me-1"></i> На 3 підгрупи за алфавітом
+                            </button>
+                        </div>
+
+                        <div class="d-flex align-items-center gap-2" id="subSplitCopyWrapper">
+                            <select id="subSplitCopySourceSelect" class="form-select form-select-sm bg-white border rounded-pill" style="max-width: 240px;">
+                                <option value="">Копіювати склад з предмета...</option>
+                            </select>
+                            <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" onclick="copySubgroupsFromSelectedSubject()">
+                                <i class="fas fa-copy me-1"></i> Скопіювати
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="subSplitUnassignedWarning" class="alert alert-warning d-none small rounded-3 py-2 px-3 mb-3"></div>
+
+                    <!-- Картки підгруп -->
+                    <div class="row g-3" id="subSplitCardsContainer">
+                    </div>
+                </div>
+
+                <div class="modal-footer border-top px-4 py-3 bg-light rounded-bottom-4">
+                    <button type="button" class="btn btn-light border rounded-pill px-4" data-bs-dismiss="modal">Закрити</button>
+                    <button type="button" class="btn btn-primary rounded-pill px-4 fw-bold shadow-sm" onclick="saveSubgroupsSplit()">
+                        <i class="fas fa-save me-2"></i>Зберегти поділ на підгрупи
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
 </div>
 
 </body>

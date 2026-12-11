@@ -20,17 +20,28 @@ import java.util.stream.Collectors;
 import org.mindrot.jbcrypt.BCrypt;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseBody;
 
+import com.musicschool.diary.dto.ClassSaveRequestDTO;
 import com.musicschool.diary.dto.StudentPerformanceDTO;
+import com.musicschool.diary.dto.SubgroupSplitRequestDTO;
 import com.musicschool.diary.dto.SubjectStatsDTO;
+import com.musicschool.diary.entity.AcademicBreak;
+import com.musicschool.diary.entity.AcademicTerm;
+import com.musicschool.diary.entity.AcademicYear;
+import com.musicschool.diary.entity.BreakType;
 import com.musicschool.diary.entity.Enrollment;
 import com.musicschool.diary.entity.LessonRecord;
 import com.musicschool.diary.entity.LessonSession;
@@ -44,6 +55,8 @@ import com.musicschool.diary.entity.StudyGroup;
 import com.musicschool.diary.entity.Subject;
 import com.musicschool.diary.entity.TeacherSubstitution;
 import com.musicschool.diary.entity.User;
+import com.musicschool.diary.repository.AcademicBreakRepository;
+import com.musicschool.diary.repository.AcademicYearRepository;
 import com.musicschool.diary.repository.AuditLogRepository;
 import com.musicschool.diary.repository.EnrollmentRepository;
 import com.musicschool.diary.repository.LessonRecordRepository;
@@ -58,6 +71,8 @@ import com.musicschool.diary.repository.StudyGroupRepository;
 import com.musicschool.diary.repository.SubjectRepository;
 import com.musicschool.diary.repository.TeacherSubstitutionRepository;
 import com.musicschool.diary.repository.UserRepository;
+import com.musicschool.diary.service.AcademicCalendarService;
+import com.musicschool.diary.service.ClassManagementService;
 import com.musicschool.diary.service.SchoolSettingsService;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -88,6 +103,10 @@ public class AdminController {
     private final SchoolGroupTypeRepository groupTypeRepository;
     private final SchoolBellRepository schoolBellRepository;
     private final SchoolSettingsService settingsService;
+    private final ClassManagementService classManagementService;
+    private final AcademicCalendarService academicCalendarService;
+    private final AcademicYearRepository academicYearRepository;
+    private final AcademicBreakRepository academicBreakRepository;
 
     public AdminController(UserRepository userRepository,
                            SubjectRepository subjectRepository,
@@ -104,7 +123,11 @@ public class AdminController {
                            SchoolLessonTypeRepository lessonTypeRepository,
                            SchoolGroupTypeRepository groupTypeRepository,
                            SchoolBellRepository schoolBellRepository,
-                           SchoolSettingsService settingsService) {
+                           SchoolSettingsService settingsService,
+                           ClassManagementService classManagementService,
+                           AcademicCalendarService academicCalendarService,
+                           AcademicYearRepository academicYearRepository,
+                           AcademicBreakRepository academicBreakRepository) {
         this.userRepository = userRepository;
         this.subjectRepository = subjectRepository;
         this.studyGroupRepository = studyGroupRepository;
@@ -121,6 +144,10 @@ public class AdminController {
         this.groupTypeRepository = groupTypeRepository;
         this.schoolBellRepository = schoolBellRepository;
         this.settingsService = settingsService;
+        this.classManagementService = classManagementService;
+        this.academicCalendarService = academicCalendarService;
+        this.academicYearRepository = academicYearRepository;
+        this.academicBreakRepository = academicBreakRepository;
     }
 
     public static class DailyAttendancePoint {
@@ -265,6 +292,12 @@ public class AdminController {
         return null;
     }
 
+    private boolean isAdminSession(HttpSession session) {
+        if (session == null) return false;
+        Object obj = session.getAttribute("user");
+        return (obj instanceof User u) && "ADMIN".equals(u.getRole());
+    }
+
     private void sendAudit(School school, String message) {
         if (school != null && school.getId() != null) {
             rabbitTemplate.convertAndSend("admin-audit-queue", "SCHOOL:" + school.getId() + ":" + message);
@@ -296,8 +329,9 @@ public class AdminController {
             StudyGroup loadedGroup = studyGroupRepository
                     .findByIdAndSchoolIdWithStudents(enrollment.getStudyGroup().getId(), schoolId)
                     .orElse(enrollment.getStudyGroup());
-            if (loadedGroup.getStudents() != null) {
-                return loadedGroup.getStudents().stream()
+            List<User> onsite = loadedGroup.getOnsiteStudents();
+            if (onsite != null) {
+                return onsite.stream()
                         .map(User::getId)
                         .filter(Objects::nonNull)
                         .collect(Collectors.toSet());
@@ -412,6 +446,102 @@ public class AdminController {
                 .collect(Collectors.toList());
     }
 
+    // ==================== API КОНСТРУКТОРА КЛАСІВ ТА ПІДГРУП ====================
+
+    @GetMapping("/api/classes/{id}")
+    @ResponseBody
+    public ResponseEntity<?> getClassDetailsApi(@PathVariable Integer id, HttpSession session) {
+        if (!isAdminSession(session)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Сесія завершена"));
+        }
+        School school = resolveSchool(session);
+        if (school == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Заклад не визначено"));
+        }
+        try {
+            return ResponseEntity.ok(classManagementService.getClassDetails(school, id));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(Map.of("error", ex.getMessage()));
+        }
+    }
+
+    @PostMapping("/api/classes/save")
+    @ResponseBody
+    public ResponseEntity<?> saveClassConstructorApi(@RequestBody ClassSaveRequestDTO request, HttpSession session) {
+        if (!isAdminSession(session)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Сесія завершена"));
+        }
+        School school = resolveSchool(session);
+        if (school == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Заклад не визначено"));
+        }
+        boolean isNew = (request != null && request.getGroupId() == null);
+        try {
+            StudyGroup saved = classManagementService.saveClassWithCurriculumAndStudents(school, request);
+            String action = isNew ? "Створено клас/групу через конструктор" : "Оновлено клас/групу через конструктор";
+            sendAudit(school, String.format("%s: %s (%s, дисциплін: %d, учнів: %d)",
+                    action,
+                    saved.getName(),
+                    saved.getAcademicYear(),
+                    request.getSubjects() != null ? request.getSubjects().size() : 0,
+                    request.getStudents() != null ? request.getStudents().size() : 0));
+
+            return ResponseEntity.ok(Map.of(
+                    "status", "ok",
+                    "groupId", saved.getId(),
+                    "name", saved.getName()
+            ));
+        } catch (IllegalArgumentException | IllegalStateException ex) {
+            return ResponseEntity.badRequest().body(Map.of("error", ex.getMessage()));
+        }
+    }
+
+    @PostMapping("/api/classes/{id}/subgroups")
+    @ResponseBody
+    public ResponseEntity<?> saveSubgroupsApi(@PathVariable Integer id,
+                                              @RequestBody SubgroupSplitRequestDTO request,
+                                              HttpSession session) {
+        if (!isAdminSession(session)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Сесія завершена"));
+        }
+        School school = resolveSchool(session);
+        if (school == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Заклад не визначено"));
+        }
+        try {
+            request.setParentGroupId(id);
+            classManagementService.splitSubjectIntoSubgroups(school, request);
+            sendAudit(school, "Налаштовано поділ на підгрупи для класу #" + id + " (дисципліна #" + request.getSubjectId() + ").");
+            return ResponseEntity.ok(Map.of("status", "ok"));
+        } catch (IllegalArgumentException | IllegalStateException ex) {
+            return ResponseEntity.badRequest().body(Map.of("error", ex.getMessage()));
+        }
+    }
+
+    @PostMapping("/api/classes/{id}/subgroups/copy")
+    @ResponseBody
+    public ResponseEntity<?> copySubgroupsApi(@PathVariable Integer id,
+                                              @RequestParam Integer sourceSubjectId,
+                                              @RequestParam Integer targetSubjectId,
+                                              HttpSession session) {
+        if (!isAdminSession(session)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Сесія завершена"));
+        }
+        School school = resolveSchool(session);
+        if (school == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Заклад не визначено"));
+        }
+        try {
+            classManagementService.copySubgroupSplitFromSubject(school, id, sourceSubjectId, targetSubjectId);
+            sendAudit(school, "Скопійовано поділ підгруп у класі #" + id + " (з предмета #" + sourceSubjectId + " на #" + targetSubjectId + ").");
+            return ResponseEntity.ok(Map.of("status", "ok"));
+        } catch (IllegalArgumentException | IllegalStateException ex) {
+            return ResponseEntity.badRequest().body(Map.of("error", ex.getMessage()));
+        }
+    }
+
+    // ==================== ДАШБОРД ТА ВКЛАДКИ ====================
+
     @GetMapping("/dashboard")
     public String dashboard(
             @RequestParam(required = false) String roleFilter,
@@ -430,6 +560,8 @@ public class AdminController {
             @RequestParam(required = false) String perfSearch,
             @RequestParam(defaultValue = "student") String perfSort,
             @RequestParam(defaultValue = "asc") String perfDir,
+
+            @RequestParam(required = false) LocalDate scheduleDate,
 
             @RequestParam(defaultValue = "analytics") String activeTab,
             HttpServletRequest request,
@@ -453,7 +585,7 @@ public class AdminController {
             case "users" -> loadUsersTab(school.getId(), roleFilter, userSearch, sort, dir, model);
             case "groups" -> loadGroupsTab(school.getId(), model);
             case "enrollments" -> loadEnrollmentsTab(school.getId(), enSearch, enStudentId, enGroupId, enTeacherId, enSubjectId, enSort, enDir, model);
-            case "schedule" -> loadScheduleTab(school, today, model);
+            case "schedule" -> loadScheduleTab(school, today, scheduleDate, model);
             case "substitutions" -> loadSubstitutionsTab(school.getId(), model);
             case "subjects" -> model.addAttribute("subjects", subjectRepository.findBySchoolIdOrderByNameAsc(school.getId()));
             case "settings" -> loadSettingsTab(school, today, model);
@@ -616,7 +748,7 @@ public class AdminController {
             globalGradebook.add(new StudentPerformanceDTO(
                     en.getId(),
                     targetLabel,
-                    en.getSubject().getName() + " (" + en.getTeacher().getFullName() + ")",
+                    en.getSubject().getName() + " (" + en.getTeacherDisplayName() + ")",
                     String.format("%.1f", avg),
                     color,
                     sessions.size(),
@@ -912,7 +1044,7 @@ public class AdminController {
             globalGradebook.add(new StudentPerformanceDTO(
                     en.getId(),
                     targetLabel,
-                    en.getSubject().getName() + " (" + en.getTeacher().getFullName() + ")",
+                    en.getSubject().getName() + " (" + en.getTeacherDisplayName() + ")",
                     String.format("%.1f", avg),
                     color,
                     sessions.size(),
@@ -1007,6 +1139,7 @@ public class AdminController {
         model.addAttribute("groupTypeMap", groupTypeMap);
         model.addAttribute("allTeachers", userRepository.findBySchoolIdAndRole(schoolId, "TEACHER"));
         model.addAttribute("allStudents", userRepository.findBySchoolIdAndRole(schoolId, "STUDENT"));
+        model.addAttribute("subjects", subjectRepository.findBySchoolIdOrderByNameAsc(schoolId));
     }
 
     private void loadEnrollmentsTab(Integer schoolId, String enSearch, Integer enStudentId, Integer enGroupId,
@@ -1050,8 +1183,10 @@ public class AdminController {
         model.addAttribute("enReverseSortDir", "asc".equalsIgnoreCase(enDir) ? "desc" : "asc");
     }
 
-    private void loadScheduleTab(School school, LocalDate today, Model model) {
+    private void loadScheduleTab(School school, LocalDate today, LocalDate scheduleDate, Model model) {
         Integer schoolId = school.getId();
+        LocalDate targetDate = (scheduleDate != null) ? scheduleDate : today;
+
         List<Enrollment> allEnrollments = enrollmentRepository.findBySchoolId(schoolId);
         allEnrollments.sort(Comparator
                 .comparing(Enrollment::getTargetDisplayName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))
@@ -1062,13 +1197,45 @@ public class AdminController {
                 .filter(s -> s.getEnrollment() != null && s.getEnrollment().getId() != null)
                 .collect(Collectors.groupingBy(s -> s.getEnrollment().getId(), Collectors.counting()));
 
+        AcademicCalendarService.WeekScheduleSummary weekSummary =
+                academicCalendarService.evaluateWeek(schoolId, targetDate, null);
+
+        Map<DayOfWeek, LocalDate> weekDatesByDay = new HashMap<>();
+        for (int i = 0; i < 7; i++) {
+            LocalDate d = weekSummary.weekStart().plusDays(i);
+            weekDatesByDay.put(d.getDayOfWeek(), d);
+        }
+
+        Map<DayOfWeek, String> firstGradeBreakByDay = new HashMap<>();
+        academicYearRepository.findActiveWithTerms(schoolId).ifPresent(activeYear -> {
+            List<AcademicBreak> weekBreaks = academicBreakRepository.findOverlappingBreaks(
+                    activeYear.getId(), weekSummary.weekStart(), weekSummary.weekEnd());
+            for (int i = 0; i < 7; i++) {
+                LocalDate d = weekSummary.weekStart().plusDays(i);
+                for (AcademicBreak b : weekBreaks) {
+                    if (b.covers(d) && b.isForFirstGradeOnly()) {
+                        firstGradeBreakByDay.put(d.getDayOfWeek(), b.getName());
+                        break;
+                    }
+                }
+            }
+        });
+
         model.addAttribute("scheduleSlots", scheduleSlots);
         model.addAttribute("enrollments", allEnrollments);
         model.addAttribute("allEnrollmentsList", allEnrollments);
         model.addAttribute("enrollmentSlotCountMap", enrollmentSlotCountMap);
         model.addAttribute("schoolBells", schoolBellRepository.findBySchoolIdOrderByLessonNumberAsc(schoolId));
-        model.addAttribute("isCurrentNumeratorWeek", school.isNumeratorWeek(today));
-        model.addAttribute("currentSemesterWeekNumber", school.getSemesterWeekNumber(today));
+
+        model.addAttribute("selectedScheduleDate", targetDate);
+        model.addAttribute("prevWeekDate", weekSummary.weekStart().minusWeeks(1));
+        model.addAttribute("nextWeekDate", weekSummary.weekStart().plusWeeks(1));
+        model.addAttribute("weekSummary", weekSummary);
+        model.addAttribute("weekDatesByDay", weekDatesByDay);
+        model.addAttribute("firstGradeBreakByDay", firstGradeBreakByDay);
+
+        model.addAttribute("isCurrentNumeratorWeek", school.isNumeratorWeek(targetDate));
+        model.addAttribute("currentSemesterWeekNumber", school.getSemesterWeekNumber(targetDate));
         model.addAttribute("daysOfWeek", List.of(
                 DayOfWeek.MONDAY,
                 DayOfWeek.TUESDAY,
@@ -1100,13 +1267,177 @@ public class AdminController {
 
     private void loadSettingsTab(School school, LocalDate today, Model model) {
         Integer schoolId = school.getId();
+        List<AcademicYear> academicYears = academicYearRepository.findBySchoolIdOrderByStartDateDesc(schoolId);
+        AcademicYear activeYear = academicYearRepository.findActiveWithTerms(schoolId)
+                .orElse(academicYears.isEmpty() ? null : academicYears.get(0));
+
+        List<AcademicBreak> yearBreaks = (activeYear != null)
+                ? academicBreakRepository.findByAcademicYearIdOrderByStartDateAsc(activeYear.getId())
+                : List.of();
+
+        AcademicTerm term1 = null;
+        AcademicTerm term2 = null;
+        if (activeYear != null && activeYear.getTerms() != null) {
+            for (AcademicTerm t : activeYear.getTerms()) {
+                if (Integer.valueOf(1).equals(t.getTermNumber())) term1 = t;
+                if (Integer.valueOf(2).equals(t.getTermNumber())) term2 = t;
+            }
+        }
+
         model.addAttribute("schoolTypes", SchoolType.values());
         model.addAttribute("schoolBells", schoolBellRepository.findBySchoolIdOrderByLessonNumberAsc(schoolId));
         model.addAttribute("allLessonTypes", getSortedLessonTypes(schoolId));
         model.addAttribute("allGroupTypes", getSortedGroupTypes(schoolId));
         model.addAttribute("isCurrentNumeratorWeek", school.isNumeratorWeek(today));
         model.addAttribute("currentSemesterWeekNumber", school.getSemesterWeekNumber(today));
+
+        model.addAttribute("academicYears", academicYears);
+        model.addAttribute("activeAcademicYear", activeYear);
+        model.addAttribute("term1", term1);
+        model.addAttribute("term2", term2);
+        model.addAttribute("yearBreaks", yearBreaks);
+        model.addAttribute("breakTypes", BreakType.values());
     }
+
+    // ==================== НАВЧАЛЬНИЙ КАЛЕНДАР (РІК, СЕМЕСТРИ, КАНІКУЛИ, ВИХІДНІ) ====================
+
+    @PostMapping("/settings/academic-year/save")
+    @Transactional
+    public String saveAcademicYear(@RequestParam(required = false) Integer yearId,
+                                   @RequestParam String name,
+                                   @RequestParam LocalDate yearStart,
+                                   @RequestParam LocalDate yearEnd,
+                                   @RequestParam LocalDate term1Start,
+                                   @RequestParam LocalDate term1End,
+                                   @RequestParam LocalDate term2Start,
+                                   @RequestParam LocalDate term2End,
+                                   @RequestParam(value = "setActive", defaultValue = "true") Boolean setActive,
+                                   @RequestParam(value = "syncExistingSlots", defaultValue = "false") Boolean syncExistingSlots,
+                                   HttpSession session) {
+        if (!isAdminSession(session)) return "redirect:/login";
+        School school = resolveSchool(session);
+        if (school == null) return "redirect:/login";
+
+        try {
+            AcademicYear saved = academicCalendarService.saveOrUpdateAcademicYear(
+                    school.getId(),
+                    yearId,
+                    name,
+                    yearStart,
+                    yearEnd,
+                    term1Start,
+                    term1End,
+                    term2Start,
+                    term2End,
+                    Boolean.TRUE.equals(setActive)
+            );
+
+            if (Boolean.TRUE.equals(saved.getIsActive())) {
+                school.setSemesterStartDate(term1Start);
+                school.setSemesterEndDate(term2End);
+                schoolRepository.save(school);
+            }
+
+            if (Boolean.TRUE.equals(syncExistingSlots)) {
+                settingsService.syncSlotsWithSemesterDates(school);
+            }
+
+            sendAudit(school, (yearId == null ? "Створено навчальний рік: " : "Оновлено дати навчального року: ")
+                    + saved.getName() + " (" + yearStart + " — " + yearEnd + "), зимові канікули згенеровано автоматично.");
+
+            return "redirect:/admin/dashboard?activeTab=settings&saved=academic_year";
+        } catch (IllegalArgumentException ex) {
+            return "redirect:/admin/dashboard?activeTab=settings&error=invalid_calendar";
+        }
+    }
+
+    @PostMapping("/settings/academic-year/activate")
+    @Transactional
+    public String activateAcademicYear(@RequestParam Integer yearId, HttpSession session) {
+        if (!isAdminSession(session)) return "redirect:/login";
+        School school = resolveSchool(session);
+        if (school == null) return "redirect:/login";
+
+        AcademicYear target = academicYearRepository.findByIdAndSchoolId(yearId, school.getId()).orElse(null);
+        if (target == null) {
+            return "redirect:/admin/dashboard?activeTab=settings&error=not_found";
+        }
+
+        List<AcademicYear> allYears = academicYearRepository.findBySchoolIdOrderByStartDateDesc(school.getId());
+        for (AcademicYear y : allYears) {
+            y.setIsActive(Objects.equals(y.getId(), target.getId()));
+        }
+        academicYearRepository.saveAll(allYears);
+
+        LocalDate sStart = target.getStartDate();
+        LocalDate sEnd = target.getEndDate();
+        if (target.getTerms() != null) {
+            for (AcademicTerm t : target.getTerms()) {
+                if (Integer.valueOf(1).equals(t.getTermNumber())) sStart = t.getStartDate();
+                if (Integer.valueOf(2).equals(t.getTermNumber())) sEnd = t.getEndDate();
+            }
+        }
+        school.setSemesterStartDate(sStart);
+        school.setSemesterEndDate(sEnd);
+        schoolRepository.save(school);
+
+        sendAudit(school, "Активовано навчальний рік: " + target.getName() + ".");
+        return "redirect:/admin/dashboard?activeTab=settings&saved=academic_year";
+    }
+
+    @PostMapping("/settings/academic-break/save")
+    @Transactional
+    public String saveAcademicBreak(@RequestParam Integer yearId,
+                                    @RequestParam(required = false) Integer breakId,
+                                    @RequestParam(required = false) String name,
+                                    @RequestParam BreakType breakType,
+                                    @RequestParam LocalDate startDate,
+                                    @RequestParam LocalDate endDate,
+                                    @RequestParam(value = "firstGradeOnly", defaultValue = "false") Boolean firstGradeOnly,
+                                    HttpSession session) {
+        if (!isAdminSession(session)) return "redirect:/login";
+        School school = resolveSchool(session);
+        if (school == null) return "redirect:/login";
+
+        try {
+            AcademicBreak saved = academicCalendarService.saveOrUpdateBreak(
+                    school.getId(),
+                    yearId,
+                    breakId,
+                    name,
+                    breakType,
+                    startDate,
+                    endDate,
+                    Boolean.TRUE.equals(firstGradeOnly)
+            );
+
+            String targetSuffix = saved.isForFirstGradeOnly() ? " [лише 1 клас]" : "";
+            sendAudit(school, (breakId == null ? "Додано період календаря: " : "Відредаговано період календаря: ")
+                    + saved.getName() + " (" + startDate + " — " + endDate + ")" + targetSuffix);
+
+            return "redirect:/admin/dashboard?activeTab=settings&saved=academic_break";
+        } catch (IllegalArgumentException ex) {
+            return "redirect:/admin/dashboard?activeTab=settings&error=invalid_break";
+        }
+    }
+
+    @PostMapping("/settings/academic-break/delete")
+    @Transactional
+    public String deleteAcademicBreak(@RequestParam Integer breakId, HttpSession session) {
+        if (!isAdminSession(session)) return "redirect:/login";
+        School school = resolveSchool(session);
+        if (school == null) return "redirect:/login";
+
+        try {
+            academicCalendarService.deleteBreak(school.getId(), breakId);
+            sendAudit(school, "Видалено період канікул/вихідного #" + breakId + ".");
+        } catch (IllegalArgumentException ignored) {
+        }
+
+        return "redirect:/admin/dashboard?activeTab=settings&saved=break_deleted";
+    }
+
+    // ==================== НАЛАШТУВАННЯ СЕМЕСТРУ ТА ПАРНОСТІ ТИЖНІВ ====================
 
     @PostMapping("/settings/semester")
     @Transactional
@@ -1141,6 +1472,7 @@ public class AdminController {
     @PostMapping("/settings/semester/toggle-parity")
     @Transactional
     public String toggleSemesterParity(@RequestParam(defaultValue = "settings") String redirectTab,
+                                       @RequestParam(required = false) LocalDate scheduleDate,
                                        HttpSession session) {
         User admin = (User) session.getAttribute("user");
         if (admin == null || !"ADMIN".equals(admin.getRole())) return "redirect:/login";
@@ -1152,11 +1484,13 @@ public class AdminController {
         school.setInvertWeekParity(nextInvert);
         schoolRepository.save(school);
 
-        String currentLabel = school.isNumeratorWeek(LocalDate.now()) ? "Чисельник" : "Знаменник";
-        sendAudit(school, "Змінено порядок чергування тижнів. Поточний тиждень встановлено як: " + currentLabel + ".");
+        LocalDate refDate = (scheduleDate != null) ? scheduleDate : LocalDate.now();
+        String currentLabel = school.isNumeratorWeek(refDate) ? "Чисельник" : "Знаменник";
+        sendAudit(school, "Змінено порядок чергування тижнів. Обраний тиждень встановлено як: " + currentLabel + ".");
 
         String safeTab = "schedule".equals(redirectTab) ? "schedule" : "settings";
-        return "redirect:/admin/dashboard?activeTab=" + safeTab + "&saved=parity";
+        String dateParam = (scheduleDate != null && "schedule".equals(safeTab)) ? "&scheduleDate=" + scheduleDate : "";
+        return "redirect:/admin/dashboard?activeTab=" + safeTab + dateParam + "&saved=parity";
     }
 
     @PostMapping("/settings/semester/sync-slots")
@@ -1216,6 +1550,8 @@ public class AdminController {
 
         return "redirect:/admin/dashboard?activeTab=settings&saved=bell_deleted";
     }
+
+    // ==================== РОЗКЛАД ====================
 
     @PostMapping("/schedule/save")
     @Transactional
@@ -1420,6 +1756,8 @@ public class AdminController {
         return "redirect:/admin/dashboard?activeTab=schedule";
     }
 
+    // ==================== ЗАМІНИ ВИКЛАДАЧІВ ====================
+
     @PostMapping("/substitution/save")
     @Transactional
     public String saveSubstitution(@RequestParam Integer enrollmentId,
@@ -1520,6 +1858,8 @@ public class AdminController {
 
         return "redirect:/admin/dashboard?activeTab=substitutions";
     }
+
+    // ==================== НАЛАШТУВАННЯ ЗАКЛАДУ ТА ДОВІДНИКИ ====================
 
     @PostMapping("/settings/school")
     @Transactional
@@ -1683,6 +2023,8 @@ public class AdminController {
         });
         return "redirect:/admin/dashboard?activeTab=settings";
     }
+
+    // ==================== КОРИСТУВАЧІ ====================
 
     @PostMapping("/user/save")
     public String saveUser(@ModelAttribute User user,
@@ -1848,7 +2190,7 @@ public class AdminController {
         } else if ("STUDENT".equals(user.getRole())) {
             List<StudyGroup> studentGroups = studyGroupRepository.findActiveGroupsByStudentId(id);
             for (StudyGroup group : studentGroups) {
-                group.getStudents().removeIf(st -> st.getId().equals(id));
+                group.getGroupStudents().removeIf(sgs -> sgs.getStudent() != null && sgs.getStudent().getId().equals(id));
                 studyGroupRepository.save(group);
             }
 
@@ -1873,12 +2215,15 @@ public class AdminController {
         return "redirect:/admin/dashboard?activeTab=users";
     }
 
+    // ==================== КЛАСИ / ГРУПИ ====================
+
     @PostMapping("/group/save")
     @Transactional
     public String saveStudyGroup(@RequestParam(required = false) Integer id,
                                  @RequestParam String name,
                                  @RequestParam(defaultValue = "CLASS") String groupType,
                                  @RequestParam String academicYear,
+                                 @RequestParam(required = false) Integer gradeLevel,
                                  @RequestParam(required = false) Integer curatorId,
                                  @RequestParam(required = false) List<Integer> studentIds,
                                  @RequestParam(value = "isActive", defaultValue = "true") Boolean isActive,
@@ -1899,6 +2244,9 @@ public class AdminController {
         group.setName(name.trim());
         group.setGroupType(groupType.trim());
         group.setAcademicYear(academicYear.trim());
+        if (gradeLevel != null) {
+            group.setGradeLevel(gradeLevel);
+        }
         group.setIsActive(isActive);
 
         if (curatorId != null) {
@@ -1938,6 +2286,16 @@ public class AdminController {
                 ? studyGroupRepository.findByIdAndSchoolId(id, school.getId())
                 : studyGroupRepository.findById(id)).orElse(null);
         if (group != null) {
+            List<StudyGroup> childSubgroups = studyGroupRepository.findByParentGroupIdOrderByNameAsc(id);
+            for (StudyGroup sub : childSubgroups) {
+                List<Enrollment> subEnrollments = enrollmentRepository.findByStudyGroupId(sub.getId());
+                for (Enrollment en : subEnrollments) {
+                    List<LessonSession> sessions = lessonSessionRepository.findByEnrollmentIdOrderByLessonDateDesc(en.getId());
+                    lessonSessionRepository.deleteAll(sessions);
+                }
+                enrollmentRepository.deleteAll(subEnrollments);
+            }
+
             List<Enrollment> groupEnrollments = enrollmentRepository.findByStudyGroupId(id);
             for (Enrollment en : groupEnrollments) {
                 List<LessonSession> sessions = lessonSessionRepository.findByEnrollmentIdOrderByLessonDateDesc(en.getId());
@@ -1958,11 +2316,11 @@ public class AdminController {
         StudyGroup source = (school != null
                 ? studyGroupRepository.findByIdAndSchoolIdWithStudents(sourceGroupId, school.getId())
                 : studyGroupRepository.findByIdWithStudents(sourceGroupId)).orElse(null);
-        if (source == null || source.getStudents().size() < 2) {
+        if (source == null || source.getOnsiteStudents().size() < 2) {
             return "redirect:/admin/dashboard?activeTab=groups";
         }
 
-        List<User> sortedStudents = new ArrayList<>(source.getStudents());
+        List<User> sortedStudents = new ArrayList<>(source.getOnsiteStudents());
         sortedStudents.sort(Comparator.comparing(User::getFullName));
 
         int mid = (sortedStudents.size() + 1) / 2;
@@ -1977,18 +2335,22 @@ public class AdminController {
 
         StudyGroup sub1 = new StudyGroup();
         sub1.setSchool(source.getSchool());
+        sub1.setParentGroup(source);
         sub1.setName(source.getName() + " (Підгрупа 1)");
         sub1.setGroupType(subgroupCode);
         sub1.setAcademicYear(source.getAcademicYear());
+        sub1.setGradeLevel(source.getGradeLevel());
         sub1.setCurator(source.getCurator());
         sub1.setStudents(new HashSet<>(sortedStudents.subList(0, mid)));
         studyGroupRepository.save(sub1);
 
         StudyGroup sub2 = new StudyGroup();
         sub2.setSchool(source.getSchool());
+        sub2.setParentGroup(source);
         sub2.setName(source.getName() + " (Підгрупа 2)");
         sub2.setGroupType(subgroupCode);
         sub2.setAcademicYear(source.getAcademicYear());
+        sub2.setGradeLevel(source.getGradeLevel());
         sub2.setCurator(source.getCurator());
         sub2.setStudents(new HashSet<>(sortedStudents.subList(mid, sortedStudents.size())));
         studyGroupRepository.save(sub2);
@@ -1997,6 +2359,8 @@ public class AdminController {
 
         return "redirect:/admin/dashboard?activeTab=groups";
     }
+
+    // ==================== ПРЕДМЕТИ ====================
 
     @PostMapping("/subject/save")
     public String saveSubject(@ModelAttribute Subject subject, HttpSession session) {
@@ -2036,6 +2400,8 @@ public class AdminController {
         }
         return "redirect:/admin/dashboard?activeTab=subjects";
     }
+
+    // ==================== ПРИЗНАЧЕННЯ ====================
 
     @PostMapping("/enrollment/save")
     public String saveEnrollment(@RequestParam(required = false) Integer id,
@@ -2105,7 +2471,7 @@ public class AdminController {
                 : enrollmentRepository.findById(id)).orElse(null);
         if (enrollment != null) {
             String targetName = enrollment.getTargetDisplayName();
-            String teacherName = enrollment.getTeacher().getFullName();
+            String teacherName = enrollment.getTeacherDisplayName();
             String subjectName = enrollment.getSubject().getName();
             enrollmentRepository.deleteById(id);
 

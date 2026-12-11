@@ -92,7 +92,7 @@ class LessonRepositoryIntegrationTest {
 
         StudyGroup group = new StudyGroup();
         group.setName("Тестовий клас 3-А");
-        group.setGroupType(GroupType.CLASS);
+        group.setGroupType("CLASS");
         group.setAcademicYear("2026-2027");
         group.setCurator(teacher);
         group.setStudents(Set.of(student1, student2));

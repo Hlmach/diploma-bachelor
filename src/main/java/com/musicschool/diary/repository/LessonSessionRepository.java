@@ -13,6 +13,8 @@ import com.musicschool.diary.entity.LessonSession;
 
 public interface LessonSessionRepository extends JpaRepository<LessonSession, Integer> {
 
+    boolean existsByEnrollmentId(Integer enrollmentId);
+
     List<LessonSession> findByEnrollmentIdOrderByLessonDateDesc(Integer enrollmentId);
 
     @Query("SELECT DISTINCT s FROM LessonSession s LEFT JOIN FETCH s.records r LEFT JOIN FETCH r.student WHERE s.id = :id")

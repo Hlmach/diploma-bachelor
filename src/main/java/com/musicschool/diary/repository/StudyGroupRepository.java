@@ -20,17 +20,21 @@ public interface StudyGroupRepository extends JpaRepository<StudyGroup, Integer>
     List<StudyGroup> findBySchoolIdAndIsActiveTrueOrderByNameAsc(Integer schoolId);
 
     Optional<StudyGroup> findByIdAndSchoolId(Integer id, Integer schoolId);
+    
+    List<StudyGroup> findByParentGroupIdOrderByNameAsc(Integer parentGroupId);
+
+    List<StudyGroup> findBySchoolIdAndParentGroupIsNullOrderByNameAsc(Integer schoolId);
 
     long countBySchoolId(Integer schoolId);
 
     List<StudyGroup> findByCuratorIdAndIsActiveTrue(Integer curatorId);
 
-    @Query("SELECT g FROM StudyGroup g LEFT JOIN FETCH g.students WHERE g.id = :id")
+    @Query("SELECT DISTINCT g FROM StudyGroup g LEFT JOIN FETCH g.groupStudents gs LEFT JOIN FETCH gs.student WHERE g.id = :id")
     Optional<StudyGroup> findByIdWithStudents(@Param("id") Integer id);
 
-    @Query("SELECT g FROM StudyGroup g LEFT JOIN FETCH g.students WHERE g.id = :id AND g.school.id = :schoolId")
+    @Query("SELECT DISTINCT g FROM StudyGroup g LEFT JOIN FETCH g.groupStudents gs LEFT JOIN FETCH gs.student WHERE g.id = :id AND g.school.id = :schoolId")
     Optional<StudyGroup> findByIdAndSchoolIdWithStudents(@Param("id") Integer id, @Param("schoolId") Integer schoolId);
 
-    @Query("SELECT g FROM StudyGroup g JOIN g.students s WHERE s.id = :studentId AND g.isActive = true")
+    @Query("SELECT DISTINCT g FROM StudyGroup g JOIN g.groupStudents gs WHERE gs.student.id = :studentId AND g.isActive = true")
     List<StudyGroup> findActiveGroupsByStudentId(@Param("studentId") Integer studentId);
 }

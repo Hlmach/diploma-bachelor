@@ -9,25 +9,35 @@
 
     <!-- Приховані сховища даних для клієнтської матриці та перевірки конфліктів -->
     <div id="scheduleSlotsStore" class="d-none">
-        <div th:each="slotItem : ${scheduleSlots}"
-             class="js-slot-item"
-             th:data-id="${slotItem.id}"
-             th:data-enrollment-id="${slotItem.enrollment != null ? slotItem.enrollment.id : ''}"
-             th:data-target-name="${slotItem.enrollment != null ? slotItem.enrollment.targetDisplayName : ''}"
-             th:data-is-group="${slotItem.enrollment != null && slotItem.enrollment.groupEnrollment == true}"
-             th:data-group-id="${slotItem.enrollment != null && slotItem.enrollment.studyGroup != null ? slotItem.enrollment.studyGroup.id : ''}"
-             th:data-student-id="${slotItem.enrollment != null && slotItem.enrollment.student != null ? slotItem.enrollment.student.id : ''}"
-             th:data-subject-name="${slotItem.enrollment != null && slotItem.enrollment.subject != null ? slotItem.enrollment.subject.name : ''}"
-             th:data-teacher-id="${slotItem.enrollment != null && slotItem.enrollment.teacher != null ? slotItem.enrollment.teacher.id : ''}"
-             th:data-teacher-name="${slotItem.enrollment != null && slotItem.enrollment.teacher != null ? slotItem.enrollment.teacher.fullName : ''}"
-             th:data-day="${slotItem.dayOfWeek != null ? slotItem.dayOfWeek.name() : ''}"
-             th:data-start="${slotItem.startTime}"
-             th:data-end="${slotItem.endTime}"
-             th:data-lesson-number="${slotItem.lessonNumber != null ? slotItem.lessonNumber : ''}"
-             th:data-room="${slotItem.room != null ? slotItem.room : ''}"
-             th:data-parity="${slotItem.normalizedParity}"
-             th:data-valid-from="${slotItem.validFrom != null ? slotItem.validFrom : ''}"
-             th:data-valid-to="${slotItem.validTo != null ? slotItem.validTo : ''}"></div>
+        <th:block th:if="${weekSummary == null || !weekSummary.hideEntireGrid()}"
+                  th:each="slotItem : ${scheduleSlots}">
+            <th:block th:with="slotDate=${weekDatesByDay != null && slotItem.dayOfWeek != null ? weekDatesByDay.get(slotItem.dayOfWeek) : null}">
+                <th:block th:with="dayStatus=${slotDate != null && weekSummary != null && weekSummary.days() != null ? weekSummary.days().get(slotDate) : null},
+                                   isDayHoliday=${dayStatus != null && !dayStatus.isWorking()},
+                                   isFirstGradeOnBreak=${slotItem.enrollment != null && slotItem.enrollment.studyGroup != null && slotItem.enrollment.studyGroup.firstGrade && firstGradeBreakByDay != null && slotItem.dayOfWeek != null && firstGradeBreakByDay.containsKey(slotItem.dayOfWeek)},
+                                   isOutsideSlotDates=${slotDate != null && ((slotItem.validFrom != null && slotDate.isBefore(slotItem.validFrom)) || (slotItem.validTo != null && slotDate.isAfter(slotItem.validTo)))}">
+                    <div th:if="${!isDayHoliday && !isFirstGradeOnBreak && !isOutsideSlotDates}"
+                         class="js-slot-item"
+                         th:data-id="${slotItem.id}"
+                         th:data-enrollment-id="${slotItem.enrollment != null ? slotItem.enrollment.id : ''}"
+                         th:data-target-name="${slotItem.enrollment != null ? slotItem.enrollment.targetDisplayName : ''}"
+                         th:data-is-group="${slotItem.enrollment != null && slotItem.enrollment.groupEnrollment == true}"
+                         th:data-group-id="${slotItem.enrollment != null && slotItem.enrollment.studyGroup != null ? slotItem.enrollment.studyGroup.id : ''}"
+                         th:data-student-id="${slotItem.enrollment != null && slotItem.enrollment.student != null ? slotItem.enrollment.student.id : ''}"
+                         th:data-subject-name="${slotItem.enrollment != null && slotItem.enrollment.subject != null ? slotItem.enrollment.subject.name : ''}"
+                         th:data-teacher-id="${slotItem.enrollment != null && slotItem.enrollment.teacher != null ? slotItem.enrollment.teacher.id : ''}"
+                         th:data-teacher-name="${slotItem.enrollment != null && slotItem.enrollment.teacher != null ? slotItem.enrollment.teacher.fullName : ''}"
+                         th:data-day="${slotItem.dayOfWeek != null ? slotItem.dayOfWeek.name() : ''}"
+                         th:data-start="${slotItem.startTime}"
+                         th:data-end="${slotItem.endTime}"
+                         th:data-lesson-number="${slotItem.lessonNumber != null ? slotItem.lessonNumber : ''}"
+                         th:data-room="${slotItem.room != null ? slotItem.room : ''}"
+                         th:data-parity="${slotItem.normalizedParity}"
+                         th:data-valid-from="${slotItem.validFrom != null ? slotItem.validFrom : ''}"
+                         th:data-valid-to="${slotItem.validTo != null ? slotItem.validTo : ''}"></div>
+                </th:block>
+            </th:block>
+        </th:block>
     </div>
 
     <div id="scheduleBellsStore" class="d-none">
@@ -50,7 +60,7 @@
              th:data-subject-name="${enItem.subject != null ? enItem.subject.name : ''}"
              th:data-teacher-id="${enItem.teacher != null ? enItem.teacher.id : ''}"
              th:data-teacher-name="${enItem.teacher != null ? enItem.teacher.fullName : ''}"
-             th:data-slot-count="${enrollmentSlotCountMap != null && enrollmentSlotCountMap[enItem.id] != null ? enrollmentSlotCountMap[enItem.id] : 0}"></div>
+             th:data-slot-count="${enrollmentSlotCountMap != null && enrollmentSlotCountMap.get(enItem.id) != null ? enrollmentSlotCountMap.get(enItem.id) : 0}"></div>
     </div>
 
     <!-- Банер сповіщень / конфліктів із URL -->
@@ -58,6 +68,55 @@
 
     <!-- ПАНЕЛЬ УПРАВЛІННЯ РОЗКЛАДОМ -->
     <div class="sch-toolbar-card p-3 p-lg-4 mb-3">
+        <!-- Навігація по тижнях та індикатор Чисельник / Знаменник -->
+        <div th:if="${weekSummary != null}"
+             class="d-flex flex-wrap align-items-center justify-content-between gap-2 pb-3 mb-3 border-bottom">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <a th:href="@{/admin/dashboard(activeTab='schedule', scheduleDate=${prevWeekDate})}"
+                   class="btn btn-sm btn-outline-secondary rounded-pill px-3 fw-semibold">
+                    <i class="fas fa-chevron-left me-1"></i> Попередній
+                </a>
+
+                <div class="d-inline-flex align-items-center gap-2 bg-light rounded-pill px-3 py-1">
+                    <i class="fas fa-calendar-week text-primary"></i>
+                    <span class="fw-bold small tabular-nums">
+                        <span th:text="${#temporals.format(weekSummary.weekStart(), 'dd.MM.yyyy')}"></span>
+                        —
+                        <span th:text="${#temporals.format(weekSummary.weekEnd(), 'dd.MM.yyyy')}"></span>
+                    </span>
+                    <input type="date" class="form-control form-control-sm border-0 bg-transparent p-0 text-muted"
+                           style="width: 118px; font-size: 0.8rem;"
+                           th:value="${selectedScheduleDate}"
+                           onchange="if(this.value) window.location.href='/admin/dashboard?activeTab=schedule&scheduleDate=' + this.value">
+                </div>
+
+                <a th:href="@{/admin/dashboard(activeTab='schedule', scheduleDate=${nextWeekDate})}"
+                   class="btn btn-sm btn-outline-secondary rounded-pill px-3 fw-semibold">
+                    Наступний <i class="fas fa-chevron-right ms-1"></i>
+                </a>
+
+                <a th:href="@{/admin/dashboard(activeTab='schedule')}"
+                   class="btn btn-sm btn-light rounded-pill px-3 fw-semibold text-primary">
+                    Сьогодні
+                </a>
+            </div>
+
+            <div class="d-flex align-items-center gap-2">
+                <span class="badge rounded-pill px-3 py-2"
+                      th:classappend="${isCurrentNumeratorWeek == true ? 'bg-primary' : 'bg-info text-dark'}">
+                    Тиждень: <strong th:text="${isCurrentNumeratorWeek == true ? 'Чисельник' : 'Знаменник'}">Чисельник</strong>
+                </span>
+                <form th:action="@{/admin/settings/semester/toggle-parity}" method="post" class="d-inline">
+                    <input type="hidden" name="redirectTab" value="schedule">
+                    <input type="hidden" name="scheduleDate" th:value="${selectedScheduleDate}">
+                    <button type="submit" class="btn btn-sm btn-outline-secondary rounded-pill px-2.5"
+                            title="Інвертувати чергування чисельника/знаменника">
+                        <i class="fas fa-exchange-alt"></i>
+                    </button>
+                </form>
+            </div>
+        </div>
+
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
             <!-- Режим перегляду: Класи / Викладачі / Кабінети -->
             <div class="d-flex flex-wrap align-items-center gap-2">
@@ -119,23 +178,82 @@
         </div>
     </div>
 
-    <!-- Підказка, якщо розклад дзвінків порожній -->
-    <div th:if="${schoolBells == null or #lists.isEmpty(schoolBells)}"
-         class="alert alert-light border d-flex align-items-center justify-content-between py-2 px-3 rounded-3 mb-3 small">
-        <span>
-            <i class="fas fa-bell text-warning me-2"></i>
-            Розклад дзвінків ще не заповнено — використовується стандартна сітка 1–7 уроків.
-        </span>
-        <a th:href="@{/admin/dashboard(activeTab='settings')}" class="btn btn-sm btn-outline-primary rounded-pill px-3">
-            Налаштувати дзвінки
-        </a>
+    <!-- СТАН 1: ВЕСЬ ТИЖДЕНЬ — КАНІКУЛИ АБО ПОЗА СЕМЕСТРАМИ -->
+    <div th:if="${weekSummary != null && weekSummary.hideEntireGrid()}"
+         class="modern-card p-5 text-center mb-3">
+        <div class="d-inline-flex align-items-center justify-content-center rounded-circle bg-primary bg-opacity-10 text-primary mb-3"
+             style="width: 64px; height: 64px;">
+            <i class="fas fa-umbrella-beach fa-2x"></i>
+        </div>
+        <h4 class="fw-bold mb-2" th:text="${weekSummary.bannerReason()}">Канікули</h4>
+        <p class="text-muted mb-4">
+            У період з <strong th:text="${#temporals.format(weekSummary.weekStart(), 'dd.MM.yyyy')}"></strong>
+            по <strong th:text="${#temporals.format(weekSummary.weekEnd(), 'dd.MM.yyyy')}"></strong>
+            заняття за розкладом не проводяться.
+        </p>
+        <div class="d-flex justify-content-center flex-wrap gap-2">
+            <a th:href="@{/admin/dashboard(activeTab='schedule', scheduleDate=${prevWeekDate})}"
+               class="btn btn-outline-primary rounded-pill px-4 fw-semibold">
+                <i class="fas fa-chevron-left me-1"></i> Попередній тиждень
+            </a>
+            <a th:href="@{/admin/dashboard(activeTab='schedule', scheduleDate=${nextWeekDate})}"
+               class="btn btn-primary rounded-pill px-4 fw-semibold">
+                Наступний тиждень <i class="fas fa-chevron-right ms-1"></i>
+            </a>
+            <a th:href="@{/admin/dashboard(activeTab='settings')}"
+               class="btn btn-light rounded-pill px-4 fw-semibold">
+                <i class="fas fa-cog me-1"></i> Календар закладу
+            </a>
+        </div>
     </div>
 
-    <!-- КОНТЕЙНЕР МАТРИЦІ -->
-    <div id="schMatrixContainer" class="sch-matrix-wrap"></div>
+    <!-- СТАН 2: НАВЧАЛЬНИЙ ТИЖДЕНЬ -->
+    <div th:unless="${weekSummary != null && weekSummary.hideEntireGrid()}">
 
-    <!-- КОНТЕЙНЕР КОМПАКТНОГО СПИСКУ ПО ДНЯХ -->
-    <div id="schListContainer" class="row g-3 d-none"></div>
+        <!-- Сповіщення про окремі вихідні дні на цьому тижні -->
+        <th:block th:if="${weekSummary != null && weekSummary.days() != null && weekDatesByDay != null}">
+            <th:block th:each="dayEntry : ${weekDatesByDay}">
+                <th:block th:with="dStatus=${weekSummary.days().get(dayEntry.value)}">
+                    <div th:if="${dStatus != null && !dStatus.isWorking()}"
+                         class="alert alert-warning border-0 shadow-sm d-flex align-items-center justify-content-between py-2 px-3 rounded-3 mb-2 small">
+                        <span>
+                            <i class="fas fa-calendar-times me-2"></i>
+                            <strong th:text="${#temporals.format(dayEntry.value, 'dd.MM.yyyy')}"></strong>
+                            (<span th:text="${dayEntry.key.name()}"></span>) —
+                            <strong th:text="${dStatus.reason()}">Вихідний день</strong>. Заняття цього дня приховано.
+                        </span>
+                    </div>
+                </th:block>
+            </th:block>
+        </th:block>
+
+        <!-- Сповіщення про додаткові канікули для 1-го класу -->
+        <div th:if="${firstGradeBreakByDay != null && !#maps.isEmpty(firstGradeBreakByDay)}"
+             class="alert alert-info border-0 shadow-sm d-flex align-items-center justify-content-between py-2 px-3 rounded-3 mb-3 small">
+            <span>
+                <i class="fas fa-child me-2"></i>
+                На обраному тижні діють <strong>додаткові канікули для 1-х класів</strong> — уроки 1-х класів у ці дні приховано із загального розкладу.
+            </span>
+        </div>
+
+        <!-- Підказка, якщо розклад дзвінків порожній -->
+        <div th:if="${schoolBells == null or #lists.isEmpty(schoolBells)}"
+             class="alert alert-light border d-flex align-items-center justify-content-between py-2 px-3 rounded-3 mb-3 small">
+            <span>
+                <i class="fas fa-bell text-warning me-2"></i>
+                Розклад дзвінків ще не заповнено — використовується стандартна сітка 1–7 уроків.
+            </span>
+            <a th:href="@{/admin/dashboard(activeTab='settings')}" class="btn btn-sm btn-outline-primary rounded-pill px-3">
+                Налаштувати дзвінки
+            </a>
+        </div>
+
+        <!-- КОНТЕЙНЕР МАТРИЦІ -->
+        <div id="schMatrixContainer" class="sch-matrix-wrap"></div>
+
+        <!-- КОНТЕЙНЕР КОМПАКТНОГО СПИСКУ ПО ДНЯХ -->
+        <div id="schListContainer" class="row g-3 d-none"></div>
+    </div>
 
     <!-- Прихована форма видалення слоту -->
     <form id="schDeleteForm" th:action="@{/admin/schedule/delete}" method="post" class="d-none">

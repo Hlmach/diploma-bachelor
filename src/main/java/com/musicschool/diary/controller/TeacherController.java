@@ -53,6 +53,13 @@ import jakarta.servlet.http.HttpSession;
 @RequestMapping("/teacher")
 public class TeacherController {
 
+    private static final Comparator<Enrollment> ENROLLMENT_JOURNAL_COMPARATOR = Comparator
+            .comparingInt(Enrollment::getJournalOrder)
+            .thenComparing(Enrollment::getTargetDisplayName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))
+            .thenComparing(en -> en.getSubject() != null && en.getSubject().getName() != null
+                    ? en.getSubject().getName()
+                    : "", String.CASE_INSENSITIVE_ORDER);
+
     private final EnrollmentRepository enrollmentRepo;
     private final LessonSessionRepository sessionRepo;
     private final LessonRecordRepository recordRepo;
@@ -148,7 +155,7 @@ public class TeacherController {
 
             boolean isSubstitute = !isOriginalTeacher(enrollment, teacher);
             String subNote = isSubstitute
-                    ? " (на заміні вчителя " + enrollment.getTeacher().getFullName() + ")"
+                    ? " (на заміні вчителя " + enrollment.getTeacherDisplayName() + ")"
                     : "";
 
             String dateStr = lessonSession.getLessonDate() != null
@@ -194,7 +201,7 @@ public class TeacherController {
 
             boolean isSubstitute = !isOriginalTeacher(enrollment, teacher);
             String subNote = isSubstitute
-                    ? " (на заміні вчителя " + enrollment.getTeacher().getFullName() + ")"
+                    ? " (на заміні вчителя " + enrollment.getTeacherDisplayName() + ")"
                     : "";
 
             String dateStr = lessonSession.getLessonDate() != null
@@ -232,7 +239,9 @@ public class TeacherController {
         model.addAttribute("teacherName", user.getFullName());
         model.addAttribute("currentTeacherId", user.getId());
 
-        List<Enrollment> ownEnrollments = enrollmentRepo.findByTeacherId(user.getId());
+        List<Enrollment> ownEnrollments = new ArrayList<>(enrollmentRepo.findByTeacherId(user.getId()));
+        ownEnrollments.sort(ENROLLMENT_JOURNAL_COMPARATOR);
+
         List<TeacherSubstitution> activeSubstitutions =
                 substitutionRepo.findActiveForSubstituteTeacher(user.getId(), LocalDate.now());
 
@@ -240,6 +249,7 @@ public class TeacherController {
                 .map(TeacherSubstitution::getEnrollment)
                 .filter(Objects::nonNull)
                 .filter(en -> !isOriginalTeacher(en, user))
+                .sorted(ENROLLMENT_JOURNAL_COMPARATOR)
                 .collect(Collectors.toList());
 
         List<Integer> substituteEnrollmentIds = substituteEnrollments.stream()
@@ -363,7 +373,9 @@ public class TeacherController {
         LocalDate weekStart = referenceDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
         LocalDate weekEnd = weekStart.plusDays(6);
 
-        List<Enrollment> ownEnrollments = enrollmentRepo.findByTeacherId(user.getId());
+        List<Enrollment> ownEnrollments = new ArrayList<>(enrollmentRepo.findByTeacherId(user.getId()));
+        ownEnrollments.sort(ENROLLMENT_JOURNAL_COMPARATOR);
+
         List<TeacherSubstitution> todaySubstitutions =
                 substitutionRepo.findActiveForSubstituteTeacher(user.getId(), today);
 
@@ -371,6 +383,7 @@ public class TeacherController {
                 .map(TeacherSubstitution::getEnrollment)
                 .filter(Objects::nonNull)
                 .filter(en -> !isOriginalTeacher(en, user))
+                .sorted(ENROLLMENT_JOURNAL_COMPARATOR)
                 .collect(Collectors.toList());
 
         List<ScheduleDayView> weekDays = buildWeeklySchedule(user, ownEnrollments, weekStart);
@@ -446,7 +459,9 @@ public class TeacherController {
         model.addAttribute("currentTeacherId", user.getId());
 
         LocalDate today = LocalDate.now();
-        List<Enrollment> enrollments = enrollmentRepo.findByTeacherId(user.getId());
+        List<Enrollment> enrollments = new ArrayList<>(enrollmentRepo.findByTeacherId(user.getId()));
+        enrollments.sort(ENROLLMENT_JOURNAL_COMPARATOR);
+
         List<TeacherSubstitution> activeSubstitutions =
                 substitutionRepo.findActiveForSubstituteTeacher(user.getId(), today);
 
@@ -454,6 +469,7 @@ public class TeacherController {
                 .map(TeacherSubstitution::getEnrollment)
                 .filter(Objects::nonNull)
                 .filter(en -> !isOriginalTeacher(en, user))
+                .sorted(ENROLLMENT_JOURNAL_COMPARATOR)
                 .collect(Collectors.toList());
 
         List<Integer> substituteEnrollmentIds = substituteEnrollments.stream()
@@ -546,11 +562,14 @@ public class TeacherController {
             if (isGroup && selectedEnrollment.getStudyGroup() != null) {
                 StudyGroup groupWithStudents = groupRepo.findByIdWithStudents(selectedEnrollment.getStudyGroup().getId())
                         .orElse(selectedEnrollment.getStudyGroup());
-                List<User> groupStudents = new ArrayList<>(groupWithStudents.getStudents());
-                groupStudents.sort(Comparator.comparing(User::getFullName));
+                // У класному журналі відображаються лише учні очної форми навчання (ONSITE)
+                List<User> groupStudents = new ArrayList<>(groupWithStudents.getOnsiteStudents());
+                groupStudents.sort(Comparator.comparing(User::getFullName, String.CASE_INSENSITIVE_ORDER));
                 model.addAttribute("groupStudents", groupStudents);
+                model.addAttribute("individualStudentsCount", groupWithStudents.getIndividualStudents().size());
             } else {
                 model.addAttribute("groupStudents", Collections.emptyList());
+                model.addAttribute("individualStudentsCount", 0);
             }
 
             double averageGrade = records.stream().filter(r -> r.getGrade() != null).mapToInt(LessonRecord::getGrade).average().orElse(0.0);
@@ -599,6 +618,7 @@ public class TeacherController {
             model.addAttribute("lessons", Collections.emptyList());
             model.addAttribute("sessions", Collections.emptyList());
             model.addAttribute("groupStudents", Collections.emptyList());
+            model.addAttribute("individualStudentsCount", 0);
             model.addAttribute("isGroupEnrollment", false);
             model.addAttribute("isSubstituteMode", false);
             model.addAttribute("currentSubstitution", null);
@@ -687,7 +707,7 @@ public class TeacherController {
 
         String action = isNew ? "додав нове заняття" : "оновив дані заняття";
         String subNote = isSubstitute
-                ? " (на заміні вчителя " + enrollment.getTeacher().getFullName() + ")"
+                ? " (на заміні вчителя " + enrollment.getTeacherDisplayName() + ")"
                 : "";
         String dateStr = savedSession.getLessonDate() != null
                 ? savedSession.getLessonDate().format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))
@@ -745,6 +765,16 @@ public class TeacherController {
         boolean isSubstitute = !isOriginalTeacher(enrollment, teacher);
         boolean isNew = (sessionId == null);
 
+        Set<Integer> allowedOnsiteIds = null;
+        if (enrollment.isGroupEnrollment() && enrollment.getStudyGroup() != null) {
+            StudyGroup loadedGroup = groupRepo.findByIdWithStudents(enrollment.getStudyGroup().getId())
+                    .orElse(enrollment.getStudyGroup());
+            allowedOnsiteIds = loadedGroup.getOnsiteStudents().stream()
+                    .map(User::getId)
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toSet());
+        }
+
         LessonSession lessonSession;
         Map<Integer, LessonRecord> existingRecordsByStudent = new HashMap<>();
 
@@ -771,6 +801,11 @@ public class TeacherController {
 
         for (int i = 0; i < studentIds.size(); i++) {
             Integer studentId = studentIds.get(i);
+            if (allowedOnsiteIds != null && !allowedOnsiteIds.contains(studentId)
+                    && !existingRecordsByStudent.containsKey(studentId)) {
+                continue;
+            }
+
             User student = userRepo.findById(studentId).orElse(null);
             if (student == null) continue;
 
@@ -805,7 +840,7 @@ public class TeacherController {
 
         String actionText = isNew ? "провів групове заняття" : "оновив відомість групового заняття";
         String subNote = isSubstitute
-                ? " (на заміні вчителя " + enrollment.getTeacher().getFullName() + ")"
+                ? " (на заміні вчителя " + enrollment.getTeacherDisplayName() + ")"
                 : "";
         String dateStr = savedSession.getLessonDate().format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"));
         String auditMsg = String.format("Вчитель %s%s %s для «%s». Предмет: %s. Тема: %s (%s).",
@@ -913,7 +948,7 @@ public class TeacherController {
                     if (activeIncoming != null) {
                         String originalName = activeIncoming.getOriginalTeacher() != null
                                 ? activeIncoming.getOriginalTeacher().getFullName()
-                                : (en.getTeacher() != null ? en.getTeacher().getFullName() : "");
+                                : en.getTeacherDisplayName();
 
                         daySlots.add(new ScheduleSlotView(
                                 slot.getId(),

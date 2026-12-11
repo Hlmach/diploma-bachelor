@@ -74,14 +74,14 @@
         </form>
     </div>
 
-    <!-- 2. НАВЧАЛЬНИЙ СЕМЕСТР ТА ЧЕРГУВАННЯ ТИЖНІВ -->
+    <!-- 2. НАВЧАЛЬНИЙ РІК, СЕМЕСТРИ, КАНІКУЛИ ТА ПАРНІСТЬ ТИЖНІВ -->
     <div class="modern-card p-4 mb-4">
         <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 pb-3 border-bottom">
             <div>
-                <h5 class="fw-bold mb-1"><i class="fas fa-calendar-alt me-2 text-success"></i>Навчальний семестр та парність тижнів</h5>
-                <p class="text-muted small mb-0">Визначає автоматичний розрахунок тижнів «Чисельник / Знаменник» та період дії розкладу</p>
+                <h5 class="fw-bold mb-1"><i class="fas fa-calendar-alt me-2 text-success"></i>Навчальний рік, семестри та канікули</h5>
+                <p class="text-muted small mb-0">Зимові канікули генеруються автоматично між I та II семестрами. Парність «Чисельник / Знаменник» рахується від початку навчання.</p>
             </div>
-            <div class="d-flex align-items-center gap-2">
+            <div class="d-flex flex-wrap align-items-center gap-2">
                 <span class="badge rounded-pill px-3 py-2"
                       th:classappend="${isCurrentNumeratorWeek == true ? 'bg-primary' : 'bg-info text-dark'}">
                     Поточний тиждень: <strong th:text="${isCurrentNumeratorWeek == true ? 'Чисельник' : 'Знаменник'}">Чисельник</strong>
@@ -92,39 +92,217 @@
                         <i class="fas fa-exchange-alt me-1"></i> Інвертувати
                     </button>
                 </form>
+                <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3" onclick="resetAcademicYearForm()">
+                    <i class="fas fa-plus me-1"></i> Новий навчальний рік
+                </button>
             </div>
         </div>
 
-        <form th:action="@{/admin/settings/semester}" method="post">
-            <div class="row g-3 align-items-end">
-                <div class="col-md-3">
-                    <label class="form-label small fw-bold text-muted text-uppercase">Початок семестру</label>
-                    <input type="date" name="semesterStartDate" class="form-control bg-light border-0"
-                           th:value="${school != null && school.semesterStartDate != null ? school.semesterStartDate : ''}">
+        <!-- Перемикач активного навчального року (якщо створено декілька) -->
+        <div th:if="${academicYears != null && #lists.size(academicYears) > 1}"
+             class="d-flex flex-wrap align-items-center gap-2 mb-3 p-2 px-3 rounded-3 bg-light">
+            <span class="small fw-bold text-muted text-uppercase me-1">Навчальні роки:</span>
+            <form th:each="ay : ${academicYears}" th:action="@{/admin/settings/academic-year/activate}" method="post" class="d-inline">
+                <input type="hidden" name="yearId" th:value="${ay.id}">
+                <button type="submit" class="btn btn-sm rounded-pill px-3 fw-semibold"
+                        th:classappend="${activeAcademicYear != null && activeAcademicYear.id == ay.id ? 'btn-primary' : 'btn-outline-secondary'}"
+                        th:text="${ay.name}">2026-2027</button>
+            </form>
+        </div>
+
+        <!-- Форма створення / редагування меж навчального року та 2 семестрів -->
+        <form th:action="@{/admin/settings/academic-year/save}" method="post" class="mb-4">
+            <input type="hidden" name="yearId" id="calendarYearId"
+                   th:value="${activeAcademicYear != null ? activeAcademicYear.id : ''}">
+
+            <div class="row g-3 mb-3">
+                <div class="col-md-4">
+                    <label class="form-label small fw-bold text-muted text-uppercase">Назва навчального року</label>
+                    <input type="text" name="name" id="calendarYearName" class="form-control bg-light border-0 fw-semibold"
+                           placeholder="2026-2027" required
+                           th:value="${activeAcademicYear != null ? activeAcademicYear.name : '2026-2027'}">
                 </div>
-                <div class="col-md-3">
-                    <label class="form-label small fw-bold text-muted text-uppercase">Завершення семестру</label>
-                    <input type="date" name="semesterEndDate" class="form-control bg-light border-0"
-                           th:value="${school != null && school.semesterEndDate != null ? school.semesterEndDate : ''}">
+                <div class="col-md-4">
+                    <label class="form-label small fw-bold text-muted text-uppercase">Початок навчального року</label>
+                    <input type="date" name="yearStart" id="calendarYearStart" class="form-control bg-light border-0" required
+                           th:value="${activeAcademicYear != null ? activeAcademicYear.startDate : (school != null && school.semesterStartDate != null ? school.semesterStartDate : '2026-09-01')}">
                 </div>
-                <div class="col-md-3">
-                    <div class="form-check form-switch mb-2">
-                        <input class="form-check-input" type="checkbox" id="invertParityCheck" name="invertWeekParity" value="true"
-                               th:checked="${school != null && school.invertWeekParity == true}">
-                        <label class="form-check-label small" for="invertParityCheck">Інвертувати порядок тижнів</label>
-                    </div>
-                    <div class="form-check form-switch">
-                        <input class="form-check-input" type="checkbox" id="syncSlotsCheck" name="syncExistingSlots" value="true">
-                        <label class="form-check-label small" for="syncSlotsCheck">Оновити дати в існуючих слотах</label>
-                    </div>
-                </div>
-                <div class="col-md-3 text-end">
-                    <button type="submit" class="btn btn-success rounded-pill px-4 py-2 fw-bold shadow-sm w-100">
-                        <i class="fas fa-check me-2"></i>Зберегти семестр
-                    </button>
+                <div class="col-md-4">
+                    <label class="form-label small fw-bold text-muted text-uppercase">Закінчення навчального року</label>
+                    <input type="date" name="yearEnd" id="calendarYearEnd" class="form-control bg-light border-0" required
+                           th:value="${activeAcademicYear != null ? activeAcademicYear.endDate : (school != null && school.semesterEndDate != null ? school.semesterEndDate : '2027-05-31')}">
                 </div>
             </div>
+
+            <div class="row g-3 mb-3">
+                <!-- I семестр -->
+                <div class="col-md-6">
+                    <div class="p-3 rounded-3 bg-light h-100">
+                        <div class="fw-bold small text-uppercase text-primary mb-2">
+                            <i class="fas fa-flag-checkered me-1"></i> I семестр
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-6">
+                                <label class="form-label small text-muted mb-1">Початок I семестру</label>
+                                <input type="date" name="term1Start" id="term1Start" class="form-control form-control-sm bg-white border-0" required
+                                       th:value="${term1 != null ? term1.startDate : (school != null && school.semesterStartDate != null ? school.semesterStartDate : '2026-09-01')}">
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label small text-muted mb-1">Завершення I семестру</label>
+                                <input type="date" name="term1End" id="term1End" class="form-control form-control-sm bg-white border-0" required
+                                       th:value="${term1 != null ? term1.endDate : '2026-12-25'}">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- II семестр -->
+                <div class="col-md-6">
+                    <div class="p-3 rounded-3 bg-light h-100">
+                        <div class="fw-bold small text-uppercase text-primary mb-2">
+                            <i class="fas fa-sun me-1"></i> II семестр
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-6">
+                                <label class="form-label small text-muted mb-1">Початок II семестру</label>
+                                <input type="date" name="term2Start" id="term2Start" class="form-control form-control-sm bg-white border-0" required
+                                       th:value="${term2 != null ? term2.startDate : '2027-01-11'}">
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label small text-muted mb-1">Завершення II семестру</label>
+                                <input type="date" name="term2End" id="term2End" class="form-control form-control-sm bg-white border-0" required
+                                       th:value="${term2 != null ? term2.endDate : (school != null && school.semesterEndDate != null ? school.semesterEndDate : '2027-05-31')}">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div class="form-check form-switch">
+                    <input class="form-check-input" type="checkbox" id="syncSlotsCheck" name="syncExistingSlots" value="true">
+                    <label class="form-check-label small" for="syncSlotsCheck">Оновити дати дії в існуючих слотах розкладу</label>
+                </div>
+                <button type="submit" class="btn btn-success rounded-pill px-4 py-2 fw-bold shadow-sm">
+                    <i class="fas fa-check me-2"></i>Зберегти навчальний рік та семестри
+                </button>
+            </div>
         </form>
+
+        <!-- Керування канікулами (осінні, зимові, весняні, 1 клас) та вихідними днями -->
+        <div th:if="${activeAcademicYear != null}" class="pt-3 border-top">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <div>
+                    <h6 class="fw-bold mb-0"><i class="fas fa-umbrella-beach me-2 text-primary"></i>Канікули та вихідні дні (<span th:text="${activeAcademicYear.name}">2026-2027</span>)</h6>
+                    <small class="text-muted">У дні канікул та святкових вихідних розклад занять приховується автоматично</small>
+                </div>
+            </div>
+
+            <form th:action="@{/admin/settings/academic-break/save}" method="post" id="academicBreakForm"
+                  class="row g-2 align-items-end mb-3 p-3 rounded-3 bg-light">
+                <input type="hidden" name="yearId" th:value="${activeAcademicYear.id}">
+                <input type="hidden" name="breakId" id="editBreakId">
+
+                <div class="col-md-3">
+                    <label class="form-label small fw-bold text-muted">Тип періоду</label>
+                    <select name="breakType" id="editBreakType" class="form-select border-0" onchange="onBreakTypeChange()">
+                        <option value="AUTUMN">Осінні канікули</option>
+                        <option value="SPRING">Весняні канікули</option>
+                        <option value="FIRST_GRADE_EXTRA">Додаткові канікули (1 клас)</option>
+                        <option value="HOLIDAY">Вихідний / святковий день</option>
+                        <option value="WINTER">Зимові канікули</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small fw-bold text-muted">Назва (необов'язково)</label>
+                    <input type="text" name="name" id="editBreakName" class="form-control border-0"
+                           placeholder="Автоматично за типом">
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small fw-bold text-muted">З дати</label>
+                    <input type="date" name="startDate" id="editBreakStart" class="form-control border-0" required>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small fw-bold text-muted">По дату</label>
+                    <input type="date" name="endDate" id="editBreakEnd" class="form-control border-0" required>
+                </div>
+                <div class="col-md-2 d-flex gap-1">
+                    <button type="submit" id="saveBreakBtn" class="btn btn-primary rounded-pill w-100 fw-semibold">
+                        <i class="fas fa-plus me-1"></i> Додати
+                    </button>
+                    <button type="button" id="cancelBreakEditBtn" class="btn btn-outline-secondary rounded-pill px-3 d-none"
+                            onclick="resetBreakForm()" title="Скасувати редагування">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+                <div class="col-12 mt-2">
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" name="firstGradeOnly" value="true" id="editBreakFirstGrade">
+                        <label class="form-check-label small" for="editBreakFirstGrade">
+                            Діє лише для 1-х класів (інші класи продовжують навчання за розкладом)
+                        </label>
+                    </div>
+                </div>
+            </form>
+
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead class="bg-light">
+                        <tr>
+                            <th class="ps-3">Назва</th>
+                            <th>Категорія</th>
+                            <th>Період</th>
+                            <th class="text-end pe-3">Дії</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr th:each="b : ${yearBreaks}">
+                            <td class="ps-3 fw-semibold">
+                                <span th:text="${b.name}">Зимові канікули</span>
+                                <span th:if="${b.isAutoGenerated}" class="badge bg-info bg-opacity-10 text-info border border-info rounded-pill ms-1">Авто</span>
+                            </td>
+                            <td>
+                                <span th:if="${b.forFirstGradeOnly}" class="badge bg-warning bg-opacity-10 text-warning border border-warning rounded-pill">Лише 1 клас</span>
+                                <span th:unless="${b.forFirstGradeOnly}" class="badge bg-secondary bg-opacity-10 text-secondary border rounded-pill">Уся школа</span>
+                            </td>
+                            <td class="tabular-nums">
+                                <span th:text="${#temporals.format(b.startDate, 'dd.MM.yyyy')}"></span>
+                                <span th:if="${!b.startDate.equals(b.endDate)}"
+                                      th:text="' — ' + ${#temporals.format(b.endDate, 'dd.MM.yyyy')}"></span>
+                            </td>
+                            <td class="text-end pe-3">
+                                <div class="d-inline-flex gap-1">
+                                    <button type="button" class="btn btn-sm btn-outline-primary rounded-circle btn-edit"
+                                            th:data-id="${b.id}"
+                                            th:data-type="${b.breakType.name()}"
+                                            th:data-name="${b.name}"
+                                            th:data-start="${b.startDate}"
+                                            th:data-end="${b.endDate}"
+                                            th:data-firstgrade="${b.forFirstGradeOnly}"
+                                            onclick="editAcademicBreak(this)"
+                                            title="Редагувати період">
+                                        <i class="fas fa-pen fa-xs"></i>
+                                    </button>
+                                    <form th:action="@{/admin/settings/academic-break/delete}" method="post" class="d-inline">
+                                        <input type="hidden" name="breakId" th:value="${b.id}">
+                                        <button type="submit" class="btn btn-sm btn-outline-danger rounded-circle btn-edit"
+                                                onclick="return confirm('Видалити цей період канікул/вихідного?')"
+                                                title="Видалити період">
+                                            <i class="fas fa-times fa-xs"></i>
+                                        </button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                        <tr th:if="${yearBreaks == null or #lists.isEmpty(yearBreaks)}">
+                            <td colspan="4" class="text-center py-3 text-muted small">
+                                Періоди канікул та вихідних днів ще не додані.
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
     </div>
 
     <!-- 3. РОЗКЛАД ДЗВІНКІВ -->
@@ -477,6 +655,48 @@
             </div>
         </div>
     </div>
+
+    <script>
+        function resetAcademicYearForm() {
+            document.getElementById('calendarYearId').value = '';
+            document.getElementById('calendarYearName').value = '';
+            document.getElementById('calendarYearStart').value = '';
+            document.getElementById('calendarYearEnd').value = '';
+            document.getElementById('term1Start').value = '';
+            document.getElementById('term1End').value = '';
+            document.getElementById('term2Start').value = '';
+            document.getElementById('term2End').value = '';
+            document.getElementById('calendarYearName').focus();
+        }
+
+        function onBreakTypeChange() {
+            const type = document.getElementById('editBreakType').value;
+            document.getElementById('editBreakFirstGrade').checked = (type === 'FIRST_GRADE_EXTRA');
+        }
+
+        function editAcademicBreak(btn) {
+            document.getElementById('editBreakId').value = btn.dataset.id || '';
+            document.getElementById('editBreakType').value = btn.dataset.type || 'AUTUMN';
+            document.getElementById('editBreakName').value = btn.dataset.name || '';
+            document.getElementById('editBreakStart').value = btn.dataset.start || '';
+            document.getElementById('editBreakEnd').value = btn.dataset.end || '';
+            document.getElementById('editBreakFirstGrade').checked = (btn.dataset.firstgrade === 'true');
+            document.getElementById('saveBreakBtn').innerHTML = '<i class="fas fa-save me-1"></i> Оновити';
+            document.getElementById('cancelBreakEditBtn').classList.remove('d-none');
+            document.getElementById('academicBreakForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+
+        function resetBreakForm() {
+            document.getElementById('editBreakId').value = '';
+            document.getElementById('editBreakType').value = 'AUTUMN';
+            document.getElementById('editBreakName').value = '';
+            document.getElementById('editBreakStart').value = '';
+            document.getElementById('editBreakEnd').value = '';
+            document.getElementById('editBreakFirstGrade').checked = false;
+            document.getElementById('saveBreakBtn').innerHTML = '<i class="fas fa-plus me-1"></i> Додати';
+            document.getElementById('cancelBreakEditBtn').classList.add('d-none');
+        }
+    </script>
 </div>
 
 </body>

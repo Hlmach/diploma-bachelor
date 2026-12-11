@@ -28,9 +28,17 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, Integer>
 
     boolean existsByTeacherIdAndSubjectIdAndStudyGroupId(Integer teacherId, Integer subjectId, Integer groupId);
 
+    List<Enrollment> findByStudyGroupIdOrderByJournalOrderAscIdAsc(Integer groupId);
+    
+    List<Enrollment> findByStudentIdOrderByJournalOrderAscIdAsc(Integer studentId);
+    
+    java.util.Optional<Enrollment> findByStudyGroupIdAndSubjectId(Integer groupId, Integer subjectId);
+    
+    java.util.Optional<Enrollment> findByStudentIdAndSubjectId(Integer studentId, Integer subjectId);
+
     @Query("SELECT DISTINCT e FROM Enrollment e " +
            "LEFT JOIN e.studyGroup g " +
-           "LEFT JOIN g.students gs " +
+           "LEFT JOIN g.groupStudents gs " +
            "WHERE e.student.id = :studentId OR (gs.id = :studentId AND g.isActive = true)")
     List<Enrollment> findAllForStudent(@Param("studentId") Integer studentId);
 

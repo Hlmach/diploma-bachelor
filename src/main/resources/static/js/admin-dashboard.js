@@ -2726,3 +2726,292 @@ async function saveSubgroupsSplit() {
         }
     }
 }
+
+// =========================================================================
+// КОНТРОЛЬ ЕЛЕКТРОННИХ ЖУРНАЛІВ ТА АДМІН-КОРИГУВАННЯ
+// =========================================================================
+
+let gbFiltersInitialized = false;
+
+async function loadAdminGradebooks() {
+    const tbody = document.getElementById('gbAuditTableBody');
+    if (!tbody) return;
+
+    const termId = document.getElementById('gbFilterTerm')?.value || '';
+    const teacherId = document.getElementById('gbFilterTeacher')?.value || '';
+    const groupId = document.getElementById('gbFilterGroup')?.value || '';
+    const status = document.getElementById('gbFilterStatus')?.value || '';
+
+    const params = new URLSearchParams();
+    if (termId) params.append('termId', termId);
+    if (teacherId) params.append('teacherId', teacherId);
+    if (groupId) params.append('groupId', groupId);
+    if (status) params.append('status', status);
+
+    try {
+        const resp = await fetch('/admin/api/gradebooks?' + params.toString());
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+            tbody.innerHTML = '<tr><td colspan="9" class="text-center py-4 text-danger">Не вдалося завантажити реєстр журналів</td></tr>';
+            return;
+        }
+
+        if (!gbFiltersInitialized) {
+            const termSel = document.getElementById('gbFilterTerm');
+            if (termSel && data.terms) {
+                termSel.innerHTML = data.terms.map(t =>
+                    `<option value="${t.id}" ${t.id === data.selectedTermId ? 'selected' : ''}>${escapeHtmlGb(t.name)}</option>`
+                ).join('');
+            }
+            const teacherSel = document.getElementById('gbFilterTeacher');
+            if (teacherSel && data.teachers) {
+                teacherSel.innerHTML = '<option value="">Усі вчителі</option>' + data.teachers.map(t =>
+                    `<option value="${t.id}">${escapeHtmlGb(t.name)}</option>`
+                ).join('');
+            }
+            const groupSel = document.getElementById('gbFilterGroup');
+            if (groupSel && data.groups) {
+                groupSel.innerHTML = '<option value="">Усі класи</option>' + data.groups.map(g =>
+                    `<option value="${g.id}">${escapeHtmlGb(g.name)}</option>`
+                ).join('');
+            }
+            gbFiltersInitialized = true;
+        }
+
+        const st = data.stats || {};
+        document.getElementById('gbStatTotal').innerText = st.totalJournals ?? 0;
+        document.getElementById('gbStatLessons').innerText = st.totalConductedLessons ?? 0;
+        document.getElementById('gbStatOk').innerText = st.okJournals ?? 0;
+        document.getElementById('gbStatPct').innerText = (st.overallCompletionPct ?? 0) + '%';
+        document.getElementById('gbStatWarning').innerText = st.attentionJournals ?? 0;
+        document.getElementById('gbStatEmpty').innerText = st.emptyJournals ?? 0;
+
+        const rows = data.rows || [];
+        document.getElementById('gbFilteredCount').innerText = rows.length;
+
+        if (rows.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="9" class="text-center py-4 text-muted">За обраними параметрами журналів не знайдено</td></tr>';
+            return;
+        }
+
+        const activeTermId = data.selectedTermId || '';
+        tbody.innerHTML = rows.map(r => {
+            const barClass = r.topicPct >= 80 ? 'bg-success' : (r.topicPct > 0 ? 'bg-warning' : 'bg-secondary');
+            let statusBadge = '<span class="badge bg-danger bg-opacity-10 text-danger border border-danger rounded-pill px-2.5">Не розпочато</span>';
+            if (r.status === 'OK') {
+                statusBadge = '<span class="badge bg-success bg-opacity-10 text-success border border-success rounded-pill px-2.5">Заповнено</span>';
+            } else if (r.status === 'WARNING') {
+                statusBadge = '<span class="badge bg-warning bg-opacity-25 text-dark border border-warning rounded-pill px-2.5">Потребує уваги</span>';
+            }
+
+            return `
+                <tr>
+                    <td class="ps-4 fw-bold text-dark">${escapeHtmlGb(r.targetName)}</td>
+                    <td class="fw-medium text-primary">${escapeHtmlGb(r.subjectName)}</td>
+                    <td class="small text-muted">${escapeHtmlGb(r.teacherName)}</td>
+                    <td class="text-center small tabular-nums">
+                        <span class="badge bg-light text-dark border">${r.planItemsCount} / <strong>${r.sessionsCount}</strong></span>
+                    </td>
+                    <td>
+                        <div class="d-flex justify-content-between small mb-1 tabular-nums">
+                            <span>${r.topicsFilled} з ${r.sessionsCount}</span>
+                            <strong>${r.topicPct}%</strong>
+                        </div>
+                        <div class="progress" style="height: 6px;">
+                            <div class="progress-bar ${barClass}" style="width: ${r.topicPct}%"></div>
+                        </div>
+                    </td>
+                    <td class="text-center small tabular-nums">
+                        ${r.gradesCount} <span class="text-muted">/</span>
+                        <span class="badge bg-primary bg-opacity-10 text-primary">${r.summaryCols}</span>
+                    </td>
+                    <td class="text-center small text-muted tabular-nums">${escapeHtmlGb(r.lastLessonDate)}</td>
+                    <td class="text-center">${statusBadge}</td>
+                    <td class="text-end pe-4 text-nowrap">
+                        <button type="button" class="btn btn-sm btn-primary rounded-pill px-3 fw-bold me-1"
+                                onclick="openAdminGradebookModal(${r.enrollmentId})">
+                            <i class="fas fa-search me-1"></i> Перевірити
+                        </button>
+                        <a href="/admin/gradebooks/${r.enrollmentId}/print?termId=${activeTermId}"
+                           target="_blank" class="btn btn-sm btn-outline-secondary rounded-pill px-2.5" title="Друк / PDF">
+                            <i class="fas fa-print"></i>
+                        </a>
+                    </td>
+                </tr>
+            `;
+        }).join('');
+    } catch (err) {
+        tbody.innerHTML = '<tr><td colspan="9" class="text-center py-4 text-danger">Помилка з’єднання із сервером</td></tr>';
+    }
+}
+
+function resetAdminGradebookFilters() {
+    if (document.getElementById('gbFilterTeacher')) document.getElementById('gbFilterTeacher').value = '';
+    if (document.getElementById('gbFilterGroup')) document.getElementById('gbFilterGroup').value = '';
+    if (document.getElementById('gbFilterStatus')) document.getElementById('gbFilterStatus').value = '';
+    loadAdminGradebooks();
+}
+
+async function openAdminGradebookModal(enrollmentId) {
+    const termId = document.getElementById('gbFilterTerm')?.value || '';
+    const params = termId ? `?termId=${termId}` : '';
+
+    const resp = await fetch(`/admin/api/gradebooks/${enrollmentId}${params}`);
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) {
+        alert('Не вдалося завантажити вміст журналу');
+        return;
+    }
+
+    document.getElementById('gbModalTitle').innerText = data.title || 'Журнал';
+    document.getElementById('gbModalSubtitle').innerText = data.subtitle || '';
+    document.getElementById('gbModalPrintLink').href = `/admin/gradebooks/${enrollmentId}/print?termId=${data.selectedTermId || ''}`;
+
+    const sessions = data.sessions || [];
+    const students = data.students || [];
+    const cells = data.cells || {};
+
+    if (sessions.length === 0) {
+        document.getElementById('gbModalMatrixContainer').innerHTML = '<div class="p-4 text-center text-muted">У цьому семестрі колонок занять ще немає.</div>';
+        document.getElementById('gbModalSessionsContainer').innerHTML = '<div class="p-4 text-center text-muted">Записів немає.</div>';
+    } else {
+        let headCols = sessions.map(s => `
+            <th class="text-center ${s.isSummary ? 'bg-primary bg-opacity-10' : ''}" style="min-width: 56px;" title="${escapeHtmlGb(s.topic || 'Без теми')}">
+                <div class="small fw-bold">${escapeHtmlGb(s.shortDate)}</div>
+                <span class="badge bg-${escapeHtmlGb(s.badgeColor)} bg-opacity-10 text-${escapeHtmlGb(s.badgeColor)}" style="font-size: 0.62rem;">${escapeHtmlGb(s.typeShort)}</span>
+            </th>
+        `).join('');
+
+        let bodyRows = students.map((st, idx) => {
+            let gradeCells = sessions.map(s => {
+                const val = cells[`${st.id}_${s.id}`] || '';
+                const isAbs = val === 'Н' || val === 'ХВ' || val === 'ПП';
+                return `
+                    <td class="text-center p-1 ${s.isSummary ? 'bg-primary bg-opacity-10' : ''}">
+                        <button type="button"
+                                class="btn btn-sm w-100 fw-bold ${isAbs ? 'text-danger bg-danger bg-opacity-10' : 'btn-light border-0'}"
+                                style="height: 32px; min-width: 42px;"
+                                onclick="openAdminCellOverride(${enrollmentId}, ${s.id}, ${st.id}, '${escapeJsAttr(st.fullName)}', '${escapeJsAttr(s.fullDate)}', '${escapeJsAttr(val)}')">
+                            ${escapeHtmlGb(val)}
+                        </button>
+                    </td>
+                `;
+            }).join('');
+
+            return `
+                <tr>
+                    <td class="text-center text-muted small">${idx + 1}</td>
+                    <td class="fw-medium text-nowrap">${escapeHtmlGb(st.fullName)}</td>
+                    ${gradeCells}
+                    <td class="text-center fw-bold text-primary">${escapeHtmlGb(st.avg)}</td>
+                    <td class="text-center small text-muted">${st.attPct}%</td>
+                </tr>
+            `;
+        }).join('');
+
+        document.getElementById('gbModalMatrixContainer').innerHTML = `
+            <table class="table table-bordered table-sm align-middle mb-0">
+                <thead class="bg-light">
+                    <tr>
+                        <th class="text-center" style="width: 38px;">№</th>
+                        <th style="min-width: 200px;">Учень</th>
+                        ${headCols}
+                        <th class="text-center">Сер.</th>
+                        <th class="text-center">Відв.</th>
+                    </tr>
+                </thead>
+                <tbody>${bodyRows}</tbody>
+            </table>
+        `;
+
+        let sessionRows = sessions.map((s, idx) => `
+            <tr>
+                <td class="text-center text-muted small">${idx + 1}</td>
+                <td class="small fw-semibold text-nowrap">${escapeHtmlGb(s.fullDate)}</td>
+                <td><span class="badge bg-${escapeHtmlGb(s.badgeColor)} bg-opacity-10 text-${escapeHtmlGb(s.badgeColor)}">${escapeHtmlGb(s.typeName)}</span></td>
+                <td class="${s.topic ? '' : 'text-danger fst-italic'}">${escapeHtmlGb(s.topic || 'Тему не заповнено')}</td>
+                <td class="small text-muted">${escapeHtmlGb(s.homework || '—')}</td>
+                <td class="small text-muted">${escapeHtmlGb(s.conductedBy)}</td>
+            </tr>
+        `).join('');
+
+        document.getElementById('gbModalSessionsContainer').innerHTML = `
+            <table class="table table-hover table-sm align-middle mb-0">
+                <thead class="bg-light">
+                    <tr>
+                        <th class="text-center" style="width: 40px;">№</th>
+                        <th style="width: 110px;">Дата</th>
+                        <th style="width: 160px;">Вид заняття</th>
+                        <th>Тема уроку</th>
+                        <th style="width: 28%;">Домашнє завдання</th>
+                        <th style="width: 170px;">Провів</th>
+                    </tr>
+                </thead>
+                <tbody>${sessionRows}</tbody>
+            </table>
+        `;
+    }
+
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('adminInspectGradebookModal')).show();
+}
+
+function openAdminCellOverride(enrollmentId, sessionId, studentId, studentName, dateStr, currentVal) {
+    document.getElementById('ovEnrollmentId').value = enrollmentId;
+    document.getElementById('ovSessionId').value = sessionId;
+    document.getElementById('ovStudentId').value = studentId;
+    document.getElementById('ovStudentName').innerText = studentName;
+    document.getElementById('ovDateStr').innerText = dateStr;
+    document.getElementById('ovOldValue').innerText = currentVal || 'порожньо';
+    document.getElementById('ovNewValue').value = currentVal || '';
+    document.getElementById('ovReason').value = '';
+    document.getElementById('ovErrorAlert').classList.add('d-none');
+
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('adminCellOverrideModal')).show();
+}
+
+async function submitAdminCellOverride() {
+    const errBox = document.getElementById('ovErrorAlert');
+    errBox.classList.add('d-none');
+
+    const enrollmentId = Number(document.getElementById('ovEnrollmentId').value);
+    const payload = {
+        sessionId: Number(document.getElementById('ovSessionId').value),
+        studentId: Number(document.getElementById('ovStudentId').value),
+        value: document.getElementById('ovNewValue').value.trim(),
+        reason: document.getElementById('ovReason').value.trim()
+    };
+
+    try {
+        const resp = await fetch('/admin/api/gradebooks/record/override', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+            errBox.innerText = data.error || 'Помилка збереження';
+            errBox.classList.remove('d-none');
+            return;
+        }
+        bootstrap.Modal.getInstance(document.getElementById('adminCellOverrideModal'))?.hide();
+        await openAdminGradebookModal(enrollmentId);
+        await loadAdminGradebooks();
+    } catch (e) {
+        errBox.innerText = 'Помилка з’єднання із сервером';
+        errBox.classList.remove('d-none');
+    }
+}
+
+function escapeHtmlGb(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+function escapeJsAttr(str) {
+    if (str === null || str === undefined) return '';
+    return String(str).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+}

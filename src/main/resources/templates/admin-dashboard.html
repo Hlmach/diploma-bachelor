@@ -16,7 +16,7 @@
 <body th:with="maxG=${school != null && school.maxGrade != null ? school.maxGrade : 12},
                ltList=${allLessonTypes != null ? allLessonTypes : lessonTypes},
                gtList=${allGroupTypes != null ? allGroupTypes : groupTypes},
-               allowedTabs=${ {'analytics','performance','users','groups','enrollments','schedule','substitutions','subjects','settings','audit'} },
+               allowedTabs=${ {'analytics','performance','gradebooks','users','groups','enrollments','schedule','substitutions','subjects','settings','audit'} },
                currentTab=${activeTab != null && #lists.contains(allowedTabs, activeTab) ? activeTab : 'analytics'}">
 
 <div class="sidebar-backdrop" id="sidebarBackdrop" onclick="toggleMobileSidebar()"></div>
@@ -48,6 +48,13 @@
                 <span class="sidebar-link-left">
                     <i class="fas fa-star"></i>
                     <span>Журнал успішності</span>
+                </span>
+            </a>
+            <a th:href="@{/admin/dashboard(activeTab='gradebooks')}" class="sidebar-link"
+               th:classappend="${currentTab == 'gradebooks' ? 'active' : ''}">
+                <span class="sidebar-link-left">
+                    <i class="fas fa-clipboard-check"></i>
+                    <span>Контроль журналів</span>
                 </span>
             </a>
 
@@ -148,6 +155,7 @@
                     <h1 class="h5 fw-bold mb-0 text-dark">
                         <span th:if="${currentTab == 'analytics'}">Аналітика та відвідуваність</span>
                         <span th:if="${currentTab == 'performance'}">Глобальний журнал успішності</span>
+                        <span th:if="${currentTab == 'gradebooks'}">Контроль заповнення журналів</span>
                         <span th:if="${currentTab == 'users'}">Управління користувачами</span>
                         <span th:if="${currentTab == 'groups'}" th:text="${school != null ? school.groupLabel : 'Класи та групи'}">Класи та групи</span>
                         <span th:if="${currentTab == 'enrollments'}">Навчальний план та призначення</span>

@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Календарно-тематичне планування (КТП)</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Cpath fill='%230d6efd' d='M470.4 135.5c-2.3-1.6-5.1-2.2-7.8-1.5L202.4 195v167.3c-14.8-10.3-33-16.3-52.4-16.3-48.6 0-88 39.4-88 88s39.4 88 88 88 88-39.4 88-88V237.3l232-55.5v116.5c-14.8-10.3-33-16.3-52.4-16.3-48.6 0-88 39.4-88 88s39.4 88 88 88 88-39.4 88-88V143c0-3.3-1.6-6.4-4.4-8.2z'/%3E%3C/svg%3E">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link href="/css/style.css" rel="stylesheet">
+</head>
+<body th:with="ltList=${lessonTypes}, ltMap=${lessonTypeByCode}">
+
+<nav class="navbar navbar-expand-lg mb-4 sticky-top">
+    <div class="container-fluid px-4">
+        <span class="navbar-brand text-primary d-flex align-items-center flex-wrap gap-2">
+            <span>
+                <i class="fas fa-tasks me-2"></i>
+                <span>Календарно-тематичне планування: </span>
+                <span class="fw-bold" th:text="${teacherName}">ПІБ</span>
+            </span>
+            <span th:if="${school != null}" class="badge bg-primary bg-opacity-10 text-primary border border-primary rounded-pill fs-6 fw-normal px-3">
+                <i class="fas fa-school me-1"></i>
+                <span th:text="${school.shortName != null ? school.shortName : school.name}">Заклад</span>
+            </span>
+        </span>
+        <div class="d-flex gap-2 ms-auto align-items-center flex-wrap">
+            <a th:href="@{/teacher/gradebook(enrollmentId=${selectedEnrollmentId}, termId=${selectedTermId})}"
+               class="btn btn-primary btn-sm rounded-pill px-3 fw-bold shadow-sm">
+                <i class="fas fa-book-open me-1"></i> Повернутися до журналу
+            </a>
+            <a th:href="@{/teacher/schedule}" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-bold">
+                <i class="fas fa-calendar-alt me-1"></i> Мій розклад
+            </a>
+            <a th:href="@{/logout}" class="btn btn-outline-danger btn-sm rounded-pill px-3 fw-bold">
+                <i class="fas fa-sign-out-alt me-1"></i> Вийти
+            </a>
+        </div>
+    </div>
+</nav>
+
+<div class="container-fluid px-4 pb-5">
+
+    <!-- Сповіщення -->
+    <div th:if="${param.saved != null}" class="alert alert-success border-0 shadow-sm rounded-3 mb-3 d-flex align-items-center">
+        <i class="fas fa-check-circle me-2"></i>
+        <span>Пункт календарно-тематичного плану збережено.</span>
+        <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert"></button>
+    </div>
+
+    <div th:if="${param.imported != null}" class="alert alert-success border-0 shadow-sm rounded-3 mb-3 d-flex align-items-center">
+        <i class="fas fa-file-import me-2"></i>
+        <span>Успішно імпортовано тем у КТП: <strong th:text="${param.imported[0]}">0</strong></span>
+        <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert"></button>
+    </div>
+
+    <div th:if="${param.applied != null}" class="alert alert-success border-0 shadow-sm rounded-3 mb-3 d-flex align-items-center">
+        <i class="fas fa-magic me-2"></i>
+        <span>Теми та завдання перенесено в електронний журнал (оновлено уроків: <strong th:text="${param.applied[0]}">0</strong>).</span>
+        <a th:href="@{/teacher/gradebook(enrollmentId=${selectedEnrollmentId}, termId=${selectedTermId})}"
+           class="btn btn-sm btn-success rounded-pill ms-3 px-3 fw-bold">Відкрити журнал</a>
+        <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert"></button>
+    </div>
+
+    <div th:if="${param.synced != null}" class="alert alert-info border-0 shadow-sm rounded-3 mb-3 d-flex align-items-center">
+        <i class="fas fa-sync-alt me-2"></i>
+        <span>КТП сформовано на основі записів журналу (імпортовано уроків: <strong th:text="${param.synced[0]}">0</strong>).</span>
+        <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert"></button>
+    </div>
+
+    <div th:if="${param.cleared != null}" class="alert alert-secondary border-0 shadow-sm rounded-3 mb-3 d-flex align-items-center">
+        <i class="fas fa-trash-alt me-2"></i>
+        <span>Список КТП за обраний семестр очищено.</span>
+        <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert"></button>
+    </div>
+
+    <div th:if="${param.error != null}" class="alert alert-danger border-0 shadow-sm rounded-3 mb-3 d-flex align-items-center">
+        <i class="fas fa-exclamation-triangle me-2"></i>
+        <span th:if="${param.error[0] == 'access_denied'}">Доступ заборонено.</span>
+        <span th:if="${param.error[0] == 'empty_file'}">Обраний файл порожній.</span>
+        <span th:if="${param.error[0] == 'parse_failed'}">Не вдалося прочитати файл. Перевірте кодування UTF-8 та формат CSV.</span>
+        <span th:if="${param.error[0] == 'empty_plan'}">Спочатку додайте або імпортуйте теми у КТП.</span>
+        <span th:if="${param.error[0] == 'no_sessions'}">У журналі за цей семестр ще немає колонок дат. Спочатку згенеруйте дати в журналі.</span>
+        <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert"></button>
+    </div>
+
+    <!-- ПАНЕЛЬ ВИБОРУ КУРСУ ТА ДІЙ -->
+    <div class="card border-0 shadow-sm p-3 px-4 mb-4">
+        <div class="row g-3 align-items-end">
+            <div class="col-lg-4">
+                <label class="small text-muted fw-bold text-uppercase mb-1">Курс (Клас / Учень — Предмет)</label>
+                <form th:action="@{/teacher/curriculum}" method="get">
+                    <input type="hidden" name="termId" th:value="${selectedTermId}">
+                    <select name="enrollmentId" class="form-select bg-light border-0 fw-bold text-primary"
+                            onchange="this.form.submit()">
+                        <option th:each="en : ${ownEnrollments}"
+                                th:value="${en.id}"
+                                th:text="${en.targetDisplayName} + ' — ' + ${en.subject.name}"
+                                th:selected="${en.id == selectedEnrollmentId}"></option>
+                    </select>
+                </form>
+            </div>
+
+            <div class="col-lg-3" th:if="${terms != null && !#lists.isEmpty(terms)}">
+                <label class="small text-muted fw-bold text-uppercase mb-1">Навчальний семестр</label>
+                <form th:action="@{/teacher/curriculum}" method="get">
+                    <input type="hidden" name="enrollmentId" th:value="${selectedEnrollmentId}">
+                    <select name="termId" class="form-select bg-light border-0 fw-semibold"
+                            onchange="this.form.submit()">
+                        <option th:each="t : ${terms}"
+                                th:value="${t.id}"
+                                th:text="${t.name}"
+                                th:selected="${t.id == selectedTermId}"></option>
+                    </select>
+                </form>
+            </div>
+
+            <div class="col-lg-5 d-flex flex-wrap gap-2 justify-content-lg-end" th:if="${selectedEnrollment != null}">
+                <button type="button" class="btn btn-outline-primary rounded-pill px-3 fw-bold"
+                        data-bs-toggle="modal" data-bs-target="#importCsvModal">
+                    <i class="fas fa-file-csv me-1"></i> Імпорт CSV / Excel
+                </button>
+                <button type="button" class="btn btn-outline-secondary rounded-pill px-3 fw-bold"
+                        data-bs-toggle="modal" data-bs-target="#pasteTopicsModal">
+                    <i class="fas fa-paste me-1"></i> Вставити списком
+                </button>
+                <button type="button" class="btn btn-primary rounded-pill px-3 fw-bold shadow-sm"
+                        onclick="openPlanItemModal()">
+                    <i class="fas fa-plus me-1"></i> Додати тему
+                </button>
+            </div>
+        </div>
+
+        <!-- Статистика та кнопка перенесення в журнал -->
+        <div th:if="${selectedEnrollment != null}" class="d-flex flex-wrap align-items-center justify-content-between gap-3 mt-3 pt-3 border-top">
+            <div class="d-flex flex-wrap align-items-center gap-2 small">
+                <span class="badge bg-light text-dark border rounded-pill px-3 py-2">
+                    Тем у плані: <strong th:text="${planItems != null ? #lists.size(planItems) : 0}">0</strong>
+                </span>
+                <span class="badge bg-light text-dark border rounded-pill px-3 py-2">
+                    Заплановано годин: <strong th:text="${totalPlannedHours}">0</strong>
+                </span>
+                <span class="badge bg-primary bg-opacity-10 text-primary border border-primary rounded-pill px-3 py-2">
+                    Дат у журналі за семестр: <strong th:text="${gradebookSessionsCount}">0</strong>
+                </span>
+            </div>
+
+            <div class="d-flex flex-wrap gap-2">
+                <button th:if="${planItems != null && !#lists.isEmpty(planItems)}" type="button"
+                        class="btn btn-success rounded-pill px-4 fw-bold shadow-sm"
+                        data-bs-toggle="modal" data-bs-target="#applyToGradebookModal">
+                    <i class="fas fa-magic me-1"></i> Заповнити журнал темами з КТП
+                </button>
+                <form th:if="${gradebookSessionsCount > 0}" th:action="@{/teacher/curriculum/sync-from-gradebook}" method="post" class="d-inline"
+                      onsubmit="return confirm('Перезаписати поточне КТП темами, які вже записані в журналі?');">
+                    <input type="hidden" name="enrollmentId" th:value="${selectedEnrollmentId}">
+                    <input type="hidden" name="termId" th:value="${selectedTermId}">
+                    <button type="submit" class="btn btn-outline-secondary btn-sm rounded-pill px-3">
+                        <i class="fas fa-sync-alt me-1"></i> Підтягнути з журналу
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- ТАБЛИЦЯ КАЛЕНДАРНО-ТЕМАТИЧНОГО ПЛАНУ -->
+    <div th:if="${selectedEnrollment != null}" class="card border-0 shadow-sm">
+        <div class="card-header bg-white border-0 py-3 px-4 d-flex justify-content-between align-items-center">
+            <h5 class="fw-bold mb-0 text-dark">
+                <i class="fas fa-list-ol me-2 text-primary"></i>Зміст календарно-тематичного планування
+            </h5>
+            <form th:if="${planItems != null && !#lists.isEmpty(planItems)}" th:action="@{/teacher/curriculum/clear}" method="post"
+                  onsubmit="return confirm('Видалити всі пункти КТП за цей семестр?');">
+                <input type="hidden" name="enrollmentId" th:value="${selectedEnrollmentId}">
+                <input type="hidden" name="termId" th:value="${selectedTermId}">
+                <button type="submit" class="btn btn-sm btn-outline-danger rounded-pill px-3">
+                    <i class="fas fa-trash-alt me-1"></i> Очистити план
+                </button>
+            </form>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="bg-light">
+                    <tr>
+                        <th class="ps-4" style="width: 70px;">№ ур.</th>
+                        <th style="width: 120px;">Дата (план)</th>
+                        <th style="width: 160px;">Вид роботи</th>
+                        <th>Тема уроку</th>
+                        <th style="width: 26%;">Домашнє завдання</th>
+                        <th style="width: 15%;">Примітка</th>
+                        <th class="text-end pe-4" style="width: 110px;">Дії</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="item : ${planItems}"
+                        th:with="ltInfo=${ltMap != null ? ltMap.get(item.lessonType) : null}">
+                        <td class="ps-4 fw-bold text-primary tabular-nums" th:text="${item.lessonOrder}">1</td>
+                        <td class="small text-muted tabular-nums"
+                            th:text="${item.plannedDate != null ? #temporals.format(item.plannedDate, 'dd.MM.yyyy') : '—'}">—</td>
+                        <td>
+                            <span th:if="${ltInfo != null}"
+                                  class="badge rounded-pill px-2.5"
+                                  th:classappend="'bg-' + ${ltInfo.badgeColor} + ' bg-opacity-10 text-' + ${ltInfo.badgeColor}"
+                                  th:text="${ltInfo.name}">Урок</span>
+                            <span th:if="${ltInfo == null}"
+                                  class="badge bg-secondary bg-opacity-10 text-secondary rounded-pill px-2.5"
+                                  th:text="${item.lessonType}">LESSON</span>
+                        </td>
+                        <td class="fw-medium text-dark" th:text="${item.topic}">Тема</td>
+                        <td class="small text-muted" th:text="${item.homework != null && !#strings.isEmpty(item.homework) ? item.homework : '—'}">—</td>
+                        <td class="small text-muted" th:text="${item.notes != null && !#strings.isEmpty(item.notes) ? item.notes : ''}"></td>
+                        <td class="text-end pe-4">
+                            <button type="button" class="btn btn-sm btn-outline-primary rounded-circle me-1"
+                                    th:data-id="${item.id}"
+                                    th:data-order="${item.lessonOrder}"
+                                    th:data-hours="${item.hours}"
+                                    th:data-type="${item.lessonType}"
+                                    th:data-topic="${item.topic}"
+                                    th:data-homework="${item.homework}"
+                                    th:data-date="${item.plannedDate != null ? #temporals.format(item.plannedDate, 'yyyy-MM-dd') : ''}"
+                                    th:data-notes="${item.notes}"
+                                    onclick="editPlanItem(this)"
+                                    title="Редагувати">
+                                <i class="fas fa-pen fa-xs"></i>
+                            </button>
+                            <form th:action="@{/teacher/curriculum/item/delete}" method="post" class="d-inline"
+                                  onsubmit="return confirm('Видалити цей пункт плану?');">
+                                <input type="hidden" name="id" th:value="${item.id}">
+                                <input type="hidden" name="enrollmentId" th:value="${selectedEnrollmentId}">
+                                <input type="hidden" name="termId" th:value="${selectedTermId}">
+                                <button type="submit" class="btn btn-sm btn-outline-danger rounded-circle" title="Видалити">
+                                    <i class="fas fa-trash-alt fa-xs"></i>
+                                </button>
+                            </form>
+                        </td>
+                    </tr>
+                    <tr th:if="${planItems == null || #lists.isEmpty(planItems)}">
+                        <td colspan="7" class="text-center py-5 text-muted">
+                            <i class="fas fa-folder-open fa-2x mb-2 text-light"></i>
+                            <p class="fw-semibold mb-1">Календарно-тематичний план ще порожній</p>
+                            <p class="small mb-3">Завантажте готовий CSV-файл із Excel, вставте список тем із буфера обміну або додайте уроки вручну.</p>
+                            <a th:href="@{/teacher/curriculum/template.csv}" class="btn btn-sm btn-outline-success rounded-pill px-3 fw-bold">
+                                <i class="fas fa-download me-1"></i> Завантажити шаблон Excel (CSV)
+                            </a>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL: ДОДАТИ / РЕДАГУВАТИ ПУНКТ КТП -->
+<div class="modal fade" id="planItemModal" tabindex="-1" th:if="${selectedEnrollment != null}">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-header border-0 pb-0 px-4 pt-4">
+                <h5 class="modal-title fw-bold" id="planItemModalTitle">Новий пункт КТП</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-4">
+                <form th:action="@{/teacher/curriculum/item/save}" method="post">
+                    <input type="hidden" name="id" id="planItemId">
+                    <input type="hidden" name="enrollmentId" th:value="${selectedEnrollmentId}">
+                    <input type="hidden" name="termId" th:value="${selectedTermId}">
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-4">
+                            <label class="form-label small fw-bold text-muted text-uppercase">№ уроку</label>
+                            <input type="number" min="1" name="lessonOrder" id="planItemOrder"
+                                   class="form-control bg-light border-0" th:value="${nextOrder}" required>
+                        </div>
+                        <div class="col-4">
+                            <label class="form-label small fw-bold text-muted text-uppercase">Годин</label>
+                            <input type="number" min="1" max="10" name="hours" id="planItemHours"
+                                   class="form-control bg-light border-0" value="1" required>
+                        </div>
+                        <div class="col-4">
+                            <label class="form-label small fw-bold text-muted text-uppercase">Дата (план)</label>
+                            <input type="date" name="plannedDate" id="planItemDate"
+                                   class="form-control bg-light border-0">
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-muted text-uppercase">Вид роботи</label>
+                        <select name="lessonType" id="planItemType" class="form-select bg-light border-0">
+                            <option th:each="lType : ${ltList}" th:value="${lType.code}" th:text="${lType.name}"></option>
+                            <option th:if="${ltList == null || #lists.isEmpty(ltList)}" value="LESSON">Урок</option>
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-muted text-uppercase">Тема уроку</label>
+                        <textarea name="topic" id="planItemTopic" rows="2"
+                                  class="form-control bg-light border-0" required
+                                  placeholder="Введіть тему навчального заняття..."></textarea>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-muted text-uppercase">Домашнє завдання</label>
+                        <input type="text" name="homework" id="planItemHomework"
+                               class="form-control bg-light border-0" placeholder="Параграф, номери вправ...">
+                    </div>
+
+                    <div class="mb-4">
+                        <label class="form-label small fw-bold text-muted text-uppercase">Примітка</label>
+                        <input type="text" name="notes" id="planItemNotes"
+                               class="form-control bg-light border-0" placeholder="Очікувані результати / обладнання">
+                    </div>
+
+                    <button type="submit" class="btn btn-primary w-100 rounded-pill py-3 fw-bold shadow-sm">
+                        <i class="fas fa-save me-1"></i> Зберегти
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL: ІМПОРТ CSV / EXCEL -->
+<div class="modal fade" id="importCsvModal" tabindex="-1" th:if="${selectedEnrollment != null}">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-header border-0 pb-0 px-4 pt-4">
+                <h5 class="modal-title fw-bold"><i class="fas fa-file-csv me-2 text-primary"></i>Імпорт КТП із файлу CSV</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-4">
+                <div class="alert alert-light border small mb-3">
+                    <strong>Підказка:</strong> у Microsoft Excel оберіть <em>Файл -> Зберегти як -> CSV UTF-8 (роздільники — коми) (*.csv)</em>.
+                    Ви також можете завантажити готовий шаблон:
+                    <div class="mt-2">
+                        <a th:href="@{/teacher/curriculum/template.csv}" class="btn btn-sm btn-outline-success rounded-pill px-3 fw-bold">
+                            <i class="fas fa-download me-1"></i> Завантажити шаблон CSV
+                        </a>
+                    </div>
+                </div>
+
+                <form th:action="@{/teacher/curriculum/import-csv}" method="post" enctype="multipart/form-data">
+                    <input type="hidden" name="enrollmentId" th:value="${selectedEnrollmentId}">
+                    <input type="hidden" name="termId" th:value="${selectedTermId}">
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-muted text-uppercase">Оберіть CSV-файл</label>
+                        <input type="file" name="file" accept=".csv,.txt" class="form-control bg-light border-0" required>
+                    </div>
+
+                    <div class="mb-4">
+                        <label class="form-label small fw-bold text-muted text-uppercase">Режим імпорту</label>
+                        <select name="importMode" class="form-select bg-light border-0">
+                            <option value="APPEND" selected>Додати в кінець поточного плану</option>
+                            <option value="REPLACE">Замінити весь поточний план за семестр</option>
+                        </select>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary w-100 rounded-pill py-3 fw-bold shadow-sm">
+                        <i class="fas fa-upload me-1"></i> Імпортувати теми
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL: ШВИДКА ВСТАВКА СПИСКОМ (З WORD / EXCEL) -->
+<div class="modal fade" id="pasteTopicsModal" tabindex="-1" th:if="${selectedEnrollment != null}">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-header border-0 pb-0 px-4 pt-4">
+                <h5 class="modal-title fw-bold"><i class="fas fa-paste me-2 text-secondary"></i>Швидка вставка тем із Word або Excel</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-4">
+                <p class="small text-muted mb-3">
+                    Скопіюйте стовпчик тем із документа Word або таблиці Excel і вставте нижче (один рядок = один урок).
+                    Якщо скопійовано кілька стовпців з Excel (через табуляцію або <code>;</code>), система автоматично розпізнає номер, тему та домашнє завдання.
+                </p>
+
+                <form th:action="@{/teacher/curriculum/import-paste}" method="post">
+                    <input type="hidden" name="enrollmentId" th:value="${selectedEnrollmentId}">
+                    <input type="hidden" name="termId" th:value="${selectedTermId}">
+
+                    <div class="mb-3">
+                        <textarea name="rawText" rows="8" class="form-control bg-light border-0" required
+                                  placeholder="1. Вступний інструктаж. Повторення вивченого&#10;2. Основні поняття розділу&#10;3. Практична робота №1"></textarea>
+                    </div>
+
+                    <div class="mb-4">
+                        <label class="form-label small fw-bold text-muted text-uppercase">Режим додавання</label>
+                        <select name="importMode" class="form-select bg-light border-0">
+                            <option value="APPEND" selected>Додати в кінець поточного плану</option>
+                            <option value="REPLACE">Замінити весь поточний план за семестр</option>
+                        </select>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary w-100 rounded-pill py-3 fw-bold shadow-sm">
+                        <i class="fas fa-check me-1"></i> Додати до КТП
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL: ПЕРЕНЕСТИ ТЕМИ З КТП У ЖУРНАЛ -->
+<div class="modal fade" id="applyToGradebookModal" tabindex="-1" th:if="${selectedEnrollment != null}">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-header border-0 pb-0 px-4 pt-4">
+                <h5 class="modal-title fw-bold"><i class="fas fa-magic me-2 text-success"></i>Заповнення журналу за КТП</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-4">
+                <p class="small text-muted mb-3">
+                    Теми, види робіт та домашні завдання з КТП будуть послідовно підставлені в колонки дат вашого журналу
+                    (<strong th:text="${planItems != null ? #lists.size(planItems) : 0}">0</strong> тем у плані / <strong th:text="${gradebookSessionsCount}">0</strong> дат у журналі).
+                </p>
+
+                <form th:action="@{/teacher/curriculum/apply-to-gradebook}" method="post">
+                    <input type="hidden" name="enrollmentId" th:value="${selectedEnrollmentId}">
+                    <input type="hidden" name="termId" th:value="${selectedTermId}">
+
+                    <div class="mb-4">
+                        <label class="form-label small fw-bold text-muted text-uppercase">Як заповнювати?</label>
+                        <select name="fillMode" class="form-select bg-light border-0">
+                            <option value="EMPTY_ONLY" selected>Тільки там, де тема уроку ще порожня (безпечно)</option>
+                            <option value="OVERWRITE">Перезаписати теми та ДЗ у всіх колонках семестру</option>
+                        </select>
+                    </div>
+
+                    <button type="submit" class="btn btn-success w-100 rounded-pill py-3 fw-bold shadow-sm">
+                        <i class="fas fa-check-double me-1"></i> Підтягнути теми в журнал
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script th:inline="javascript">
+    const DEFAULT_NEXT_ORDER = /*[[${nextOrder}]]*/ 1;
+
+    function openPlanItemModal() {
+        document.getElementById('planItemModalTitle').innerText = 'Новий пункт КТП';
+        document.getElementById('planItemId').value = '';
+        document.getElementById('planItemOrder').value = DEFAULT_NEXT_ORDER;
+        document.getElementById('planItemHours').value = 1;
+        document.getElementById('planItemDate').value = '';
+        document.getElementById('planItemTopic').value = '';
+        document.getElementById('planItemHomework').value = '';
+        document.getElementById('planItemNotes').value = '';
+        new bootstrap.Modal(document.getElementById('planItemModal')).show();
+    }
+
+    function editPlanItem(btn) {
+        document.getElementById('planItemModalTitle').innerText = 'Редагування пункту КТП';
+        document.getElementById('planItemId').value = btn.dataset.id || '';
+        document.getElementById('planItemOrder').value = btn.dataset.order || 1;
+        document.getElementById('planItemHours').value = btn.dataset.hours || 1;
+        document.getElementById('planItemDate').value = btn.dataset.date || '';
+        document.getElementById('planItemType').value = btn.dataset.type || 'LESSON';
+        document.getElementById('planItemTopic').value = btn.dataset.topic || '';
+        document.getElementById('planItemHomework').value = btn.dataset.homework || '';
+        document.getElementById('planItemNotes').value = btn.dataset.notes || '';
+        new bootstrap.Modal(document.getElementById('planItemModal')).show();
+    }
+</script>
+</body>
+</html>

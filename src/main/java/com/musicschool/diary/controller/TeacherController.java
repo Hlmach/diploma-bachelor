@@ -11,9 +11,11 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -22,36 +24,48 @@ import java.util.stream.Collectors;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.data.domain.Sort;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseBody;
 
-import com.musicschool.diary.dto.StudentPerformanceDTO;
+import com.musicschool.diary.entity.AcademicTerm;
+import com.musicschool.diary.entity.AcademicYear;
 import com.musicschool.diary.entity.Enrollment;
 import com.musicschool.diary.entity.LessonRecord;
 import com.musicschool.diary.entity.LessonSession;
 import com.musicschool.diary.entity.ScheduleSlot;
 import com.musicschool.diary.entity.School;
+import com.musicschool.diary.entity.SchoolLessonType;
 import com.musicschool.diary.entity.StudyGroup;
 import com.musicschool.diary.entity.TeacherSubstitution;
 import com.musicschool.diary.entity.User;
+import com.musicschool.diary.repository.AcademicYearRepository;
 import com.musicschool.diary.repository.EnrollmentRepository;
 import com.musicschool.diary.repository.LessonRecordRepository;
 import com.musicschool.diary.repository.LessonSessionRepository;
 import com.musicschool.diary.repository.ScheduleSlotRepository;
+import com.musicschool.diary.repository.SchoolLessonTypeRepository;
 import com.musicschool.diary.repository.StudyGroupRepository;
 import com.musicschool.diary.repository.TeacherSubstitutionRepository;
 import com.musicschool.diary.repository.UserRepository;
+import com.musicschool.diary.service.AcademicCalendarService;
 
 import jakarta.servlet.http.HttpSession;
 
 @Controller
 @RequestMapping("/teacher")
 public class TeacherController {
+
+    private static final Set<String> ABSENCE_CODES = Set.of("Н", "ХВ", "ПП");
+    private static final Set<String> NUS_LEVELS = Set.of("В", "Д", "С", "П");
 
     private static final Comparator<Enrollment> ENROLLMENT_JOURNAL_COMPARATOR = Comparator
             .comparingInt(Enrollment::getJournalOrder)
@@ -67,6 +81,9 @@ public class TeacherController {
     private final UserRepository userRepo;
     private final TeacherSubstitutionRepository substitutionRepo;
     private final ScheduleSlotRepository scheduleSlotRepo;
+    private final AcademicCalendarService academicCalendarService;
+    private final AcademicYearRepository academicYearRepo;
+    private final SchoolLessonTypeRepository lessonTypeRepo;
     private final RabbitTemplate rabbitTemplate;
 
     public TeacherController(EnrollmentRepository enrollmentRepo,
@@ -76,6 +93,9 @@ public class TeacherController {
                              UserRepository userRepo,
                              TeacherSubstitutionRepository substitutionRepo,
                              ScheduleSlotRepository scheduleSlotRepo,
+                             AcademicCalendarService academicCalendarService,
+                             AcademicYearRepository academicYearRepo,
+                             SchoolLessonTypeRepository lessonTypeRepo,
                              RabbitTemplate rabbitTemplate) {
         this.enrollmentRepo = enrollmentRepo;
         this.sessionRepo = sessionRepo;
@@ -84,6 +104,9 @@ public class TeacherController {
         this.userRepo = userRepo;
         this.substitutionRepo = substitutionRepo;
         this.scheduleSlotRepo = scheduleSlotRepo;
+        this.academicCalendarService = academicCalendarService;
+        this.academicYearRepo = academicYearRepo;
+        this.lessonTypeRepo = lessonTypeRepo;
         this.rabbitTemplate = rabbitTemplate;
     }
 
@@ -133,6 +156,42 @@ public class TeacherController {
             }
         }
         return teacher != null ? teacher.getSchool() : null;
+    }
+
+    private List<User> resolveRosterForEnrollment(Enrollment enrollment) {
+        if (enrollment == null) {
+            return Collections.emptyList();
+        }
+        if (enrollment.isGroupEnrollment() && enrollment.getStudyGroup() != null) {
+            StudyGroup groupWithStudents = groupRepo.findByIdWithStudents(enrollment.getStudyGroup().getId())
+                    .orElse(enrollment.getStudyGroup());
+            List<User> onsite = new ArrayList<>(groupWithStudents.getOnsiteStudents());
+            onsite.sort(Comparator.comparing(User::getFullName, String.CASE_INSENSITIVE_ORDER));
+            return onsite;
+        }
+        if (enrollment.getStudent() != null) {
+            return List.of(enrollment.getStudent());
+        }
+        return Collections.emptyList();
+    }
+
+    private List<SchoolLessonType> getSchoolLessonTypes(School school) {
+        if (school == null || school.getId() == null) {
+            return Collections.emptyList();
+        }
+        return lessonTypeRepo.findAll().stream()
+                .filter(lt -> lt.getSchool() != null && Objects.equals(lt.getSchool().getId(), school.getId()))
+                .sorted(Comparator.comparing(SchoolLessonType::getId))
+                .collect(Collectors.toList());
+    }
+
+    private boolean isSummaryLessonType(School school, String lessonTypeCode) {
+        if (school == null || lessonTypeCode == null || lessonTypeCode.isBlank()) {
+            return false;
+        }
+        return getSchoolLessonTypes(school).stream()
+                .anyMatch(lt -> lessonTypeCode.equalsIgnoreCase(lt.getCode())
+                        && Boolean.TRUE.equals(lt.getIsSummary()));
     }
 
     @PostMapping("/lesson/delete")
@@ -222,12 +281,14 @@ public class TeacherController {
         return "redirect:/teacher/dashboard?enrollmentId=" + enrollmentId;
     }
 
+    // =========================================================================
+    // ЕЛЕКТРОННИЙ КЛАСНИЙ / ПРЕДМЕТНИЙ ЖУРНАЛ (ДВОСТОРОННЯ МАТРИЦЯ + AJAX)
+    // =========================================================================
+
     @GetMapping("/gradebook")
     public String gradebook(
             @RequestParam(required = false) Integer enrollmentId,
-            @RequestParam(defaultValue = "ALL") String scope,
-            @RequestParam(defaultValue = "name") String sort,
-            @RequestParam(defaultValue = "asc") String dir,
+            @RequestParam(required = false) Integer termId,
             HttpSession session,
             Model model) {
 
@@ -236,126 +297,896 @@ public class TeacherController {
             return "redirect:/login";
         }
 
+        LocalDate today = LocalDate.now();
         model.addAttribute("teacherName", user.getFullName());
         model.addAttribute("currentTeacherId", user.getId());
 
         List<Enrollment> ownEnrollments = new ArrayList<>(enrollmentRepo.findByTeacherId(user.getId()));
         ownEnrollments.sort(ENROLLMENT_JOURNAL_COMPARATOR);
 
-        List<TeacherSubstitution> activeSubstitutions =
-                substitutionRepo.findActiveForSubstituteTeacher(user.getId(), LocalDate.now());
+        List<TeacherSubstitution> semesterSubstitutions = substitutionRepo.findActiveForSubstitutesInRange(
+                user.getId(), today.minusMonths(5), today.plusMonths(5));
 
-        List<Enrollment> substituteEnrollments = activeSubstitutions.stream()
-                .map(TeacherSubstitution::getEnrollment)
-                .filter(Objects::nonNull)
-                .filter(en -> !isOriginalTeacher(en, user))
-                .sorted(ENROLLMENT_JOURNAL_COMPARATOR)
+        List<TeacherSubstitution> todaySubstitutions = semesterSubstitutions.stream()
+                .filter(s -> s.getStartDate() != null && s.getEndDate() != null
+                        && !today.isBefore(s.getStartDate()) && !today.isAfter(s.getEndDate()))
                 .collect(Collectors.toList());
 
-        List<Integer> substituteEnrollmentIds = substituteEnrollments.stream()
-                .map(Enrollment::getId)
-                .filter(Objects::nonNull)
-                .collect(Collectors.toList());
+        Map<Integer, Enrollment> substituteEnrollmentMap = new LinkedHashMap<>();
+        for (TeacherSubstitution sub : semesterSubstitutions) {
+            Enrollment en = sub.getEnrollment();
+            if (en != null && en.getId() != null && !isOriginalTeacher(en, user)) {
+                substituteEnrollmentMap.putIfAbsent(en.getId(), en);
+            }
+        }
+        List<Enrollment> substituteEnrollments = new ArrayList<>(substituteEnrollmentMap.values());
+        substituteEnrollments.sort(ENROLLMENT_JOURNAL_COMPARATOR);
 
+        if (enrollmentId == null) {
+            if (!ownEnrollments.isEmpty()) {
+                enrollmentId = ownEnrollments.get(0).getId();
+            } else if (!substituteEnrollments.isEmpty()) {
+                enrollmentId = substituteEnrollments.get(0).getId();
+            }
+        }
+
+        Enrollment selectedEnrollment = (enrollmentId != null)
+                ? enrollmentRepo.findById(enrollmentId).orElse(null)
+                : null;
+
+        boolean isOriginal = isOriginalTeacher(selectedEnrollment, user);
+        List<TeacherSubstitution> enrollmentSubstitutions = Collections.emptyList();
+        if (selectedEnrollment != null && !isOriginal) {
+            final Integer targetEnId = selectedEnrollment.getId();
+            enrollmentSubstitutions = semesterSubstitutions.stream()
+                    .filter(s -> s.getEnrollment() != null && Objects.equals(s.getEnrollment().getId(), targetEnId))
+                    .collect(Collectors.toList());
+            if (enrollmentSubstitutions.isEmpty()) {
+                return "redirect:/teacher/gradebook?error=access_denied";
+            }
+        }
+
+        School school = resolveTeacherSchool(user, ownEnrollments, substituteEnrollments, selectedEnrollment);
+        model.addAttribute("school", school);
         model.addAttribute("ownEnrollments", ownEnrollments);
         model.addAttribute("substituteEnrollments", substituteEnrollments);
-        model.addAttribute("substituteEnrollmentIds", substituteEnrollmentIds);
-        model.addAttribute("activeSubstitutions", activeSubstitutions);
-        model.addAttribute("school", resolveTeacherSchool(user, ownEnrollments, substituteEnrollments, null));
-        model.addAttribute("selectedEnrollmentId", enrollmentId);
-        model.addAttribute("scope", scope);
-
-        Map<Integer, Enrollment> combinedEnrollmentsMap = new LinkedHashMap<>();
-        String normalizedScope = scope != null ? scope.toUpperCase() : "ALL";
-
-        if (!"SUBSTITUTE".equals(normalizedScope)) {
-            for (Enrollment en : ownEnrollments) {
-                if (en != null && en.getId() != null) {
-                    combinedEnrollmentsMap.put(en.getId(), en);
-                }
-            }
-        }
-        if (!"OWN".equals(normalizedScope)) {
-            for (Enrollment en : substituteEnrollments) {
-                if (en != null && en.getId() != null) {
-                    combinedEnrollmentsMap.putIfAbsent(en.getId(), en);
-                }
-            }
-        }
-
-        List<StudentPerformanceDTO> gradebook = new ArrayList<>();
-
-        for (Enrollment en : combinedEnrollmentsMap.values()) {
-            if (enrollmentId != null && !Objects.equals(en.getId(), enrollmentId)) {
-                continue;
-            }
-
-            List<LessonRecord> records = recordRepo.findByEnrollmentIdOrderByLessonDateDesc(en.getId());
-            List<LessonSession> sessions = sessionRepo.findByEnrollmentIdOrderByLessonDateDesc(en.getId());
-
-            double avg = records.stream()
-                    .filter(r -> r.getGrade() != null)
-                    .mapToInt(LessonRecord::getGrade)
-                    .average()
-                    .orElse(0.0);
-
-            String color = "secondary";
-            if (avg >= 10) color = "success";
-            else if (avg >= 7) color = "primary";
-            else if (avg >= 4) color = "warning";
-            else if (avg > 0) color = "danger";
-
-            List<Integer> allGrades = records.stream()
-                    .filter(r -> r.getGrade() != null)
-                    .map(LessonRecord::getGrade)
-                    .collect(Collectors.toList());
-            Collections.reverse(allGrades);
-
-            long presentCount = records.stream().filter(r -> Boolean.TRUE.equals(r.getIsPresent())).count();
-            int attendancePct = (!records.isEmpty()) ? (int) ((presentCount * 100) / records.size()) : 0;
-
-            boolean isSub = !isOriginalTeacher(en, user);
-            String targetLabel = (isSub ? "[Заміна] " : "") + (en.isGroupEnrollment()
-                    ? "[Група] " + en.getStudyGroup().getName()
-                    : en.getTargetDisplayName());
-
-            String subjectLabel = isSub && en.getTeacher() != null
-                    ? en.getSubject().getName() + " (осн. " + en.getTeacher().getFullName() + ")"
-                    : en.getSubject().getName();
-
-            gradebook.add(new StudentPerformanceDTO(
-                    en.getId(),
-                    targetLabel,
-                    subjectLabel,
-                    String.format("%.1f", avg),
-                    color,
-                    sessions.size(),
-                    allGrades,
-                    attendancePct
-            ));
-        }
-
-        Comparator<StudentPerformanceDTO> comparator = switch (sort) {
-            case "attendance" -> Comparator.comparingInt(StudentPerformanceDTO::getAttendancePct);
-            case "grade" -> Comparator.comparingDouble(dto ->
-                    Double.parseDouble(dto.getAverageGrade().replace(',', '.'))
-            );
-            default -> Comparator.comparing(StudentPerformanceDTO::getStudentName);
-        };
-
-        if ("desc".equalsIgnoreCase(dir)) {
-            comparator = comparator.reversed();
-        }
-        gradebook.sort(comparator);
-
-        model.addAttribute("gradebook", gradebook);
+        model.addAttribute("activeSubstitutions", todaySubstitutions);
+        model.addAttribute("enrollmentSubstitutions", enrollmentSubstitutions);
+        model.addAttribute("selectedEnrollment", selectedEnrollment);
+        model.addAttribute("selectedEnrollmentId", selectedEnrollment != null ? selectedEnrollment.getId() : null);
+        model.addAttribute("isSubstituteMode", selectedEnrollment != null && !isOriginal);
         model.addAttribute("curatedGroups", groupRepo.findByCuratorIdAndIsActiveTrue(user.getId()));
-        model.addAttribute("sortField", sort);
-        model.addAttribute("sortDir", dir);
-        model.addAttribute("reverseSortDir", dir.equals("asc") ? "desc" : "asc");
+
+        AcademicYear activeYear = (school != null && school.getId() != null)
+                ? academicYearRepo.findActiveWithTerms(school.getId()).orElse(null)
+                : null;
+        List<AcademicTerm> terms = (activeYear != null && activeYear.getTerms() != null)
+                ? activeYear.getTerms().stream()
+                    .sorted(Comparator.comparing(AcademicTerm::getTermNumber, Comparator.nullsLast(Comparator.naturalOrder())))
+                    .collect(Collectors.toList())
+                : Collections.emptyList();
+
+        AcademicTerm selectedTerm = null;
+        if (!terms.isEmpty()) {
+            if (termId != null) {
+                selectedTerm = terms.stream()
+                        .filter(t -> Objects.equals(t.getId(), termId))
+                        .findFirst()
+                        .orElse(null);
+            } else {
+                selectedTerm = terms.stream()
+                        .filter(t -> t.getStartDate() != null && t.getEndDate() != null
+                                && !today.isBefore(t.getStartDate()) && !today.isAfter(t.getEndDate()))
+                        .findFirst()
+                        .orElse(terms.get(0));
+            }
+        }
+
+        model.addAttribute("activeYear", activeYear);
+        model.addAttribute("terms", terms);
+        model.addAttribute("selectedTerm", selectedTerm);
+        model.addAttribute("selectedTermId", selectedTerm != null ? selectedTerm.getId() : null);
+
+        List<SchoolLessonType> schoolLessonTypes = getSchoolLessonTypes(school);
+        Map<String, SchoolLessonType> lessonTypeByCode = new LinkedHashMap<>();
+        for (SchoolLessonType lt : schoolLessonTypes) {
+            if (lt.getCode() != null) {
+                lessonTypeByCode.put(lt.getCode(), lt);
+            }
+        }
+        model.addAttribute("gradebookLessonTypes", schoolLessonTypes);
+        model.addAttribute("lessonTypeByCode", lessonTypeByCode);
+
+        if (selectedEnrollment == null) {
+            model.addAttribute("rosterStudents", Collections.emptyList());
+            model.addAttribute("journalSessions", Collections.emptyList());
+            model.addAttribute("editableSessionIds", Collections.emptySet());
+            model.addAttribute("cellDisplayMap", Collections.emptyMap());
+            model.addAttribute("studentWeightedAvgMap", Collections.emptyMap());
+            model.addAttribute("studentAttendancePctMap", Collections.emptyMap());
+            model.addAttribute("isElementaryNus", false);
+            model.addAttribute("individualStudentsCount", 0);
+            model.addAttribute("hasScheduleSlots", false);
+            return "teacher-gradebook";
+        }
+
+        boolean isElementaryNus = false;
+        int individualStudentsCount = 0;
+        if (selectedEnrollment.isGroupEnrollment() && selectedEnrollment.getStudyGroup() != null) {
+            StudyGroup sg = groupRepo.findByIdWithStudents(selectedEnrollment.getStudyGroup().getId())
+                    .orElse(selectedEnrollment.getStudyGroup());
+            Integer gl = sg.getGradeLevel();
+            isElementaryNus = (gl != null && gl >= 1 && gl <= 4);
+            individualStudentsCount = sg.getIndividualStudents().size();
+        }
+        model.addAttribute("isElementaryNus", isElementaryNus);
+        model.addAttribute("individualStudentsCount", individualStudentsCount);
+
+        List<ScheduleSlot> activeSlots = scheduleSlotRepo.findActiveByEnrollmentIdsWithDetails(List.of(selectedEnrollment.getId()));
+        model.addAttribute("hasScheduleSlots", !activeSlots.isEmpty());
+
+        List<User> rosterStudents = resolveRosterForEnrollment(selectedEnrollment);
+        model.addAttribute("rosterStudents", rosterStudents);
+
+        List<LessonSession> allSessions = sessionRepo.findSessionsWithFilters(
+                selectedEnrollment.getId(),
+                null,
+                null,
+                null,
+                Sort.by(Sort.Direction.ASC, "lessonDate", "id"));
+
+        final AcademicTerm filterTerm = selectedTerm;
+        List<LessonSession> journalSessions = allSessions.stream()
+                .filter(s -> {
+                    if (filterTerm == null || s.getLessonDate() == null) {
+                        return true;
+                    }
+                    LocalDate d = s.getLessonDate().toLocalDate();
+                    return !d.isBefore(filterTerm.getStartDate()) && !d.isAfter(filterTerm.getEndDate());
+                })
+                .collect(Collectors.toList());
+
+        Set<Integer> editableSessionIds = new HashSet<>();
+        Map<String, String> cellDisplayMap = new HashMap<>();
+
+        for (LessonSession ls : journalSessions) {
+            LocalDate d = ls.getLessonDate() != null ? ls.getLessonDate().toLocalDate() : today;
+            boolean canEditCol = isOriginal || enrollmentSubstitutions.stream()
+                    .anyMatch(sub -> sub.getStartDate() != null && sub.getEndDate() != null
+                            && !d.isBefore(sub.getStartDate()) && !d.isAfter(sub.getEndDate()));
+            if (canEditCol && ls.getId() != null) {
+                editableSessionIds.add(ls.getId());
+            }
+
+            if (ls.getRecords() != null) {
+                for (LessonRecord rec : ls.getRecords()) {
+                    if (rec.getStudent() == null || rec.getStudent().getId() == null || ls.getId() == null) {
+                        continue;
+                    }
+                    String key = rec.getStudent().getId() + "_" + ls.getId();
+                    cellDisplayMap.put(key, formatRecordDisplayValue(rec));
+                }
+            }
+        }
+
+        Map<Integer, String> studentWeightedAvgMap = new HashMap<>();
+        Map<Integer, Integer> studentAttendancePctMap = new HashMap<>();
+
+        for (User st : rosterStudents) {
+            double weightedSum = 0.0;
+            double totalWeight = 0.0;
+            int totalMarked = 0;
+            int presentCount = 0;
+
+            for (LessonSession ls : journalSessions) {
+                SchoolLessonType lt = lessonTypeByCode.get(ls.getLessonType());
+                boolean isSummaryCol = (lt != null && Boolean.TRUE.equals(lt.getIsSummary()));
+                double weight = (lt != null && lt.getWeight() != null && lt.getWeight() > 0) ? lt.getWeight() : 1.0;
+
+                LessonRecord rec = (ls.getRecords() != null)
+                        ? ls.getRecords().stream()
+                            .filter(r -> r.getStudent() != null && Objects.equals(r.getStudent().getId(), st.getId()))
+                            .findFirst()
+                            .orElse(null)
+                        : null;
+
+                if (rec != null) {
+                    if (!isSummaryCol) {
+                        totalMarked++;
+                        if (Boolean.TRUE.equals(rec.getIsPresent())) {
+                            presentCount++;
+                        }
+                    }
+                    if (!isSummaryCol && rec.getGrade() != null && rec.getGrade() > 0) {
+                        weightedSum += rec.getGrade() * weight;
+                        totalWeight += weight;
+                    }
+                }
+            }
+
+            String avgStr = (totalWeight > 0)
+                    ? String.format(Locale.US, "%.1f", weightedSum / totalWeight)
+                    : "—";
+            int attPct = (totalMarked > 0) ? (int) Math.round((presentCount * 100.0) / totalMarked) : 100;
+
+            studentWeightedAvgMap.put(st.getId(), avgStr);
+            studentAttendancePctMap.put(st.getId(), attPct);
+        }
+
+        model.addAttribute("journalSessions", journalSessions);
+        model.addAttribute("editableSessionIds", editableSessionIds);
+        model.addAttribute("cellDisplayMap", cellDisplayMap);
+        model.addAttribute("studentWeightedAvgMap", studentWeightedAvgMap);
+        model.addAttribute("studentAttendancePctMap", studentAttendancePctMap);
 
         return "teacher-gradebook";
     }
+
+    private String formatRecordDisplayValue(LessonRecord rec) {
+        if (rec == null) {
+            return "";
+        }
+        String comment = rec.getTeacherComment() != null ? rec.getTeacherComment().trim().toUpperCase(Locale.ROOT) : "";
+        if (Boolean.FALSE.equals(rec.getIsPresent())) {
+            return ABSENCE_CODES.contains(comment) ? comment : "Н";
+        }
+        if (NUS_LEVELS.contains(comment)) {
+            return comment;
+        }
+        if (rec.getGrade() != null && rec.getGrade() > 0) {
+            return String.valueOf(rec.getGrade());
+        }
+        return "";
+    }
+
+    @PostMapping("/gradebook/generate-sessions")
+    @Transactional
+    public String generateSessionsFromSchedule(
+            @RequestParam Integer enrollmentId,
+            @RequestParam(required = false) Integer termId,
+            @RequestParam(defaultValue = "TERM") String rangeMode,
+            HttpSession session) {
+
+        User teacher = (User) session.getAttribute("user");
+        if (teacher == null || !"TEACHER".equals(teacher.getRole())) {
+            return "redirect:/login";
+        }
+
+        Enrollment enrollment = enrollmentRepo.findById(enrollmentId).orElse(null);
+        if (enrollment == null || !isOriginalTeacher(enrollment, teacher)) {
+            return "redirect:/teacher/gradebook?enrollmentId=" + enrollmentId + "&error=access_denied";
+        }
+
+        School school = enrollment.getSchool();
+        if (school == null || school.getId() == null) {
+            return "redirect:/teacher/gradebook?enrollmentId=" + enrollmentId;
+        }
+
+        AcademicYear activeYear = academicYearRepo.findActiveWithTerms(school.getId()).orElse(null);
+        AcademicTerm selectedTerm = null;
+        if (activeYear != null && activeYear.getTerms() != null) {
+            if (termId != null) {
+                selectedTerm = activeYear.getTerms().stream()
+                        .filter(t -> Objects.equals(t.getId(), termId))
+                        .findFirst()
+                        .orElse(null);
+            }
+            if (selectedTerm == null) {
+                LocalDate today = LocalDate.now();
+                selectedTerm = activeYear.getTerms().stream()
+                        .filter(t -> t.getStartDate() != null && t.getEndDate() != null
+                                && !today.isBefore(t.getStartDate()) && !today.isAfter(t.getEndDate()))
+                        .findFirst()
+                        .orElse(activeYear.getTerms().isEmpty() ? null : activeYear.getTerms().get(0));
+            }
+        }
+
+        LocalDate startDate;
+        LocalDate endDate;
+        if ("MONTH".equalsIgnoreCase(rangeMode)) {
+            LocalDate now = LocalDate.now();
+            startDate = now.withDayOfMonth(1);
+            endDate = now.with(TemporalAdjusters.lastDayOfMonth());
+        } else if (selectedTerm != null) {
+            startDate = selectedTerm.getStartDate();
+            endDate = selectedTerm.getEndDate();
+        } else if (school.getSemesterStartDate() != null && school.getSemesterEndDate() != null) {
+            startDate = school.getSemesterStartDate();
+            endDate = school.getSemesterEndDate();
+        } else {
+            LocalDate now = LocalDate.now();
+            startDate = now.withDayOfMonth(1);
+            endDate = now.plusMonths(1);
+        }
+
+        List<ScheduleSlot> slots = scheduleSlotRepo.findActiveByEnrollmentIdsWithDetails(List.of(enrollmentId));
+        if (slots.isEmpty()) {
+            return "redirect:/teacher/gradebook?enrollmentId=" + enrollmentId
+                    + (termId != null ? "&termId=" + termId : "")
+                    + "&msg=no_slots";
+        }
+
+        List<LessonSession> existingSessions = sessionRepo.findByEnrollmentIdOrderByLessonDateDesc(enrollmentId);
+        Set<String> existingDateTimeKeys = existingSessions.stream()
+                .filter(s -> s.getLessonDate() != null)
+                .map(s -> s.getLessonDate().toLocalDate() + "_" + s.getLessonDate().toLocalTime().withSecond(0).withNano(0))
+                .collect(Collectors.toSet());
+
+        List<User> roster = resolveRosterForEnrollment(enrollment);
+        StudyGroup group = enrollment.getStudyGroup();
+        int createdCount = 0;
+
+        for (LocalDate d = startDate; !d.isAfter(endDate); d = d.plusDays(1)) {
+            if (academicCalendarService.isLessonHiddenOnDate(school.getId(), d, group)) {
+                continue;
+            }
+            for (ScheduleSlot slot : slots) {
+                if (!slot.isActiveOnDate(d)) {
+                    continue;
+                }
+                LocalTime time = (slot.getStartTime() != null)
+                        ? slot.getStartTime().withSecond(0).withNano(0)
+                        : LocalTime.of(8, 30);
+                String key = d + "_" + time;
+                if (existingDateTimeKeys.contains(key)) {
+                    continue;
+                }
+
+                LessonSession ls = new LessonSession();
+                ls.setEnrollment(enrollment);
+                ls.setConductedByTeacher(teacher);
+                ls.setLessonDate(LocalDateTime.of(d, time));
+                ls.setLessonType(slot.getLessonType() != null && !slot.getLessonType().isBlank()
+                        ? slot.getLessonType()
+                        : "LESSON");
+                ls.setTopic("");
+                ls.setHomework("");
+
+                for (User student : roster) {
+                    LessonRecord rec = new LessonRecord();
+                    rec.setStudent(student);
+                    rec.setIsPresent(true);
+                    rec.setGrade(null);
+                    ls.addRecord(rec);
+                }
+
+                sessionRepo.save(ls);
+                existingDateTimeKeys.add(key);
+                createdCount++;
+            }
+        }
+
+        if (createdCount > 0) {
+            String auditMsg = String.format("Вчитель %s згенерував %d дат журналу з розкладу для «%s» (%s).",
+                    teacher.getFullName(), createdCount, enrollment.getTargetDisplayName(), enrollment.getSubject().getName());
+            rabbitTemplate.convertAndSend("admin-audit-queue", auditMsg);
+        }
+
+        return "redirect:/teacher/gradebook?enrollmentId=" + enrollmentId
+                + (selectedTerm != null ? "&termId=" + selectedTerm.getId() : "")
+                + "&generated=" + createdCount;
+    }
+
+    @PostMapping("/gradebook/session/create")
+    @Transactional
+    public String createGradebookColumn(
+            @RequestParam Integer enrollmentId,
+            @RequestParam(required = false) Integer termId,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate sessionDate,
+            @RequestParam(defaultValue = "08:30") String sessionTime,
+            @RequestParam(defaultValue = "LESSON") String lessonType,
+            @RequestParam(required = false) String topic,
+            @RequestParam(required = false) String homework,
+            HttpSession session) {
+
+        User teacher = (User) session.getAttribute("user");
+        if (teacher == null || !"TEACHER".equals(teacher.getRole())) {
+            return "redirect:/login";
+        }
+
+        Enrollment enrollment = enrollmentRepo.findById(enrollmentId).orElseThrow();
+        if (!canAccessEnrollmentOnDate(enrollment, teacher, sessionDate)) {
+            return "redirect:/teacher/gradebook?enrollmentId=" + enrollmentId + "&error=access_denied";
+        }
+
+        LocalTime parsedTime;
+        try {
+            parsedTime = LocalTime.parse(sessionTime);
+        } catch (Exception ex) {
+            parsedTime = LocalTime.of(8, 30);
+        }
+
+        LessonSession ls = new LessonSession();
+        ls.setEnrollment(enrollment);
+        ls.setConductedByTeacher(teacher);
+        ls.setLessonDate(LocalDateTime.of(sessionDate, parsedTime));
+        ls.setLessonType(lessonType);
+        ls.setTopic(topic != null ? topic.trim() : "");
+        ls.setHomework(homework != null ? homework.trim() : "");
+
+        for (User student : resolveRosterForEnrollment(enrollment)) {
+            LessonRecord rec = new LessonRecord();
+            rec.setStudent(student);
+            rec.setIsPresent(true);
+            rec.setGrade(null);
+            ls.addRecord(rec);
+        }
+
+        sessionRepo.save(ls);
+
+        return "redirect:/teacher/gradebook?enrollmentId=" + enrollmentId
+                + (termId != null ? "&termId=" + termId : "");
+    }
+
+    @PostMapping("/gradebook/record/save")
+    @ResponseBody
+    @Transactional
+    public ResponseEntity<Map<String, Object>> saveGradebookCellAjax(
+            @RequestBody Map<String, Object> payload,
+            HttpSession session) {
+
+        User teacher = (User) session.getAttribute("user");
+        if (teacher == null || !"TEACHER".equals(teacher.getRole())) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("ok", false, "error", "Сесія завершена"));
+        }
+
+        Integer sessionId = parseInteger(payload.get("sessionId"));
+        Integer studentId = parseInteger(payload.get("studentId"));
+        String rawValue = payload.get("value") != null ? String.valueOf(payload.get("value")).trim().toUpperCase(Locale.ROOT) : "";
+
+        if (sessionId == null || studentId == null) {
+            return ResponseEntity.badRequest().body(Map.of("ok", false, "error", "Некоректні параметри комірки"));
+        }
+
+        LessonSession lessonSession = sessionRepo.findByIdWithRecords(sessionId).orElse(null);
+        if (lessonSession == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("ok", false, "error", "Колонку уроку не знайдено"));
+        }
+
+        Enrollment enrollment = lessonSession.getEnrollment();
+        LocalDate checkDate = lessonSession.getLessonDate() != null
+                ? lessonSession.getLessonDate().toLocalDate()
+                : LocalDate.now();
+
+        if (!canAccessEnrollmentOnDate(enrollment, teacher, checkDate)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("ok", false, "error", "Немає доступу до редагування цієї дати"));
+        }
+
+        User student = userRepo.findById(studentId).orElse(null);
+        if (student == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("ok", false, "error", "Учня не знайдено"));
+        }
+
+        boolean isSummaryCol = isSummaryLessonType(enrollment.getSchool(), lessonSession.getLessonType());
+        int maxGrade = (enrollment.getSchool() != null && enrollment.getSchool().getMaxGrade() != null)
+                ? enrollment.getSchool().getMaxGrade()
+                : 12;
+
+        LessonRecord record = lessonSession.getRecords().stream()
+                .filter(r -> r.getStudent() != null && Objects.equals(r.getStudent().getId(), studentId))
+                .findFirst()
+                .orElseGet(() -> {
+                    LessonRecord created = new LessonRecord();
+                    created.setStudent(student);
+                    created.setIsPresent(true);
+                    lessonSession.addRecord(created);
+                    return created;
+                });
+
+        String oldDisplay = formatRecordDisplayValue(record);
+
+        if (rawValue.isEmpty()) {
+            record.setGrade(null);
+            record.setIsPresent(true);
+            record.setTeacherComment(null);
+        } else if (ABSENCE_CODES.contains(rawValue) || "H".equals(rawValue)) {
+            if (isSummaryCol) {
+                return ResponseEntity.badRequest().body(Map.of(
+                        "ok", false,
+                        "error", "У підсумковій колонці не можна ставити позначку відсутності (Н, ХВ, ПП)"));
+            }
+            String normalizedAbs = "H".equals(rawValue) ? "Н" : rawValue;
+            record.setGrade(null);
+            record.setIsPresent(false);
+            record.setTeacherComment(normalizedAbs);
+        } else if (NUS_LEVELS.contains(rawValue)) {
+            record.setGrade(null);
+            record.setIsPresent(true);
+            record.setTeacherComment(rawValue);
+        } else {
+            int numericGrade;
+            try {
+                numericGrade = Integer.parseInt(rawValue);
+            } catch (NumberFormatException ex) {
+                return ResponseEntity.badRequest().body(Map.of(
+                        "ok", false,
+                        "error", "Допустимі значення: 1–" + maxGrade + (isSummaryCol ? "" : ", Н, ХВ, ПП") + " або В, Д, С, П"));
+            }
+            if (numericGrade < 1 || numericGrade > maxGrade) {
+                return ResponseEntity.badRequest().body(Map.of(
+                        "ok", false,
+                        "error", "Оцінка повинна бути в межах від 1 до " + maxGrade));
+            }
+            record.setGrade(numericGrade);
+            record.setIsPresent(true);
+            record.setTeacherComment(null);
+        }
+
+        if (lessonSession.getConductedByTeacher() == null) {
+            lessonSession.setConductedByTeacher(teacher);
+        }
+        sessionRepo.save(lessonSession);
+
+        String newDisplay = formatRecordDisplayValue(record);
+        if (!Objects.equals(oldDisplay, newDisplay)) {
+            boolean isSubstitute = !isOriginalTeacher(enrollment, teacher);
+            String subNote = isSubstitute ? " (на заміні вчителя " + enrollment.getTeacherDisplayName() + ")" : "";
+            String dateStr = lessonSession.getLessonDate() != null
+                    ? lessonSession.getLessonDate().format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
+                    : "";
+            String auditMsg = String.format("Журнал [%s, %s, %s]: вчитель %s%s змінив запис для %s: «%s» -> «%s».",
+                    enrollment.getTargetDisplayName(),
+                    enrollment.getSubject().getName(),
+                    dateStr,
+                    teacher.getFullName(),
+                    subNote,
+                    student.getFullName(),
+                    oldDisplay.isEmpty() ? "порожньо" : oldDisplay,
+                    newDisplay.isEmpty() ? "порожньо" : newDisplay);
+            rabbitTemplate.convertAndSend("admin-audit-queue", auditMsg);
+
+            if (record.getGrade() != null && !Objects.equals(oldDisplay, newDisplay)) {
+                String studentMsg = String.format("Вчитель %s%s виставив вам оцінку %d з предмету «%s» (%s).",
+                        teacher.getFullName(), isSubstitute ? " (заміна)" : "",
+                        record.getGrade(), enrollment.getSubject().getName(), dateStr);
+                rabbitTemplate.convertAndSend("student-notifications-queue", student.getId() + ":" + studentMsg);
+            }
+        }
+
+        return ResponseEntity.ok(Map.of(
+                "ok", true,
+                "displayValue", newDisplay,
+                "isPresent", Boolean.TRUE.equals(record.getIsPresent()),
+                "grade", record.getGrade() != null ? record.getGrade() : 0
+        ));
+    }
+
+    @PostMapping("/gradebook/session/update")
+    @ResponseBody
+    @Transactional
+    public ResponseEntity<Map<String, Object>> updateGradebookSessionAjax(
+            @RequestBody Map<String, Object> payload,
+            HttpSession session) {
+
+        User teacher = (User) session.getAttribute("user");
+        if (teacher == null || !"TEACHER".equals(teacher.getRole())) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("ok", false, "error", "Сесія завершена"));
+        }
+
+        Integer sessionId = parseInteger(payload.get("sessionId"));
+        if (sessionId == null) {
+            return ResponseEntity.badRequest().body(Map.of("ok", false, "error", "Не вказано ID уроку"));
+        }
+
+        LessonSession lessonSession = sessionRepo.findById(sessionId).orElse(null);
+        if (lessonSession == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("ok", false, "error", "Урок не знайдено"));
+        }
+
+        Enrollment enrollment = lessonSession.getEnrollment();
+        LocalDate checkDate = lessonSession.getLessonDate() != null
+                ? lessonSession.getLessonDate().toLocalDate()
+                : LocalDate.now();
+
+        if (!canAccessEnrollmentOnDate(enrollment, teacher, checkDate)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("ok", false, "error", "Немає доступу до редагування цієї дати"));
+        }
+
+        if (payload.containsKey("lessonType") && payload.get("lessonType") != null) {
+            lessonSession.setLessonType(String.valueOf(payload.get("lessonType")).trim());
+        }
+        if (payload.containsKey("topic")) {
+            Object t = payload.get("topic");
+            lessonSession.setTopic(t != null ? String.valueOf(t).trim() : "");
+        }
+        if (payload.containsKey("homework")) {
+            Object hw = payload.get("homework");
+            lessonSession.setHomework(hw != null ? String.valueOf(hw).trim() : "");
+        }
+        if (payload.containsKey("lessonDate") && payload.get("lessonDate") != null) {
+            String dateStr = String.valueOf(payload.get("lessonDate")).trim();
+            if (!dateStr.isEmpty()) {
+                LocalDate newDate = LocalDate.parse(dateStr);
+                if (!canAccessEnrollmentOnDate(enrollment, teacher, newDate)) {
+                    return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                            .body(Map.of("ok", false, "error", "Нова дата виходить за межі доступу"));
+                }
+                LocalTime oldTime = lessonSession.getLessonDate() != null
+                        ? lessonSession.getLessonDate().toLocalTime()
+                        : LocalTime.of(8, 30);
+                lessonSession.setLessonDate(LocalDateTime.of(newDate, oldTime));
+            }
+        }
+
+        if (lessonSession.getConductedByTeacher() == null) {
+            lessonSession.setConductedByTeacher(teacher);
+        }
+        sessionRepo.save(lessonSession);
+
+        return ResponseEntity.ok(Map.of("ok", true));
+    }
+
+    @PostMapping("/gradebook/session/delete")
+    @Transactional
+    public String deleteGradebookColumn(
+            @RequestParam Integer sessionId,
+            @RequestParam Integer enrollmentId,
+            @RequestParam(required = false) Integer termId,
+            HttpSession session) {
+
+        User teacher = (User) session.getAttribute("user");
+        if (teacher == null || !"TEACHER".equals(teacher.getRole())) {
+            return "redirect:/login";
+        }
+
+        LessonSession lessonSession = sessionRepo.findById(sessionId).orElse(null);
+        if (lessonSession != null) {
+            Enrollment enrollment = lessonSession.getEnrollment();
+            LocalDate checkDate = lessonSession.getLessonDate() != null
+                    ? lessonSession.getLessonDate().toLocalDate()
+                    : LocalDate.now();
+            if (!canAccessEnrollmentOnDate(enrollment, teacher, checkDate)) {
+                return "redirect:/teacher/gradebook?enrollmentId=" + enrollmentId + "&error=access_denied";
+            }
+            sessionRepo.delete(lessonSession);
+        }
+
+        return "redirect:/teacher/gradebook?enrollmentId=" + enrollmentId
+                + (termId != null ? "&termId=" + termId : "");
+    }
+
+    @PostMapping("/gradebook/summary/auto-fill")
+    @ResponseBody
+    @Transactional
+    public ResponseEntity<Map<String, Object>> autoFillSummaryColumn(
+            @RequestBody Map<String, Object> payload,
+            HttpSession session) {
+
+        User teacher = (User) session.getAttribute("user");
+        if (teacher == null || !"TEACHER".equals(teacher.getRole())) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("ok", false, "error", "Сесія завершена"));
+        }
+
+        Integer sessionId = parseInteger(payload.get("sessionId"));
+        Integer termId = parseInteger(payload.get("termId"));
+        if (sessionId == null) {
+            return ResponseEntity.badRequest().body(Map.of("ok", false, "error", "Не вказано колонку"));
+        }
+
+        LessonSession targetSession = sessionRepo.findByIdWithRecords(sessionId).orElse(null);
+        if (targetSession == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("ok", false, "error", "Колонку не знайдено"));
+        }
+
+        Enrollment enrollment = targetSession.getEnrollment();
+        if (!isOriginalTeacher(enrollment, teacher)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("ok", false, "error", "Лише основний вчитель може виставляти підсумкові"));
+        }
+
+        School school = enrollment.getSchool();
+        int maxGrade = (school != null && school.getMaxGrade() != null) ? school.getMaxGrade() : 12;
+
+        Map<String, SchoolLessonType> lessonTypeByCode = new HashMap<>();
+        for (SchoolLessonType lt : getSchoolLessonTypes(school)) {
+            if (lt.getCode() != null) {
+                lessonTypeByCode.put(lt.getCode(), lt);
+            }
+        }
+
+        SchoolLessonType targetLt = lessonTypeByCode.get(targetSession.getLessonType());
+        String targetCodeLower = targetSession.getLessonType() != null
+                ? targetSession.getLessonType().toLowerCase(Locale.ROOT)
+                : "";
+        String targetNameLower = (targetLt != null && targetLt.getName() != null)
+                ? targetLt.getName().toLowerCase(Locale.ROOT)
+                : "";
+
+        boolean isAnnualTarget = targetCodeLower.contains("annual") || targetNameLower.contains("річн");
+        boolean isSemesterTarget = !isAnnualTarget && (targetCodeLower.contains("semest") || targetNameLower.contains("семестр"));
+
+        AcademicYear activeYear = (school != null && school.getId() != null)
+                ? academicYearRepo.findActiveWithTerms(school.getId()).orElse(null)
+                : null;
+
+        AcademicTerm selectedTerm = null;
+        if (activeYear != null && activeYear.getTerms() != null && !activeYear.getTerms().isEmpty()) {
+            if (termId != null) {
+                selectedTerm = activeYear.getTerms().stream()
+                        .filter(t -> Objects.equals(t.getId(), termId))
+                        .findFirst()
+                        .orElse(null);
+            }
+            if (selectedTerm == null && targetSession.getLessonDate() != null) {
+                LocalDate targetDate = targetSession.getLessonDate().toLocalDate();
+                selectedTerm = activeYear.getTerms().stream()
+                        .filter(t -> t.getStartDate() != null && t.getEndDate() != null
+                                && !targetDate.isBefore(t.getStartDate()) && !targetDate.isAfter(t.getEndDate()))
+                        .findFirst()
+                        .orElse(null);
+            }
+        }
+
+        List<LessonSession> allOrderedSessions = sessionRepo.findSessionsWithFilters(
+                enrollment.getId(), null, null, null, Sort.by(Sort.Direction.ASC, "lessonDate", "id"));
+
+        List<LessonSession> scopeSessions;
+        if (isAnnualTarget) {
+            if (activeYear != null && activeYear.getTerms() != null && !activeYear.getTerms().isEmpty()) {
+                LocalDate yearStart = activeYear.getTerms().stream()
+                        .map(AcademicTerm::getStartDate)
+                        .filter(Objects::nonNull)
+                        .min(LocalDate::compareTo)
+                        .orElse(null);
+                LocalDate yearEnd = activeYear.getTerms().stream()
+                        .map(AcademicTerm::getEndDate)
+                        .filter(Objects::nonNull)
+                        .max(LocalDate::compareTo)
+                        .orElse(null);
+                scopeSessions = allOrderedSessions.stream()
+                        .filter(s -> {
+                            if (s.getLessonDate() == null) return true;
+                            LocalDate d = s.getLessonDate().toLocalDate();
+                            return (yearStart == null || !d.isBefore(yearStart))
+                                    && (yearEnd == null || !d.isAfter(yearEnd));
+                        })
+                        .collect(Collectors.toList());
+            } else {
+                scopeSessions = allOrderedSessions;
+            }
+        } else {
+            final AcademicTerm filterTerm = selectedTerm;
+            scopeSessions = allOrderedSessions.stream()
+                    .filter(s -> {
+                        if (filterTerm == null || s.getLessonDate() == null) return true;
+                        LocalDate d = s.getLessonDate().toLocalDate();
+                        return !d.isBefore(filterTerm.getStartDate()) && !d.isAfter(filterTerm.getEndDate());
+                    })
+                    .collect(Collectors.toList());
+        }
+
+        int targetIndex = -1;
+        for (int i = 0; i < scopeSessions.size(); i++) {
+            if (Objects.equals(scopeSessions.get(i).getId(), targetSession.getId())) {
+                targetIndex = i;
+                break;
+            }
+        }
+
+        List<LessonSession> priorSessions = (targetIndex >= 0)
+                ? scopeSessions.subList(0, targetIndex)
+                : scopeSessions.stream()
+                    .filter(s -> !Objects.equals(s.getId(), targetSession.getId()))
+                    .collect(Collectors.toList());
+
+        List<LessonSession> sourceSessions;
+        if (isAnnualTarget) {
+            sourceSessions = priorSessions.stream()
+                    .filter(s -> {
+                        SchoolLessonType lt = lessonTypeByCode.get(s.getLessonType());
+                        if (lt == null || !Boolean.TRUE.equals(lt.getIsSummary())) return false;
+                        String c = s.getLessonType() != null ? s.getLessonType().toLowerCase(Locale.ROOT) : "";
+                        String n = lt.getName() != null ? lt.getName().toLowerCase(Locale.ROOT) : "";
+                        return c.contains("semest") || n.contains("семестр") || c.contains("adjust") || n.contains("скориг");
+                    })
+                    .collect(Collectors.toList());
+        } else if (isSemesterTarget) {
+            List<LessonSession> thematicSessions = priorSessions.stream()
+                    .filter(s -> {
+                        SchoolLessonType lt = lessonTypeByCode.get(s.getLessonType());
+                        if (lt == null || !Boolean.TRUE.equals(lt.getIsSummary())) return false;
+                        String c = s.getLessonType() != null ? s.getLessonType().toLowerCase(Locale.ROOT) : "";
+                        String n = lt.getName() != null ? lt.getName().toLowerCase(Locale.ROOT) : "";
+                        return !c.contains("semest") && !n.contains("семестр") && !c.contains("annual") && !n.contains("річн");
+                    })
+                    .collect(Collectors.toList());
+
+            if (!thematicSessions.isEmpty()) {
+                sourceSessions = thematicSessions;
+            } else {
+                sourceSessions = priorSessions.stream()
+                        .filter(s -> {
+                            SchoolLessonType lt = lessonTypeByCode.get(s.getLessonType());
+                            return lt == null || !Boolean.TRUE.equals(lt.getIsSummary());
+                        })
+                        .collect(Collectors.toList());
+            }
+        } else {
+            int prevSummaryIdx = -1;
+            for (int i = priorSessions.size() - 1; i >= 0; i--) {
+                SchoolLessonType lt = lessonTypeByCode.get(priorSessions.get(i).getLessonType());
+                if (lt != null && Boolean.TRUE.equals(lt.getIsSummary())) {
+                    prevSummaryIdx = i;
+                    break;
+                }
+            }
+            sourceSessions = priorSessions.subList(prevSummaryIdx + 1, priorSessions.size()).stream()
+                    .filter(s -> {
+                        SchoolLessonType lt = lessonTypeByCode.get(s.getLessonType());
+                        return lt == null || !Boolean.TRUE.equals(lt.getIsSummary());
+                    })
+                    .collect(Collectors.toList());
+        }
+
+        List<User> roster = resolveRosterForEnrollment(enrollment);
+        Map<Integer, Integer> computedGrades = new HashMap<>();
+
+        for (User st : roster) {
+            LessonRecord targetRec = targetSession.getRecords().stream()
+                    .filter(r -> r.getStudent() != null && Objects.equals(r.getStudent().getId(), st.getId()))
+                    .findFirst()
+                    .orElseGet(() -> {
+                        LessonRecord created = new LessonRecord();
+                        created.setStudent(st);
+                        created.setIsPresent(true);
+                        targetSession.addRecord(created);
+                        return created;
+                    });
+
+            if (targetRec.getGrade() != null && targetRec.getGrade() > 0) {
+                computedGrades.put(st.getId(), targetRec.getGrade());
+                continue;
+            }
+
+            double weightedSum = 0.0;
+            double totalWeight = 0.0;
+
+            for (LessonSession ls : sourceSessions) {
+                SchoolLessonType lt = lessonTypeByCode.get(ls.getLessonType());
+                double w = (!isSemesterTarget && !isAnnualTarget && lt != null && lt.getWeight() != null && lt.getWeight() > 0)
+                        ? lt.getWeight()
+                        : 1.0;
+
+                LessonRecord r = ls.getRecords().stream()
+                        .filter(rec -> rec.getStudent() != null && Objects.equals(rec.getStudent().getId(), st.getId()))
+                        .findFirst()
+                        .orElse(null);
+
+                if (r != null && r.getGrade() != null && r.getGrade() > 0) {
+                    weightedSum += r.getGrade() * w;
+                    totalWeight += w;
+                }
+            }
+
+            if (totalWeight > 0) {
+                int rounded = (int) Math.round(weightedSum / totalWeight);
+                int clamped = Math.max(1, Math.min(maxGrade, rounded));
+                targetRec.setGrade(clamped);
+                targetRec.setIsPresent(true);
+                targetRec.setTeacherComment(null);
+                computedGrades.put(st.getId(), clamped);
+            }
+        }
+
+        sessionRepo.save(targetSession);
+        return ResponseEntity.ok(Map.of("ok", true, "grades", computedGrades));
+    }
+
+    private Integer parseInteger(Object val) {
+        if (val == null) return null;
+        if (val instanceof Number n) return n.intValue();
+        try {
+            String s = String.valueOf(val).trim();
+            return s.isEmpty() ? null : Integer.parseInt(s);
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+    }
+
+    // =========================================================================
+    // РОЗКЛАД ВЧИТЕЛЯ ТА КАБІНЕТ УРОКІВ
+    // =========================================================================
 
     @GetMapping("/schedule")
     public String schedule(
@@ -562,7 +1393,6 @@ public class TeacherController {
             if (isGroup && selectedEnrollment.getStudyGroup() != null) {
                 StudyGroup groupWithStudents = groupRepo.findByIdWithStudents(selectedEnrollment.getStudyGroup().getId())
                         .orElse(selectedEnrollment.getStudyGroup());
-                // У класному журналі відображаються лише учні очної форми навчання (ONSITE)
                 List<User> groupStudents = new ArrayList<>(groupWithStudents.getOnsiteStudents());
                 groupStudents.sort(Comparator.comparing(User::getFullName, String.CASE_INSENSITIVE_ORDER));
                 model.addAttribute("groupStudents", groupStudents);

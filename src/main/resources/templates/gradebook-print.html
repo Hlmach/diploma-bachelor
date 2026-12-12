@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <title th:text="'Журнал — ' + ${enrollment.targetDisplayName} + (${enrollment.subject != null} ? ' (' + ${enrollment.subject.name} + ')' : '')">Друкована форма журналу</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @page {
+            size: A4 landscape;
+            margin: 5mm 7mm;
+        }
+        body {
+            font-family: "Times New Roman", Times, serif;
+            font-size: 9.5pt;
+            color: #000;
+            background: #f1f5f9;
+        }
+        .print-toolbar {
+            font-family: system-ui, -apple-system, sans-serif;
+            background: #1e293b;
+            color: #fff;
+            padding: 10px 24px;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+        .sheet-page {
+            background: #fff;
+            max-width: 320mm;
+            margin: 16px auto;
+            padding: 8mm 10mm;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+            overflow-x: auto;
+        }
+        .official-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 8pt;
+        }
+        .official-table th,
+        .official-table td {
+            border: 1px solid #000;
+            padding: 2px 2px;
+            vertical-align: middle;
+        }
+        .official-table thead th {
+            background-color: #f8fafc;
+            font-weight: 700;
+            text-align: center;
+        }
+        .grades-matrix tbody td {
+            padding: 1.5px 2px !important;
+            line-height: 1.05;
+            font-size: 7.8pt;
+        }
+        .date-th {
+            padding: 2px 1px !important;
+            vertical-align: bottom !important;
+            overflow: hidden;
+        }
+        .date-col-header {
+            writing-mode: vertical-rl;
+            transform: rotate(180deg);
+            white-space: nowrap;
+            height: 78px;
+            line-height: 1.05;
+            font-size: 7.2pt;
+            margin: 0 auto;
+            display: inline-block;
+        }
+        .grade-cell {
+            font-size: 7.5pt;
+            padding: 1.5px 1px !important;
+            min-width: 18px;
+        }
+        .summary-col {
+            background-color: #eef2ff !important;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+            font-weight: 700;
+        }
+        .page-break {
+            page-break-before: always;
+            break-before: page;
+        }
+        .signature-line {
+            display: inline-block;
+            border-bottom: 1px solid #000;
+            min-width: 160px;
+            margin: 0 6px;
+        }
+        @media print {
+            body {
+                background: #fff;
+            }
+            .no-print {
+                display: none !important;
+            }
+            .sheet-page {
+                margin: 0;
+                padding: 0;
+                box-shadow: none;
+                max-width: none;
+                overflow: visible;
+            }
+        }
+    </style>
+</head>
+<body>
+
+<div class="print-toolbar no-print d-flex justify-content-between align-items-center">
+    <div class="small">
+        <strong>Офіційна виписка електронного журналу</strong>
+        <span class="text-secondary ms-2">Формат А4 (альбомна орієнтація)</span>
+    </div>
+    <div class="d-flex gap-2">
+        <button type="button" class="btn btn-success btn-sm rounded-pill px-3 fw-bold" onclick="window.print()">
+            <i class="fas fa-print me-1"></i> Друкувати / Зберегти в PDF
+        </button>
+        <button type="button" class="btn btn-outline-light btn-sm rounded-pill px-3" onclick="window.close()">
+            Закрити
+        </button>
+    </div>
+</div>
+
+<div class="sheet-page">
+    <!-- Шапка документа -->
+    <div class="text-center mb-1">
+        <div class="fw-bold text-uppercase" style="font-size: 10.5pt; line-height: 1.2;"
+             th:text="${school != null ? school.name : 'Навчальний заклад'}">Навчальний заклад</div>
+        <div class="fw-bold text-uppercase" style="font-size: 11.5pt; line-height: 1.2;">
+            Сторінка класного / предметного журналу обліку навчальних занять
+        </div>
+        <div style="font-size: 9pt; line-height: 1.2;">
+            <span th:if="${activeYear != null}">
+                Навчальний рік: <strong th:text="${activeYear.name}">2026–2027</strong>
+            </span>
+            <span th:if="${selectedTerm != null}" class="ms-3">
+                Період: <strong th:text="${selectedTerm.name}">І семестр</strong>
+                <span th:if="${selectedTerm.startDate != null && selectedTerm.endDate != null}">
+                    (<span th:text="${#temporals.format(selectedTerm.startDate, 'dd.MM.yyyy')}">01.09.2026</span> —
+                    <span th:text="${#temporals.format(selectedTerm.endDate, 'dd.MM.yyyy')}">25.12.2026</span>)
+                </span>
+            </span>
+        </div>
+    </div>
+
+    <div class="row mb-1" style="font-size: 9pt; line-height: 1.25;">
+        <div class="col-6">
+            <div>Клас / Група (учень): <strong th:text="${enrollment.targetDisplayName}">Клас</strong></div>
+            <div>Навчальний предмет: <strong th:text="${enrollment.subject != null ? enrollment.subject.name : ''}">Предмет</strong></div>
+        </div>
+        <div class="col-6 text-end">
+            <div>Викладач (вчитель): <strong th:text="${enrollment.teacherDisplayName}">ПІБ</strong></div>
+            <div th:if="${curatorName != null}">Класний керівник / куратор: <strong th:text="${curatorName}">ПІБ</strong></div>
+        </div>
+    </div>
+
+    <!-- Розділ 1: Матриця оцінок та відвідуваності -->
+    <div class="fw-bold mb-1" style="font-size: 9pt;">1. Облік відвідуваності та навчальних досягнень</div>
+    <table class="official-table grades-matrix mb-2">
+        <thead>
+            <tr>
+                <th style="width: 22px;">№</th>
+                <th style="min-width: 135px; text-align: left; padding-left: 4px;">Прізвище, ім'я учня</th>
+                <th th:each="col : ${journalSessions}"
+                    th:with="lType=${lessonTypeByCode != null && col.lessonType != null ? lessonTypeByCode.get(col.lessonType) : null}"
+                    th:classappend="${lType != null && lType.isSummary == true ? 'summary-col' : ''}"
+                    class="date-th">
+                    <div class="date-col-header">
+                        <span th:text="${col.lessonDate != null ? #temporals.format(col.lessonDate, 'dd.MM') : ''}">01.09</span>
+                        <span th:if="${lType != null && lType.shortName != null}" th:text="' (' + ${lType.shortName} + ')'"></span>
+                    </div>
+                </th>
+                <th style="width: 34px;">Сер.<br>бал</th>
+                <th style="width: 34px;">Відв.<br>%</th>
+                <th style="width: 30px;">Проп.</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr th:if="${#lists.isEmpty(rosterStudents)}">
+                <td th:colspan="${#lists.size(journalSessions) + 5}" class="text-center py-3">
+                    Список учнів порожній
+                </td>
+            </tr>
+            <tr th:each="st, iter : ${rosterStudents}">
+                <td class="text-center" th:text="${iter.count}">1</td>
+                <td class="text-nowrap" style="padding-left: 4px;" th:text="${st.fullName}">Прізвище Ім'я</td>
+                <td th:each="col : ${journalSessions}"
+                    th:with="lType=${lessonTypeByCode != null && col.lessonType != null ? lessonTypeByCode.get(col.lessonType) : null},
+                             cellKey=${st.id + '_' + col.id},
+                             val=${cellDisplayMap != null ? cellDisplayMap.get(cellKey) : null}"
+                    th:classappend="${lType != null && lType.isSummary == true ? 'summary-col' : ''}"
+                    class="text-center fw-bold grade-cell"
+                    th:text="${val != null ? val : ''}">
+                </td>
+                <td class="text-center fw-bold"
+                    th:text="${studentWeightedAvgMap != null && studentWeightedAvgMap.get(st.id) != null ? studentWeightedAvgMap.get(st.id) : '—'}">—</td>
+                <td class="text-center"
+                    th:text="${studentAttendancePctMap != null && studentAttendancePctMap.get(st.id) != null ? studentAttendancePctMap.get(st.id) + '%' : '100%'}">100%</td>
+                <td class="text-center"
+                    th:text="${studentAbsentCountMap != null && studentAbsentCountMap.get(st.id) != null ? studentAbsentCountMap.get(st.id) : 0}">0</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <!-- Розділ 2: Зміст проведених занять -->
+    <div class="page-break"></div>
+    <div class="fw-bold mb-1" style="font-size: 9.5pt;">2. Зміст проведених навчальних занять та домашні завдання</div>
+    <table class="official-table mb-4" style="font-size: 8.5pt;">
+        <thead>
+            <tr>
+                <th style="width: 28px;">№</th>
+                <th style="width: 72px;">Дата</th>
+                <th style="width: 105px;">Вид заняття</th>
+                <th>Тема навчального заняття</th>
+                <th style="width: 26%;">Завдання додому</th>
+                <th style="width: 135px;">Підпис / Викладач</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr th:if="${#lists.isEmpty(journalSessions)}">
+                <td colspan="6" class="text-center py-3">Записів про проведені заняття за обраний період немає</td>
+            </tr>
+            <tr th:each="col, iter : ${journalSessions}"
+                th:with="lType=${lessonTypeByCode != null && col.lessonType != null ? lessonTypeByCode.get(col.lessonType) : null}">
+                <td class="text-center" th:text="${iter.count}">1</td>
+                <td class="text-center text-nowrap"
+                    th:text="${col.lessonDate != null ? #temporals.format(col.lessonDate, 'dd.MM.yyyy') : '—'}">01.09.2026</td>
+                <td class="text-center" th:text="${lType != null ? lType.name : col.lessonType}">Урок</td>
+                <td style="padding: 3px 5px;" th:text="${col.topic != null && !#strings.isEmpty(col.topic) ? col.topic : '—'}">Тема уроку</td>
+                <td style="padding: 3px 5px;" th:text="${col.homework != null && !#strings.isEmpty(col.homework) ? col.homework : '—'}">ДЗ</td>
+                <td class="text-center" th:text="${enrollment.teacherDisplayName}">ПІБ</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <!-- Підписи та дата формування -->
+    <div class="row mt-4 pt-2" style="font-size: 9.5pt;">
+        <div class="col-6">
+            <div class="mb-3">Вчитель (викладач): <span class="signature-line"></span> / <span th:text="${enrollment.teacherDisplayName}">ПІБ</span> /</div>
+            <div>Перевірив (заступник директора): <span class="signature-line"></span></div>
+        </div>
+        <div class="col-6 text-end">
+            <div class="mb-3">Директор закладу: <span class="signature-line"></span></div>
+            <div class="text-muted" style="font-size: 8.5pt;">
+                Сформовано в системі:
+                <span th:text="${#temporals.format(generatedAt != null ? generatedAt : #temporals.createNow(), 'dd.MM.yyyy HH:mm')}">11.12.2026 17:14</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+</body>
+</html>

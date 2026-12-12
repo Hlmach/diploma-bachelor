@@ -83,7 +83,7 @@ import jakarta.servlet.http.HttpSession;
 public class AdminController {
 
     private static final Set<String> ALLOWED_TABS = Set.of(
-            "analytics", "performance", "users", "groups",
+            "analytics", "performance", "gradebooks", "users", "groups",
             "enrollments", "schedule", "substitutions", "subjects", "settings", "audit"
     );
 
@@ -276,6 +276,76 @@ public class AdminController {
         public int getTotalCount() { return totalCount; }
         public int getAttendancePct() { return attendancePct; }
         public String getContactInfo() { return contactInfo; }
+    }
+
+    public static class GradebookAuditRow {
+        private final Integer enrollmentId;
+        private final Enrollment enrollment;
+        private final String targetName;
+        private final boolean groupEnrollment;
+        private final String subjectName;
+        private final String teacherName;
+        private final int studentsCount;
+        private final int sessionsCount;
+        private final int filledTopicsCount;
+        private final int filledHomeworkCount;
+        private final int topicFillPct;
+        private final int recordsCount;
+        private final int gradedCount;
+        private final String averageGrade;
+        private final int attendancePct;
+        private final LocalDate lastSessionDate;
+        private final String lastSessionDateFormatted;
+        private final String statusLabel;
+        private final String statusColor;
+
+        public GradebookAuditRow(Integer enrollmentId, Enrollment enrollment, String targetName,
+                                 boolean groupEnrollment, String subjectName, String teacherName,
+                                 int studentsCount, int sessionsCount, int filledTopicsCount,
+                                 int filledHomeworkCount, int topicFillPct, int recordsCount,
+                                 int gradedCount, String averageGrade, int attendancePct,
+                                 LocalDate lastSessionDate, String lastSessionDateFormatted,
+                                 String statusLabel, String statusColor) {
+            this.enrollmentId = enrollmentId;
+            this.enrollment = enrollment;
+            this.targetName = targetName;
+            this.groupEnrollment = groupEnrollment;
+            this.subjectName = subjectName;
+            this.teacherName = teacherName;
+            this.studentsCount = studentsCount;
+            this.sessionsCount = sessionsCount;
+            this.filledTopicsCount = filledTopicsCount;
+            this.filledHomeworkCount = filledHomeworkCount;
+            this.topicFillPct = topicFillPct;
+            this.recordsCount = recordsCount;
+            this.gradedCount = gradedCount;
+            this.averageGrade = averageGrade;
+            this.attendancePct = attendancePct;
+            this.lastSessionDate = lastSessionDate;
+            this.lastSessionDateFormatted = lastSessionDateFormatted;
+            this.statusLabel = statusLabel;
+            this.statusColor = statusColor;
+        }
+
+        public Integer getEnrollmentId() { return enrollmentId; }
+        public Enrollment getEnrollment() { return enrollment; }
+        public String getTargetName() { return targetName; }
+        public boolean isGroupEnrollment() { return groupEnrollment; }
+        public String getSubjectName() { return subjectName; }
+        public String getTeacherName() { return teacherName; }
+        public int getStudentsCount() { return studentsCount; }
+        public int getSessionsCount() { return sessionsCount; }
+        public int getFilledTopicsCount() { return filledTopicsCount; }
+        public int getFilledHomeworkCount() { return filledHomeworkCount; }
+        public int getTopicFillPct() { return topicFillPct; }
+        public int getRecordsCount() { return recordsCount; }
+        public int getGradedCount() { return gradedCount; }
+        public String getAverageGrade() { return averageGrade; }
+        public int getAttendancePct() { return attendancePct; }
+        public LocalDate getLastSessionDate() { return lastSessionDate; }
+        public String getLastSessionDateFormatted() { return lastSessionDateFormatted; }
+        public String getStatusLabel() { return statusLabel; }
+        public String getStatusColor() { return statusColor; }
     }
 
     private School resolveSchool(HttpSession session) {
@@ -561,6 +631,12 @@ public class AdminController {
             @RequestParam(defaultValue = "student") String perfSort,
             @RequestParam(defaultValue = "asc") String perfDir,
 
+            @RequestParam(required = false) String gbSearch,
+            @RequestParam(required = false) Integer gbGroupId,
+            @RequestParam(required = false) Integer gbTeacherId,
+            @RequestParam(required = false) Integer gbSubjectId,
+            @RequestParam(required = false) Integer gbTermId,
+
             @RequestParam(required = false) LocalDate scheduleDate,
 
             @RequestParam(defaultValue = "analytics") String activeTab,
@@ -582,6 +658,7 @@ public class AdminController {
         switch (safeTab) {
             case "analytics" -> loadAnalyticsTab(school, today, model);
             case "performance" -> loadPerformanceTab(school, perfSearch, perfSort, perfDir, model);
+            case "gradebooks" -> loadGradebooksTab(school, gbSearch, gbGroupId, gbTeacherId, gbSubjectId, gbTermId, model);
             case "users" -> loadUsersTab(school.getId(), roleFilter, userSearch, sort, dir, model);
             case "groups" -> loadGroupsTab(school.getId(), model);
             case "enrollments" -> loadEnrollmentsTab(school.getId(), enSearch, enStudentId, enGroupId, enTeacherId, enSubjectId, enSort, enDir, model);
@@ -625,6 +702,193 @@ public class AdminController {
         model.addAttribute("totalEnrollments", enrollmentRepository.countBySchoolId(schoolId));
         model.addAttribute("totalScheduleSlots", activeSlots.size());
         model.addAttribute("activeSubstitutionsTodayCount", activeSubsToday);
+    }
+
+    private void loadGradebooksTab(School school, String gbSearch, Integer gbGroupId,
+                                   Integer gbTeacherId, Integer gbSubjectId, Integer gbTermId, Model model) {
+        Integer schoolId = school.getId();
+
+        List<AcademicTerm> terms = new ArrayList<>();
+        academicYearRepository.findActiveWithTerms(schoolId).ifPresent(year -> {
+            if (year.getTerms() != null) {
+                terms.addAll(year.getTerms());
+                terms.sort(Comparator.comparing(AcademicTerm::getTermNumber, Comparator.nullsLast(Comparator.naturalOrder())));
+            }
+        });
+
+        AcademicTerm selectedTerm = null;
+        if (gbTermId != null) {
+            for (AcademicTerm t : terms) {
+                if (Objects.equals(t.getId(), gbTermId)) {
+                    selectedTerm = t;
+                    break;
+                }
+            }
+        }
+
+        List<Enrollment> allEnrollments = enrollmentRepository.findBySchoolId(schoolId);
+        List<StudyGroup> activeGroups = studyGroupRepository.findBySchoolIdAndIsActiveTrueOrderByNameAsc(schoolId);
+
+        Map<Integer, Integer> groupSizeMap = new HashMap<>();
+        for (StudyGroup g : activeGroups) {
+            StudyGroup loaded = studyGroupRepository.findByIdAndSchoolIdWithStudents(g.getId(), schoolId).orElse(g);
+            int size = (loaded.getOnsiteStudents() != null) ? loaded.getOnsiteStudents().size() : 0;
+            groupSizeMap.put(g.getId(), size);
+        }
+
+        String lowerSearch = (gbSearch != null && !gbSearch.isBlank()) ? gbSearch.trim().toLowerCase() : null;
+        DateTimeFormatter dateFmt = DateTimeFormatter.ofPattern("dd.MM.yyyy");
+
+        List<GradebookAuditRow> gradebookRows = new ArrayList<>();
+        int sumSessions = 0;
+        int sumFilledTopics = 0;
+        int emptyCount = 0;
+        double sumGradesAll = 0.0;
+        int countGradesAll = 0;
+
+        for (Enrollment en : allEnrollments) {
+            if (gbGroupId != null) {
+                if (!en.isGroupEnrollment() || en.getStudyGroup() == null || !Objects.equals(en.getStudyGroup().getId(), gbGroupId)) {
+                    continue;
+                }
+            }
+            if (gbTeacherId != null) {
+                if (en.getTeacher() == null || !Objects.equals(en.getTeacher().getId(), gbTeacherId)) {
+                    continue;
+                }
+            }
+            if (gbSubjectId != null) {
+                if (en.getSubject() == null || !Objects.equals(en.getSubject().getId(), gbSubjectId)) {
+                    continue;
+                }
+            }
+            if (lowerSearch != null) {
+                String target = en.getTargetDisplayName() != null ? en.getTargetDisplayName().toLowerCase() : "";
+                String subj = (en.getSubject() != null && en.getSubject().getName() != null) ? en.getSubject().getName().toLowerCase() : "";
+                String teach = en.getTeacherDisplayName() != null ? en.getTeacherDisplayName().toLowerCase() : "";
+                if (!target.contains(lowerSearch) && !subj.contains(lowerSearch) && !teach.contains(lowerSearch)) {
+                    continue;
+                }
+            }
+
+            List<LessonSession> sessions = lessonSessionRepository.findByEnrollmentIdOrderByLessonDateDesc(en.getId());
+            List<LessonRecord> records = lessonRecordRepository.findByEnrollmentIdOrderByLessonDateDesc(en.getId());
+
+            if (selectedTerm != null && selectedTerm.getStartDate() != null && selectedTerm.getEndDate() != null) {
+                LocalDate tStart = selectedTerm.getStartDate();
+                LocalDate tEnd = selectedTerm.getEndDate();
+                sessions = sessions.stream()
+                        .filter(s -> s.getLessonDate() != null
+                                && !s.getLessonDate().toLocalDate().isBefore(tStart)
+                                && !s.getLessonDate().toLocalDate().isAfter(tEnd))
+                        .collect(Collectors.toList());
+                records = records.stream()
+                        .filter(r -> r.getSession() != null && r.getSession().getLessonDate() != null
+                                && !r.getSession().getLessonDate().toLocalDate().isBefore(tStart)
+                                && !r.getSession().getLessonDate().toLocalDate().isAfter(tEnd))
+                        .collect(Collectors.toList());
+            }
+
+            int sessionsCount = sessions.size();
+            int filledTopicsCount = (int) sessions.stream()
+                    .filter(s -> s.getTopic() != null && !s.getTopic().isBlank())
+                    .count();
+            int filledHomeworkCount = (int) sessions.stream()
+                    .filter(s -> s.getHomework() != null && !s.getHomework().isBlank())
+                    .count();
+            int topicFillPct = sessionsCount > 0 ? (int) Math.round((filledTopicsCount * 100.0) / sessionsCount) : 0;
+
+            int recordsCount = records.size();
+            int gradedCount = (int) records.stream().filter(r -> r.getGrade() != null).count();
+            double gradeSum = records.stream().filter(r -> r.getGrade() != null).mapToInt(LessonRecord::getGrade).sum();
+            String avgGradeStr = gradedCount > 0 ? String.format("%.1f", gradeSum / gradedCount) : "—";
+
+            int presentCount = (int) records.stream().filter(r -> Boolean.TRUE.equals(r.getIsPresent())).count();
+            int attendancePct = recordsCount > 0 ? (int) Math.round((presentCount * 100.0) / recordsCount) : 0;
+
+            LocalDate lastDate = sessions.stream()
+                    .filter(s -> s.getLessonDate() != null)
+                    .map(s -> s.getLessonDate().toLocalDate())
+                    .max(Comparator.naturalOrder())
+                    .orElse(null);
+            String lastDateFormatted = lastDate != null ? lastDate.format(dateFmt) : "—";
+
+            int studentsCount = en.isGroupEnrollment() && en.getStudyGroup() != null
+                    ? groupSizeMap.getOrDefault(en.getStudyGroup().getId(), 0)
+                    : 1;
+
+            String statusLabel;
+            String statusColor;
+            if (sessionsCount == 0) {
+                statusLabel = "Не розпочато";
+                statusColor = "secondary";
+                emptyCount++;
+            } else if (topicFillPct < 50) {
+                statusLabel = "Не заповнено теми";
+                statusColor = "warning";
+            } else {
+                statusLabel = "Активний";
+                statusColor = "success";
+            }
+
+            sumSessions += sessionsCount;
+            sumFilledTopics += filledTopicsCount;
+            sumGradesAll += gradeSum;
+            countGradesAll += gradedCount;
+
+            String targetLabel = en.isGroupEnrollment() && en.getStudyGroup() != null
+                    ? en.getStudyGroup().getName()
+                    : en.getTargetDisplayName();
+
+            gradebookRows.add(new GradebookAuditRow(
+                    en.getId(),
+                    en,
+                    targetLabel,
+                    en.isGroupEnrollment(),
+                    en.getSubject() != null ? en.getSubject().getName() : "—",
+                    en.getTeacherDisplayName(),
+                    studentsCount,
+                    sessionsCount,
+                    filledTopicsCount,
+                    filledHomeworkCount,
+                    topicFillPct,
+                    recordsCount,
+                    gradedCount,
+                    avgGradeStr,
+                    attendancePct,
+                    lastDate,
+                    lastDateFormatted,
+                    statusLabel,
+                    statusColor
+            ));
+        }
+
+        gradebookRows.sort(Comparator
+                .comparing(GradebookAuditRow::getTargetName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))
+                .thenComparing(GradebookAuditRow::getSubjectName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)));
+
+        int overallTopicPct = sumSessions > 0 ? (int) Math.round((sumFilledTopics * 100.0) / sumSessions) : 0;
+        String overallAvgGrade = countGradesAll > 0 ? String.format("%.1f", sumGradesAll / countGradesAll) : "—";
+
+        model.addAttribute("gradebooks", gradebookRows);
+        model.addAttribute("gbSearch", gbSearch);
+        model.addAttribute("gbGroupId", gbGroupId);
+        model.addAttribute("gbTeacherId", gbTeacherId);
+        model.addAttribute("gbSubjectId", gbSubjectId);
+        model.addAttribute("gbTermId", gbTermId);
+        model.addAttribute("selectedTerm", selectedTerm);
+        model.addAttribute("terms", terms);
+
+        model.addAttribute("studyGroups", activeGroups);
+        model.addAttribute("allTeachers", userRepository.findBySchoolIdAndRole(schoolId, "TEACHER"));
+        model.addAttribute("subjects", subjectRepository.findBySchoolIdOrderByNameAsc(schoolId));
+
+        model.addAttribute("totalGradebooks", gradebookRows.size());
+        model.addAttribute("totalGradebookSessions", sumSessions);
+        model.addAttribute("filledGradebookTopics", sumFilledTopics);
+        model.addAttribute("overallTopicFillPct", overallTopicPct);
+        model.addAttribute("emptyGradebooksCount", emptyCount);
+        model.addAttribute("overallGradebookAvg", overallAvgGrade);
     }
 
     private void loadAnalyticsTab(School school, LocalDate today, Model model) {

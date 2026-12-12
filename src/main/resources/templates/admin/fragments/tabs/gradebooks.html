@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<div th:fragment="content">
+    <!-- Зведені картки моніторингу -->
+    <div class="row g-3 mb-4">
+        <div class="col-md-3">
+            <div class="card border-0 shadow-sm p-3 h-100">
+                <div class="d-flex align-items-center justify-content-between">
+                    <div>
+                        <div class="small text-muted fw-bold text-uppercase">Усього журналів</div>
+                        <div class="fs-3 fw-bold text-dark mt-1 tabular-nums" id="gbStatTotal">0</div>
+                    </div>
+                    <div class="rounded-circle bg-primary bg-opacity-10 text-primary p-3">
+                        <i class="fas fa-book fa-lg"></i>
+                    </div>
+                </div>
+                <div class="small text-muted mt-2">
+                    Занять за семестр: <strong id="gbStatLessons">0</strong>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-3">
+            <div class="card border-0 shadow-sm p-3 h-100">
+                <div class="d-flex align-items-center justify-content-between">
+                    <div>
+                        <div class="small text-muted fw-bold text-uppercase">Заповнені (&ge; 80%)</div>
+                        <div class="fs-3 fw-bold text-success mt-1 tabular-nums" id="gbStatOk">0</div>
+                    </div>
+                    <div class="rounded-circle bg-success bg-opacity-10 text-success p-3">
+                        <i class="fas fa-check-double fa-lg"></i>
+                    </div>
+                </div>
+                <div class="small text-muted mt-2">
+                    Загальний показник: <strong class="text-success" id="gbStatPct">0%</strong>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-3">
+            <div class="card border-0 shadow-sm p-3 h-100">
+                <div class="d-flex align-items-center justify-content-between">
+                    <div>
+                        <div class="small text-muted fw-bold text-uppercase">Потребують уваги</div>
+                        <div class="fs-3 fw-bold text-warning mt-1 tabular-nums" id="gbStatWarning">0</div>
+                    </div>
+                    <div class="rounded-circle bg-warning bg-opacity-10 text-warning p-3">
+                        <i class="fas fa-exclamation-circle fa-lg"></i>
+                    </div>
+                </div>
+                <div class="small text-muted mt-2">Незаповнені теми уроків</div>
+            </div>
+        </div>
+
+        <div class="col-md-3">
+            <div class="card border-0 shadow-sm p-3 h-100">
+                <div class="d-flex align-items-center justify-content-between">
+                    <div>
+                        <div class="small text-muted fw-bold text-uppercase">Не розпочато</div>
+                        <div class="fs-3 fw-bold text-danger mt-1 tabular-nums" id="gbStatEmpty">0</div>
+                    </div>
+                    <div class="rounded-circle bg-danger bg-opacity-10 text-danger p-3">
+                        <i class="fas fa-folder-open fa-lg"></i>
+                    </div>
+                </div>
+                <div class="small text-muted mt-2">Немає дат за семестр</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Панель фільтрів -->
+    <div class="card border-0 shadow-sm p-3 px-4 mb-4">
+        <div class="row g-3 align-items-end">
+            <div class="col-lg-3">
+                <label class="small text-muted fw-bold text-uppercase mb-1">Навчальний семестр</label>
+                <select id="gbFilterTerm" class="form-select bg-light border-0 fw-semibold" onchange="loadAdminGradebooks()">
+                    <option value="">Поточний семестр</option>
+                </select>
+            </div>
+
+            <div class="col-lg-3">
+                <label class="small text-muted fw-bold text-uppercase mb-1">Вчитель</label>
+                <select id="gbFilterTeacher" class="form-select bg-light border-0" onchange="loadAdminGradebooks()">
+                    <option value="">Усі вчителі</option>
+                </select>
+            </div>
+
+            <div class="col-lg-2">
+                <label class="small text-muted fw-bold text-uppercase mb-1">Клас / Група</label>
+                <select id="gbFilterGroup" class="form-select bg-light border-0" onchange="loadAdminGradebooks()">
+                    <option value="">Усі класи</option>
+                </select>
+            </div>
+
+            <div class="col-lg-2">
+                <label class="small text-muted fw-bold text-uppercase mb-1">Статус</label>
+                <select id="gbFilterStatus" class="form-select bg-light border-0" onchange="loadAdminGradebooks()">
+                    <option value="">Усі статуси</option>
+                    <option value="OK">Заповнені</option>
+                    <option value="WARNING">Потребують уваги</option>
+                    <option value="EMPTY">Не розпочато</option>
+                </select>
+            </div>
+
+            <div class="col-lg-2 d-flex gap-2">
+                <button type="button" class="btn btn-primary rounded-pill px-3 fw-bold flex-grow-1" onclick="loadAdminGradebooks()">
+                    <i class="fas fa-sync-alt me-1"></i> Оновити
+                </button>
+                <button type="button" class="btn btn-light border rounded-pill px-3" onclick="resetAdminGradebookFilters()" title="Скинути">
+                    <i class="fas fa-undo"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Реєстр журналів -->
+    <div class="card border-0 shadow-sm">
+        <div class="card-header bg-white border-0 py-3 px-4 d-flex justify-content-between align-items-center">
+            <h5 class="fw-bold mb-0 text-dark">
+                <i class="fas fa-clipboard-check me-2 text-primary"></i>Реєстр класних та предметних журналів
+            </h5>
+            <span class="badge bg-light text-dark border rounded-pill px-3 py-2">
+                Записів: <strong id="gbFilteredCount">0</strong>
+            </span>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="bg-light">
+                    <tr>
+                        <th class="ps-4">Клас / Учень</th>
+                        <th>Предмет</th>
+                        <th>Вчитель</th>
+                        <th class="text-center">КТП / Уроків</th>
+                        <th style="width: 190px;">Заповнення тем</th>
+                        <th class="text-center">Оцінок / Підс.</th>
+                        <th class="text-center">Останній запис</th>
+                        <th class="text-center">Статус</th>
+                        <th class="text-end pe-4">Дії</th>
+                    </tr>
+                </thead>
+                <tbody id="gbAuditTableBody">
+                    <tr>
+                        <td colspan="9" class="text-center py-4 text-muted">Завантаження даних журналів...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- МОДАЛЬНЕ ВІКНО: ПЕРЕГЛЯД ЖУРНАЛУ ТА АДМІН-КОРИГУВАННЯ -->
+    <div class="modal fade" id="adminInspectGradebookModal" tabindex="-1">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable">
+            <div class="modal-content border-0 shadow-lg rounded-4">
+                <div class="modal-header border-0 px-4 pt-4 pb-2">
+                    <div>
+                        <h5 class="modal-title fw-bold" id="gbModalTitle">Перевірка журналу</h5>
+                        <small class="text-muted" id="gbModalSubtitle"></small>
+                    </div>
+                    <div class="d-flex align-items-center gap-2 ms-auto">
+                        <a id="gbModalPrintLink" href="#" target="_blank" class="btn btn-success btn-sm rounded-pill px-3 fw-bold">
+                            <i class="fas fa-print me-1"></i> Друкована форма (PDF)
+                        </a>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                </div>
+
+                <div class="modal-body px-4 pb-4">
+                    <div class="alert alert-light border small py-2 mb-3">
+                        <i class="fas fa-user-shield text-primary me-1"></i>
+                        Натисніть на будь-яку клітинку оцінки/відвідуваності, щоб виконати адміністративне виправлення із зазначенням офіційної підстави.
+                    </div>
+
+                    <h6 class="fw-bold text-dark mb-2">1. Облік відвідуваності та успішності</h6>
+                    <div class="table-responsive border rounded-3 mb-4" id="gbModalMatrixContainer"></div>
+
+                    <h6 class="fw-bold text-dark mb-2">2. Зміст проведених занять та домашні завдання</h6>
+                    <div class="table-responsive border rounded-3" id="gbModalSessionsContainer"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- МОДАЛЬНЕ ВІКНО: ПІДТВЕРДЖЕННЯ ВИПРАВЛЕННЯ ОЦІНКИ -->
+    <div class="modal fade" id="adminCellOverrideModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg rounded-4">
+                <div class="modal-header border-0 pb-0 px-4 pt-4">
+                    <h5 class="modal-title fw-bold">
+                        <i class="fas fa-edit me-2 text-primary"></i>Адміністративне виправлення запису
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <div class="bg-light rounded-3 p-3 mb-3 small">
+                        <div>Учень: <strong id="ovStudentName"></strong></div>
+                        <div>Дата уроку: <strong id="ovDateStr"></strong></div>
+                        <div>Поточне значення: <strong id="ovOldValue"></strong></div>
+                    </div>
+
+                    <input type="hidden" id="ovEnrollmentId">
+                    <input type="hidden" id="ovSessionId">
+                    <input type="hidden" id="ovStudentId">
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-muted text-uppercase">Нове значення</label>
+                        <input type="text" id="ovNewValue" maxlength="3"
+                               class="form-control bg-light border-0 fw-bold text-uppercase"
+                               placeholder="1–12, Н, ХВ, ПП, В, Д, С, П або порожньо">
+                        <div class="d-flex flex-wrap gap-1 mt-2">
+                            <button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-2.5" onclick="document.getElementById('ovNewValue').value='Н'">Н</button>
+                            <button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-2.5" onclick="document.getElementById('ovNewValue').value='ХВ'">ХВ</button>
+                            <button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-2.5" onclick="document.getElementById('ovNewValue').value='ПП'">ПП</button>
+                            <button type="button" class="btn btn-sm btn-outline-success rounded-pill px-2.5" onclick="document.getElementById('ovNewValue').value='В'">В</button>
+                            <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-2.5" onclick="document.getElementById('ovNewValue').value='Д'">Д</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-2.5" onclick="document.getElementById('ovNewValue').value=''">Очистити</button>
+                        </div>
+                    </div>
+
+                    <div class="mb-4">
+                        <label class="form-label small fw-bold text-muted text-uppercase">Підстава коригування (обов'язково)</label>
+                        <textarea id="ovReason" rows="2" class="form-control bg-light border-0"
+                                  placeholder="Заява вчителя, рішення педради, медична довідка..."></textarea>
+                        <div class="d-flex flex-wrap gap-1 mt-2">
+                            <button type="button" class="btn btn-sm btn-light border rounded-pill"
+                                    onclick="document.getElementById('ovReason').value='Виправлення технічної помилки за заявою вчителя'">Заява вчителя</button>
+                            <button type="button" class="btn btn-sm btn-light border rounded-pill"
+                                    onclick="document.getElementById('ovReason').value='Коригування за рішенням педагогічної ради'">Рішення педради</button>
+                            <button type="button" class="btn btn-sm btn-light border rounded-pill"
+                                    onclick="document.getElementById('ovReason').value='Підтвердження пропуску медичною довідкою'">Медична довідка</button>
+                        </div>
+                    </div>
+
+                    <div id="ovErrorAlert" class="alert alert-danger small py-2 d-none"></div>
+
+                    <button type="button" class="btn btn-primary w-100 rounded-pill py-3 fw-bold shadow-sm"
+                            onclick="submitAdminCellOverride()">
+                        <i class="fas fa-check-circle me-1"></i> Підтвердити та зафіксувати в аудиті
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+</body>
+</html>

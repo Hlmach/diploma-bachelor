@@ -84,6 +84,31 @@
 </nav>
 
 <div class="container pb-5">
+    
+    <!-- СПОВІЩЕННЯ ПРО ОПУБЛІКОВАНИЙ ТАБЕЛЬ ДИТИНИ -->
+    <div th:if="${latestPublishedCard != null}"
+         class="alert alert-primary border-0 shadow-sm rounded-4 d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+        <div class="d-flex align-items-center gap-2">
+            <i class="fas fa-award fa-lg"></i>
+            <span>
+                Опубліковано табель учня (<strong th:text="${selectedChildName}">Учень</strong>):
+                <strong th:text="${latestPublishedCard.periodDisplayName}">Річний табель</strong>
+                <span th:if="${latestPublishedCard.academicYear != null}"
+                      th:text="' (' + ${latestPublishedCard.academicYear.name} + ' н.р.)'"></span>
+            </span>
+        </div>
+        <div class="d-flex gap-2">
+            <a th:href="@{/parent/gradebook(childId=${selectedChildId}, cardId=${latestPublishedCard.id})}"
+               class="btn btn-sm btn-primary rounded-pill px-3 fw-bold">
+                Переглянути табель
+            </a>
+            <a th:href="@{/parent/report-card/print(childId=${selectedChildId}, cardId=${latestPublishedCard.id})}"
+               target="_blank"
+               class="btn btn-sm btn-outline-primary bg-white rounded-pill px-3 fw-bold">
+                <i class="fas fa-print me-1"></i> PDF (А4)
+            </a>
+        </div>
+    </div>
 
     <div class="card p-4 border-0 shadow-sm mb-4 bg-primary bg-opacity-10">
         <div class="d-flex align-items-center flex-wrap gap-3">
@@ -327,7 +352,9 @@
                     </tr>
                 </thead>
                 <tbody>
-                    <tr th:each="l : ${lessons}" th:with="typeInfo=${lessonTypeMap != null ? lessonTypeMap.get(l.lessonType) : null}">
+                    <tr th:each="l : ${lessons}"
+                        th:with="typeInfo=${lessonTypeMap != null ? lessonTypeMap.get(l.lessonType) : null},
+                                 isPlanned=${l.session != null && l.session.isPlanned}">
                         <td class="ps-4">
                             <div class="fw-bold text-dark" th:text="${#temporals.format(l.lessonDate, 'dd.MM.yyyy')}"></div>
                             <div class="small text-muted" th:text="${#temporals.format(l.lessonDate, 'HH:mm')}"></div>
@@ -364,8 +391,9 @@
                         </td>
 
                         <td class="text-center">
-                            <i th:if="${l.isPresent}" class="fas fa-check-circle text-success" title="Присутній"></i>
-                            <i th:unless="${l.isPresent}" class="fas fa-times-circle text-danger" title="Відсутній"></i>
+                            <i th:if="${isPlanned}" class="far fa-clock text-secondary" title="Заплановано"></i>
+                            <i th:if="${!isPlanned && l.isPresent}" class="fas fa-check-circle text-success" title="Присутній"></i>
+                            <i th:if="${!isPlanned && !l.isPresent}" class="fas fa-times-circle text-danger" title="Відсутній"></i>
                         </td>
 
                         <td class="text-center">
@@ -386,7 +414,7 @@
                                     th:data-type-ukr="${typeInfo != null ? typeInfo.name : l.lessonType}"
                                     th:data-topic="${l.topic}"
                                     th:data-homework="${l.homework}"
-                                    th:data-status="${l.isPresent ? 'Присутній' : 'Відсутній'}"
+                                    th:data-status="${isPlanned ? 'Заплановано' : (l.isPresent ? 'Присутній' : 'Відсутній')}"
                                     th:data-grade="${l.grade != null ? l.grade : '—'}"
                                     onclick="viewLesson(this)">
                                 <i class="fas fa-eye"></i>
@@ -484,7 +512,11 @@
         document.getElementById('viewHomework').innerText = hw ? hw : 'Немає домашнього завдання';
 
         const statusEl = document.getElementById('viewStatus');
-        if (button.getAttribute('data-status') === 'Присутній') {
+        const status = button.getAttribute('data-status');
+        if (status === 'Заплановано') {
+            statusEl.className = 'fw-bold mt-1 text-secondary';
+            statusEl.innerHTML = '<i class="far fa-clock me-1"></i> Заплановано';
+        } else if (status === 'Присутній') {
             statusEl.className = 'fw-bold mt-1 text-success';
             statusEl.innerHTML = '<i class="fas fa-check-circle me-1"></i> Присутній';
         } else {

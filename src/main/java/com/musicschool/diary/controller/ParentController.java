@@ -29,6 +29,7 @@ import com.musicschool.diary.entity.LessonRecord;
 import com.musicschool.diary.entity.Notification;
 import com.musicschool.diary.entity.ParentStudentLink;
 import com.musicschool.diary.entity.ScheduleSlot;
+import com.musicschool.diary.entity.StudentReportCard;
 import com.musicschool.diary.entity.TeacherSubstitution;
 import com.musicschool.diary.entity.User;
 import com.musicschool.diary.repository.EnrollmentRepository;
@@ -36,6 +37,7 @@ import com.musicschool.diary.repository.LessonRecordRepository;
 import com.musicschool.diary.repository.NotificationRepository;
 import com.musicschool.diary.repository.ParentStudentLinkRepository;
 import com.musicschool.diary.repository.ScheduleSlotRepository;
+import com.musicschool.diary.repository.StudentReportCardRepository;
 import com.musicschool.diary.repository.StudyGroupRepository;
 import com.musicschool.diary.repository.TeacherSubstitutionRepository;
 
@@ -52,6 +54,7 @@ public class ParentController {
     private final NotificationRepository notificationRepo;
     private final ScheduleSlotRepository scheduleSlotRepo;
     private final TeacherSubstitutionRepository substitutionRepo;
+    private final StudentReportCardRepository reportCardRepo;
 
     public ParentController(LessonRecordRepository recordRepo,
                             EnrollmentRepository enrollmentRepo,
@@ -59,7 +62,8 @@ public class ParentController {
                             ParentStudentLinkRepository parentLinkRepo,
                             NotificationRepository notificationRepo,
                             ScheduleSlotRepository scheduleSlotRepo,
-                            TeacherSubstitutionRepository substitutionRepo) {
+                            TeacherSubstitutionRepository substitutionRepo,
+                            StudentReportCardRepository reportCardRepo) {
         this.recordRepo = recordRepo;
         this.enrollmentRepo = enrollmentRepo;
         this.groupRepo = groupRepo;
@@ -67,11 +71,13 @@ public class ParentController {
         this.notificationRepo = notificationRepo;
         this.scheduleSlotRepo = scheduleSlotRepo;
         this.substitutionRepo = substitutionRepo;
+        this.reportCardRepo = reportCardRepo;
     }
 
     @GetMapping("/gradebook")
     public String gradebook(
             @RequestParam(required = false) Integer childId,
+            @RequestParam(required = false) Integer cardId,
             @RequestParam(defaultValue = "subject") String sort,
             @RequestParam(defaultValue = "asc") String dir,
             HttpSession session,
@@ -97,7 +103,29 @@ public class ParentController {
         model.addAttribute("selectedChildId", activeChild.getId());
         model.addAttribute("selectedChildName", activeChild.getFullName());
         model.addAttribute("childGroups", groupRepo.findActiveGroupsByStudentId(activeChild.getId()));
+        model.addAttribute("school", activeChild.getSchool() != null ? activeChild.getSchool() : parent.getSchool());
 
+        List<Notification> childNotes = notificationRepo.findByUserIdAndIsReadFalseOrderByIdDesc(activeChild.getId());
+        model.addAttribute("unreadNotifications", childNotes);
+        model.addAttribute("notificationsCount", childNotes.size());
+
+        // Опубліковані офіційні табелі обраної дитини
+        List<StudentReportCard> publishedReportCards = reportCardRepo.findPublishedByStudentIdWithDetails(activeChild.getId());
+        StudentReportCard selectedReportCard = null;
+        if (!publishedReportCards.isEmpty()) {
+            if (cardId != null) {
+                selectedReportCard = publishedReportCards.stream()
+                        .filter(rc -> Objects.equals(rc.getId(), cardId))
+                        .findFirst()
+                        .orElse(publishedReportCards.get(0));
+            } else {
+                selectedReportCard = publishedReportCards.get(0);
+            }
+        }
+        model.addAttribute("publishedReportCards", publishedReportCards);
+        model.addAttribute("selectedReportCard", selectedReportCard);
+
+        // Поточна успішність з електронних журналів
         List<Enrollment> enrollments = enrollmentRepo.findAllForStudent(activeChild.getId());
         List<StudentPerformanceDTO> reportCard = new ArrayList<>();
 
@@ -112,8 +140,13 @@ public class ParentController {
             else if (avg > 0) color = "danger";
 
             List<Integer> allGrades = records.stream().filter(r -> r.getGrade() != null).map(LessonRecord::getGrade).collect(Collectors.toList());
-            long presentCount = records.stream().filter(r -> Boolean.TRUE.equals(r.getIsPresent())).count();
-            int attendancePct = (!records.isEmpty()) ? (int) ((presentCount * 100) / records.size()) : 0;
+            List<LessonRecord> conductedRecords = records.stream()
+                    .filter(r -> !isPlannedRecord(r))
+                    .collect(Collectors.toList());
+            long presentCount = conductedRecords.stream().filter(r -> Boolean.TRUE.equals(r.getIsPresent())).count();
+            int attendancePct = !conductedRecords.isEmpty()
+                    ? (int) Math.round((presentCount * 100.0) / conductedRecords.size())
+                    : 0;
 
             String subjectDisplay = en.isGroupEnrollment()
                     ? en.getSubject().getName() + " [" + en.getStudyGroup().getName() + "]"
@@ -147,6 +180,46 @@ public class ParentController {
         return "parent-gradebook";
     }
 
+    @GetMapping("/report-card/print")
+    public String printReportCard(@RequestParam Integer cardId,
+                                  @RequestParam(required = false) Integer childId,
+                                  HttpSession session,
+                                  Model model) {
+        User parent = (User) session.getAttribute("user");
+        if (parent == null || !"PARENT".equals(parent.getRole())) {
+            return "redirect:/login";
+        }
+
+        List<ParentStudentLink> links = parentLinkRepo.findByParentId(parent.getId());
+        if (links.isEmpty()) {
+            return "parent-no-children";
+        }
+
+        StudentReportCard card = reportCardRepo.findByIdWithFullDetails(cardId).orElse(null);
+        if (card == null || card.getStudent() == null || !card.isPublished()) {
+            return "redirect:/parent/gradebook" + (childId != null ? "?childId=" + childId : "");
+        }
+
+        Integer studentId = card.getStudent().getId();
+        boolean isOwnChild = links.stream()
+                .anyMatch(l -> l.getStudent() != null && Objects.equals(l.getStudent().getId(), studentId));
+        if (!isOwnChild) {
+            return "redirect:/parent/gradebook";
+        }
+
+        String curatorName = (card.getStudyGroup() != null && card.getStudyGroup().getCurator() != null)
+                ? card.getStudyGroup().getCurator().getFullName()
+                : "";
+
+        model.addAttribute("reportCards", List.of(card));
+        model.addAttribute("school", card.getSchool() != null ? card.getSchool() : parent.getSchool());
+        model.addAttribute("academicYear", card.getAcademicYear());
+        model.addAttribute("curatorName", curatorName);
+        model.addAttribute("backUrl", "/parent/gradebook?childId=" + studentId + "&cardId=" + card.getId());
+
+        return "report-card-print";
+    }
+
     @GetMapping("/schedule")
     public String schedule(
             @RequestParam(required = false) Integer childId,
@@ -174,6 +247,7 @@ public class ParentController {
         model.addAttribute("selectedChildId", activeChild.getId());
         model.addAttribute("selectedChildName", activeChild.getFullName());
         model.addAttribute("childGroups", groupRepo.findActiveGroupsByStudentId(activeChild.getId()));
+        model.addAttribute("school", activeChild.getSchool() != null ? activeChild.getSchool() : parent.getSchool());
 
         LocalDate today = LocalDate.now();
         LocalDate referenceDate = (date != null) ? date : today;
@@ -257,6 +331,10 @@ public class ParentController {
         model.addAttribute("selectedChildId", activeChild.getId());
         model.addAttribute("selectedChildName", activeChild.getFullName());
         model.addAttribute("childGroups", groupRepo.findActiveGroupsByStudentId(activeChild.getId()));
+        model.addAttribute("school", activeChild.getSchool() != null ? activeChild.getSchool() : parent.getSchool());
+
+        List<StudentReportCard> publishedReportCards = reportCardRepo.findPublishedByStudentIdWithDetails(activeChild.getId());
+        model.addAttribute("latestPublishedCard", publishedReportCards.isEmpty() ? null : publishedReportCards.get(0));
 
         List<Enrollment> enrollments = enrollmentRepo.findAllForStudent(activeChild.getId());
         model.addAttribute("childEnrollments", enrollments);
@@ -269,30 +347,49 @@ public class ParentController {
                 .orElse(null);
         model.addAttribute("todaySchedule", todaySchedule);
 
+        boolean sortByStatus = "status".equals(sort);
         String sortProperty = switch (sort) {
             case "subject" -> "session.enrollment.subject.name";
             case "teacher" -> "session.enrollment.teacher.fullName";
             case "type" -> "session.lessonType";
-            case "status" -> "isPresent";
+            case "status" -> "session.lessonDate";
             case "grade" -> "grade";
             default -> "session.lessonDate";
         };
-        Sort sortObj = Sort.by(dir.equalsIgnoreCase("asc") ? Sort.Direction.ASC : Sort.Direction.DESC, sortProperty);
+        Sort.Direction direction = sortByStatus
+                ? Sort.Direction.DESC
+                : (dir.equalsIgnoreCase("asc") ? Sort.Direction.ASC : Sort.Direction.DESC);
+        Sort sortObj = Sort.by(direction, sortProperty);
 
         LocalDateTime from = (dateFrom != null && !dateFrom.isEmpty()) ? LocalDate.parse(dateFrom).atStartOfDay() : null;
         LocalDateTime to = (dateTo != null && !dateTo.isEmpty()) ? LocalDate.parse(dateTo).atTime(LocalTime.MAX) : null;
 
-        List<LessonRecord> lessons = recordRepo.findStudentRecordsWithFilters(activeChild.getId(), enrollmentId, type, from, to, sortObj);
+        List<LessonRecord> lessons = new ArrayList<>(
+                recordRepo.findStudentRecordsWithFilters(activeChild.getId(), enrollmentId, type, from, to, sortObj)
+        );
+        if (sortByStatus) {
+            Comparator<LessonRecord> statusComparator = Comparator.comparingInt(this::getStatusSortOrder);
+            if ("desc".equalsIgnoreCase(dir)) {
+                statusComparator = statusComparator.reversed();
+            }
+            lessons.sort(statusComparator);
+        }
         model.addAttribute("lessons", lessons);
 
         if (!lessons.isEmpty()) {
             double avg = lessons.stream().filter(r -> r.getGrade() != null).mapToInt(LessonRecord::getGrade).average().orElse(0.0);
             model.addAttribute("averageGrade", String.format("%.1f", avg));
-            long total = lessons.size();
-            long present = lessons.stream().filter(r -> Boolean.TRUE.equals(r.getIsPresent())).count();
-            int attendancePct = (total > 0) ? (int) ((present * 100) / total) : 0;
+
+            List<LessonRecord> conductedLessons = lessons.stream()
+                    .filter(r -> !isPlannedRecord(r))
+                    .collect(Collectors.toList());
+            long present = conductedLessons.stream().filter(r -> Boolean.TRUE.equals(r.getIsPresent())).count();
+            int attendancePct = !conductedLessons.isEmpty()
+                    ? (int) Math.round((present * 100.0) / conductedLessons.size())
+                    : 0;
+
             model.addAttribute("attendancePct", attendancePct);
-            model.addAttribute("totalLessons", total);
+            model.addAttribute("totalLessons", lessons.size());
             String statusColor = "secondary";
             if (avg >= 10) statusColor = "success";
             else if (avg >= 7) statusColor = "primary";
@@ -319,6 +416,17 @@ public class ParentController {
         model.addAttribute("reverseSortDir", dir.equals("asc") ? "desc" : "asc");
 
         return "parent-dashboard";
+    }
+
+    private boolean isPlannedRecord(LessonRecord record) {
+        return record != null && record.getSession() != null && record.getSession().isPlanned();
+    }
+
+    private int getStatusSortOrder(LessonRecord record) {
+        if (isPlannedRecord(record)) {
+            return 2; // Заплановано
+        }
+        return Boolean.TRUE.equals(record.getIsPresent()) ? 1 : 3; // 1 = Присутній, 3 = Відсутній
     }
 
     @GetMapping("/notification/read")

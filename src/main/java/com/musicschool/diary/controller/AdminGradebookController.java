@@ -53,6 +53,7 @@ public class AdminGradebookController {
 
     private static final Set<String> ABSENCE_CODES = Set.of("Н", "ХВ", "ПП");
     private static final Set<String> NUS_LEVELS = Set.of("В", "Д", "С", "П");
+    private static final Set<String> SUMMARY_STATUS_CODES = Set.of("Н/А", "ЗВ", "ЗАР");
 
     private static final Comparator<Enrollment> ENROLLMENT_COMPARATOR = Comparator
             .comparingInt(Enrollment::getJournalOrder)
@@ -186,7 +187,7 @@ public class AdminGradebookController {
         if (Boolean.FALSE.equals(rec.getIsPresent())) {
             return ABSENCE_CODES.contains(comment) ? comment : "Н";
         }
-        if (NUS_LEVELS.contains(comment)) {
+        if (NUS_LEVELS.contains(comment) || SUMMARY_STATUS_CODES.contains(comment)) {
             return comment;
         }
         if (rec.getGrade() != null && rec.getGrade() > 0) {
@@ -282,7 +283,7 @@ public class AdminGradebookController {
             }
 
             final AcademicTerm filterTerm = selectedTerm;
-            List<LessonSession> sessions = sessionRepo.findSessionsWithFilters(
+            List<LessonSession> allTermSessions = sessionRepo.findSessionsWithFilters(
                             en.getId(), null, null, null, Sort.by(Sort.Direction.ASC, "lessonDate", "id"))
                     .stream()
                     .filter(s -> {
@@ -294,13 +295,20 @@ public class AdminGradebookController {
                     })
                     .collect(Collectors.toList());
 
-            int sessionsCount = sessions.size();
+            List<LessonSession> conductedSessions = allTermSessions.stream()
+                    .filter(LessonSession::isConducted)
+                    .collect(Collectors.toList());
+            long plannedSessionsCount = allTermSessions.stream()
+                    .filter(LessonSession::isPlanned)
+                    .count();
+
+            int sessionsCount = conductedSessions.size();
             int topicsFilled = 0;
             int summaryCols = 0;
             long gradesCount = 0;
             LocalDate lastLessonDate = null;
 
-            for (LessonSession ls : sessions) {
+            for (LessonSession ls : conductedSessions) {
                 if (ls.getTopic() != null && !ls.getTopic().isBlank()) {
                     topicsFilled++;
                 }
@@ -349,6 +357,7 @@ public class AdminGradebookController {
             row.put("teacherName", en.getTeacherDisplayName());
             row.put("planItemsCount", planItemsCount);
             row.put("sessionsCount", sessionsCount);
+            row.put("plannedSessionsCount", plannedSessionsCount);
             row.put("topicsFilled", topicsFilled);
             row.put("topicPct", topicPct);
             row.put("gradesCount", gradesCount);
@@ -447,6 +456,8 @@ public class AdminGradebookController {
             sDto.put("typeName", lt != null ? lt.getName() : ls.getLessonType());
             sDto.put("badgeColor", lt != null ? lt.getBadgeColor() : "secondary");
             sDto.put("isSummary", isSummary);
+            sDto.put("status", ls.getStatus());
+            sDto.put("isPlanned", ls.isPlanned());
             sDto.put("topic", ls.getTopic() != null ? ls.getTopic() : "");
             sDto.put("homework", ls.getHomework() != null ? ls.getHomework() : "");
             sDto.put("conductedBy", enrollment.getTeacherDisplayName());
@@ -469,6 +480,9 @@ public class AdminGradebookController {
             int presentCount = 0;
 
             for (LessonSession ls : sessions) {
+                if (ls.isPlanned()) {
+                    continue;
+                }
                 SchoolLessonType lt = lessonTypeByCode.get(ls.getLessonType());
                 boolean isSummary = lt != null && Boolean.TRUE.equals(lt.getIsSummary());
                 double weight = (lt != null && lt.getWeight() != null && lt.getWeight() > 0) ? lt.getWeight() : 1.0;
@@ -503,12 +517,17 @@ public class AdminGradebookController {
             ));
         }
 
+        long conductedSessionsCount = sessions.stream().filter(LessonSession::isConducted).count();
+        long plannedSessionsCount = sessions.stream().filter(LessonSession::isPlanned).count();
+
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("ok", true);
         res.put("enrollmentId", enrollment.getId());
         res.put("selectedTermId", selectedTerm != null ? selectedTerm.getId() : null);
         res.put("title", enrollment.getTargetDisplayName() + " — " + (enrollment.getSubject() != null ? enrollment.getSubject().getName() : ""));
         res.put("subtitle", "Вчитель: " + enrollment.getTeacherDisplayName() + (selectedTerm != null ? " | " + selectedTerm.getName() : ""));
+        res.put("conductedSessionsCount", conductedSessionsCount);
+        res.put("plannedSessionsCount", plannedSessionsCount);
         res.put("students", studentDtos);
         res.put("sessions", sessionDtos);
         res.put("cells", cells);
@@ -605,6 +624,10 @@ public class AdminGradebookController {
             record.setGrade(null);
             record.setIsPresent(true);
             record.setTeacherComment(rawValue);
+        } else if (isSummaryCol && SUMMARY_STATUS_CODES.contains(rawValue)) {
+            record.setGrade(null);
+            record.setIsPresent(true);
+            record.setTeacherComment(rawValue);
         } else {
             int numericGrade;
             try {
@@ -612,7 +635,7 @@ public class AdminGradebookController {
             } catch (NumberFormatException ex) {
                 return ResponseEntity.badRequest().body(Map.of(
                         "ok", false,
-                        "error", "Допустимі значення: 1–" + maxGrade + (isSummaryCol ? "" : ", Н, ХВ, ПП") + " або В, Д, С, П"));
+                        "error", "Допустимі значення: 1–" + maxGrade + (isSummaryCol ? ", Н/А, ЗВ, ЗАР" : ", Н, ХВ, ПП") + " або В, Д, С, П"));
             }
             if (numericGrade < 1 || numericGrade > maxGrade) {
                 return ResponseEntity.badRequest().body(Map.of(
@@ -624,6 +647,9 @@ public class AdminGradebookController {
             record.setTeacherComment(null);
         }
 
+        if (!rawValue.isEmpty() && lessonSession.isPlanned()) {
+            lessonSession.markConducted();
+        }
         sessionRepo.save(lessonSession);
 
         String newDisplay = formatRecordDisplayValue(record);
@@ -654,7 +680,12 @@ public class AdminGradebookController {
             rabbitTemplate.convertAndSend("student-notifications-queue", student.getId() + ":" + studentMsg);
         }
 
-        return ResponseEntity.ok(Map.of("ok", true, "displayValue", newDisplay));
+        return ResponseEntity.ok(Map.of(
+                "ok", true,
+                "displayValue", newDisplay,
+                "status", lessonSession.getStatus(),
+                "isPlanned", lessonSession.isPlanned()
+        ));
     }
 
     // =========================================================================
@@ -694,6 +725,7 @@ public class AdminGradebookController {
         List<LessonSession> journalSessions = sessionRepo.findSessionsWithFilters(
                         enrollment.getId(), null, null, null, Sort.by(Sort.Direction.ASC, "lessonDate", "id"))
                 .stream()
+                .filter(LessonSession::isConducted)
                 .filter(s -> {
                     if (filterTerm == null || s.getLessonDate() == null) {
                         return true;
@@ -726,6 +758,9 @@ public class AdminGradebookController {
             int absentCount = 0;
 
             for (LessonSession ls : journalSessions) {
+                if (ls.isPlanned()) {
+                    continue;
+                }
                 SchoolLessonType lt = lessonTypeByCode.get(ls.getLessonType());
                 boolean isSummaryCol = (lt != null && Boolean.TRUE.equals(lt.getIsSummary()));
                 double weight = (lt != null && lt.getWeight() != null && lt.getWeight() > 0) ? lt.getWeight() : 1.0;

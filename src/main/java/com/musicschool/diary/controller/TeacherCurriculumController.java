@@ -4,16 +4,20 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
@@ -35,7 +39,9 @@ import com.musicschool.diary.entity.AcademicTerm;
 import com.musicschool.diary.entity.AcademicYear;
 import com.musicschool.diary.entity.CurriculumPlanItem;
 import com.musicschool.diary.entity.Enrollment;
+import com.musicschool.diary.entity.LessonRecord;
 import com.musicschool.diary.entity.LessonSession;
+import com.musicschool.diary.entity.ScheduleSlot;
 import com.musicschool.diary.entity.School;
 import com.musicschool.diary.entity.SchoolLessonType;
 import com.musicschool.diary.entity.StudyGroup;
@@ -44,8 +50,10 @@ import com.musicschool.diary.repository.AcademicYearRepository;
 import com.musicschool.diary.repository.CurriculumPlanItemRepository;
 import com.musicschool.diary.repository.EnrollmentRepository;
 import com.musicschool.diary.repository.LessonSessionRepository;
+import com.musicschool.diary.repository.ScheduleSlotRepository;
 import com.musicschool.diary.repository.SchoolLessonTypeRepository;
 import com.musicschool.diary.repository.StudyGroupRepository;
+import com.musicschool.diary.service.AcademicCalendarService;
 
 import jakarta.servlet.http.HttpSession;
 
@@ -69,6 +77,8 @@ public class TeacherCurriculumController {
     private final CurriculumPlanItemRepository planRepo;
     private final LessonSessionRepository sessionRepo;
     private final StudyGroupRepository groupRepo;
+    private final ScheduleSlotRepository scheduleSlotRepo;
+    private final AcademicCalendarService academicCalendarService;
     private final RabbitTemplate rabbitTemplate;
 
     public TeacherCurriculumController(EnrollmentRepository enrollmentRepo,
@@ -77,6 +87,8 @@ public class TeacherCurriculumController {
                                        CurriculumPlanItemRepository planRepo,
                                        LessonSessionRepository sessionRepo,
                                        StudyGroupRepository groupRepo,
+                                       ScheduleSlotRepository scheduleSlotRepo,
+                                       AcademicCalendarService academicCalendarService,
                                        RabbitTemplate rabbitTemplate) {
         this.enrollmentRepo = enrollmentRepo;
         this.academicYearRepo = academicYearRepo;
@@ -84,6 +96,8 @@ public class TeacherCurriculumController {
         this.planRepo = planRepo;
         this.sessionRepo = sessionRepo;
         this.groupRepo = groupRepo;
+        this.scheduleSlotRepo = scheduleSlotRepo;
+        this.academicCalendarService = academicCalendarService;
         this.rabbitTemplate = rabbitTemplate;
     }
 
@@ -103,13 +117,30 @@ public class TeacherCurriculumController {
         return groups;
     }
 
+    private List<User> resolveRosterForEnrollment(Enrollment enrollment) {
+        if (enrollment == null) {
+            return Collections.emptyList();
+        }
+        if (enrollment.isGroupEnrollment() && enrollment.getStudyGroup() != null) {
+            StudyGroup groupWithStudents = groupRepo.findByIdWithStudents(enrollment.getStudyGroup().getId())
+                    .orElse(enrollment.getStudyGroup());
+            List<User> onsite = new ArrayList<>(groupWithStudents.getOnsiteStudents());
+            onsite.sort(Comparator.comparing(User::getFullName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)));
+            return onsite;
+        }
+        if (enrollment.getStudent() != null) {
+            return List.of(enrollment.getStudent());
+        }
+        return Collections.emptyList();
+    }
+
     private List<SchoolLessonType> getSchoolLessonTypes(School school) {
         if (school == null || school.getId() == null) {
             return Collections.emptyList();
         }
         return lessonTypeRepo.findAll().stream()
                 .filter(lt -> lt.getSchool() != null && Objects.equals(lt.getSchool().getId(), school.getId()))
-                .sorted(Comparator.comparing(SchoolLessonType::getId))
+                .sorted(Comparator.comparing(SchoolLessonType::getId, Comparator.nullsLast(Comparator.naturalOrder())))
                 .collect(Collectors.toList());
     }
 
@@ -148,6 +179,142 @@ public class TeacherCurriculumController {
             return planRepo.findByEnrollmentIdAndAcademicTermIdOrderByLessonOrderAscIdAsc(enrollmentId, term.getId());
         }
         return planRepo.findByEnrollmentIdOrderByLessonOrderAscIdAsc(enrollmentId);
+    }
+
+    private List<LessonSession> findTermSessions(Integer enrollmentId, AcademicTerm term) {
+        if (enrollmentId == null) {
+            return Collections.emptyList();
+        }
+        return sessionRepo.findSessionsWithFilters(
+                        enrollmentId, null, null, null, Sort.by(Sort.Direction.ASC, "lessonDate", "id"))
+                .stream()
+                .filter(s -> {
+                    if (term == null || s.getLessonDate() == null) {
+                        return true;
+                    }
+                    LocalDate d = s.getLessonDate().toLocalDate();
+                    return (term.getStartDate() == null || !d.isBefore(term.getStartDate()))
+                            && (term.getEndDate() == null || !d.isAfter(term.getEndDate()));
+                })
+                .collect(Collectors.toList());
+    }
+
+    private List<LessonSession> generatePlannedSessionsForTerm(
+            Enrollment enrollment,
+            User teacher,
+            AcademicTerm term,
+            List<CurriculumPlanItem> planItems,
+            List<SchoolLessonType> lessonTypes) {
+
+        School school = enrollment.getSchool();
+        LocalDate startDate = null;
+        LocalDate endDate = null;
+
+        if (term != null && term.getStartDate() != null && term.getEndDate() != null) {
+            startDate = term.getStartDate();
+            endDate = term.getEndDate();
+        } else if (school != null && school.getSemesterStartDate() != null && school.getSemesterEndDate() != null) {
+            startDate = school.getSemesterStartDate();
+            endDate = school.getSemesterEndDate();
+        }
+
+        List<ScheduleSlot> slots = scheduleSlotRepo.findActiveByEnrollmentIdsWithDetails(List.of(enrollment.getId()));
+        List<User> roster = resolveRosterForEnrollment(enrollment);
+        StudyGroup group = enrollment.getStudyGroup();
+        List<LessonSession> createdSessions = new ArrayList<>();
+
+        if (!slots.isEmpty() && startDate != null && endDate != null) {
+            Set<String> existingKeys = sessionRepo.findByEnrollmentIdOrderByLessonDateDesc(enrollment.getId()).stream()
+                    .filter(s -> s.getLessonDate() != null)
+                    .map(s -> s.getLessonDate().toLocalDate() + "_" + s.getLessonDate().toLocalTime().withSecond(0).withNano(0))
+                    .collect(Collectors.toSet());
+
+            for (LocalDate d = startDate; !d.isAfter(endDate); d = d.plusDays(1)) {
+                if (school != null && school.getId() != null
+                        && academicCalendarService.isLessonHiddenOnDate(school.getId(), d, group)) {
+                    continue;
+                }
+                for (ScheduleSlot slot : slots) {
+                    if (!slot.isActiveOnDate(d)) {
+                        continue;
+                    }
+                    LocalTime time = (slot.getStartTime() != null)
+                            ? slot.getStartTime().withSecond(0).withNano(0)
+                            : LocalTime.of(8, 30);
+                    String key = d + "_" + time;
+                    if (existingKeys.contains(key)) {
+                        continue;
+                    }
+
+                    LessonSession ls = new LessonSession();
+                    ls.setEnrollment(enrollment);
+                    ls.setConductedByTeacher(teacher);
+                    ls.setLessonDate(LocalDateTime.of(d, time));
+                    ls.setLessonType(slot.getLessonType() != null && !slot.getLessonType().isBlank()
+                            ? slot.getLessonType()
+                            : "LESSON");
+                    ls.setTopic("");
+                    ls.setHomework("");
+                    ls.setStatus(LessonSession.STATUS_PLANNED);
+
+                    for (User student : roster) {
+                        LessonRecord rec = new LessonRecord();
+                        rec.setStudent(student);
+                        rec.setIsPresent(true);
+                        rec.setGrade(null);
+                        ls.addRecord(rec);
+                    }
+
+                    createdSessions.add(sessionRepo.save(ls));
+                    existingKeys.add(key);
+                }
+            }
+        } else {
+            Set<LocalDateTime> usedDateTimes = new HashSet<>();
+            for (CurriculumPlanItem item : planItems) {
+                if (item.getPlannedDate() == null) {
+                    continue;
+                }
+                LocalDate d = item.getPlannedDate();
+                if (startDate != null && d.isBefore(startDate)) {
+                    continue;
+                }
+                if (endDate != null && d.isAfter(endDate)) {
+                    continue;
+                }
+
+                LocalDateTime dt = d.atTime(8, 30);
+                while (usedDateTimes.contains(dt)) {
+                    dt = dt.plusMinutes(45);
+                }
+                usedDateTimes.add(dt);
+
+                LessonSession ls = new LessonSession();
+                ls.setEnrollment(enrollment);
+                ls.setConductedByTeacher(teacher);
+                ls.setLessonDate(dt);
+                ls.setLessonType(resolveLessonTypeCode(item.getLessonType(), lessonTypes));
+                ls.setTopic("");
+                ls.setHomework("");
+                ls.setStatus(LessonSession.STATUS_PLANNED);
+
+                for (User student : roster) {
+                    LessonRecord rec = new LessonRecord();
+                    rec.setStudent(student);
+                    rec.setIsPresent(true);
+                    rec.setGrade(null);
+                    ls.addRecord(rec);
+                }
+
+                createdSessions.add(sessionRepo.save(ls));
+            }
+        }
+
+        createdSessions.sort(Comparator
+                .comparing(LessonSession::getLessonDate, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(LessonSession::getId, Comparator.nullsLast(Comparator.naturalOrder())));
+
+        return createdSessions;
     }
 
     @GetMapping
@@ -223,19 +390,18 @@ public class TeacherCurriculumController {
                 .orElse(0) + 1;
 
         long gradebookSessionsCount = 0;
+        long conductedSessionsCount = 0;
+        long plannedSessionsCount = 0;
+        boolean hasScheduleSlots = false;
+
         if (selectedEnrollment != null) {
-            final AcademicTerm filterTerm = selectedTerm;
-            gradebookSessionsCount = sessionRepo.findSessionsWithFilters(
-                            selectedEnrollment.getId(), null, null, null, Sort.by(Sort.Direction.ASC, "lessonDate"))
-                    .stream()
-                    .filter(s -> {
-                        if (filterTerm == null || s.getLessonDate() == null) {
-                            return true;
-                        }
-                        LocalDate d = s.getLessonDate().toLocalDate();
-                        return !d.isBefore(filterTerm.getStartDate()) && !d.isAfter(filterTerm.getEndDate());
-                    })
-                    .count();
+            List<LessonSession> termSessions = findTermSessions(selectedEnrollment.getId(), selectedTerm);
+            gradebookSessionsCount = termSessions.size();
+            conductedSessionsCount = termSessions.stream().filter(LessonSession::isConducted).count();
+            plannedSessionsCount = termSessions.stream().filter(LessonSession::isPlanned).count();
+            hasScheduleSlots = !scheduleSlotRepo
+                    .findActiveByEnrollmentIdsWithDetails(List.of(selectedEnrollment.getId()))
+                    .isEmpty();
         }
 
         model.addAttribute("school", school);
@@ -251,6 +417,9 @@ public class TeacherCurriculumController {
         model.addAttribute("totalPlannedHours", totalPlannedHours);
         model.addAttribute("nextOrder", nextOrder);
         model.addAttribute("gradebookSessionsCount", gradebookSessionsCount);
+        model.addAttribute("conductedSessionsCount", conductedSessionsCount);
+        model.addAttribute("plannedSessionsCount", plannedSessionsCount);
+        model.addAttribute("hasScheduleSlots", hasScheduleSlots);
 
         return "teacher-curriculum";
     }
@@ -468,8 +637,9 @@ public class TeacherCurriculumController {
         }
 
         if (importedCount > 0) {
+            String subjectName = enrollment.getSubject() != null ? enrollment.getSubject().getName() : "";
             String auditMsg = String.format("Вчитель %s імпортував %d тем у КТП для курсу «%s» (%s).",
-                    teacher.getFullName(), importedCount, enrollment.getTargetDisplayName(), enrollment.getSubject().getName());
+                    teacher.getFullName(), importedCount, enrollment.getTargetDisplayName(), subjectName);
             rabbitTemplate.convertAndSend("admin-audit-queue", auditMsg);
         }
 
@@ -541,6 +711,13 @@ public class TeacherCurriculumController {
             }
         }
 
+        if (importedCount > 0) {
+            String subjectName = enrollment.getSubject() != null ? enrollment.getSubject().getName() : "";
+            String auditMsg = String.format("Вчитель %s додав %d тем у КТП для курсу «%s» (%s).",
+                    teacher.getFullName(), importedCount, enrollment.getTargetDisplayName(), subjectName);
+            rabbitTemplate.convertAndSend("admin-audit-queue", auditMsg);
+        }
+
         return "redirect:/teacher/curriculum?enrollmentId=" + enrollmentId
                 + (term != null ? "&termId=" + term.getId() : "")
                 + "&imported=" + importedCount;
@@ -573,18 +750,13 @@ public class TeacherCurriculumController {
                     + "&error=empty_plan";
         }
 
-        final AcademicTerm filterTerm = term;
-        List<LessonSession> sessions = sessionRepo.findSessionsWithFilters(
-                        enrollmentId, null, null, null, Sort.by(Sort.Direction.ASC, "lessonDate", "id"))
-                .stream()
-                .filter(s -> {
-                    if (filterTerm == null || s.getLessonDate() == null) {
-                        return true;
-                    }
-                    LocalDate d = s.getLessonDate().toLocalDate();
-                    return !d.isBefore(filterTerm.getStartDate()) && !d.isAfter(filterTerm.getEndDate());
-                })
-                .collect(Collectors.toList());
+        List<LessonSession> sessions = findTermSessions(enrollmentId, term);
+        int generatedPlannedCount = 0;
+
+        if (sessions.isEmpty()) {
+            sessions = generatePlannedSessionsForTerm(enrollment, teacher, term, planItems, lessonTypes);
+            generatedPlannedCount = sessions.size();
+        }
 
         if (sessions.isEmpty()) {
             return "redirect:/teacher/curriculum?enrollmentId=" + enrollmentId
@@ -616,9 +788,13 @@ public class TeacherCurriculumController {
             }
         }
 
-        if (updatedCount > 0) {
-            String auditMsg = String.format("Вчитель %s переніс %d тем із КТП у журнал для «%s» (%s).",
-                    teacher.getFullName(), updatedCount, enrollment.getTargetDisplayName(), enrollment.getSubject().getName());
+        if (updatedCount > 0 || generatedPlannedCount > 0) {
+            String subjectName = enrollment.getSubject() != null ? enrollment.getSubject().getName() : "";
+            String generatedNote = generatedPlannedCount > 0
+                    ? String.format(" (створено %d запланованих колонок)", generatedPlannedCount)
+                    : "";
+            String auditMsg = String.format("Вчитель %s переніс %d тем із КТП у журнал для «%s» (%s)%s.",
+                    teacher.getFullName(), updatedCount, enrollment.getTargetDisplayName(), subjectName, generatedNote);
             rabbitTemplate.convertAndSend("admin-audit-queue", auditMsg);
         }
 
@@ -645,18 +821,8 @@ public class TeacherCurriculumController {
         }
 
         AcademicTerm term = resolveSelectedTerm(enrollment.getSchool(), termId);
-        final AcademicTerm filterTerm = term;
 
-        List<LessonSession> sessions = sessionRepo.findSessionsWithFilters(
-                        enrollmentId, null, null, null, Sort.by(Sort.Direction.ASC, "lessonDate", "id"))
-                .stream()
-                .filter(s -> {
-                    if (filterTerm == null || s.getLessonDate() == null) {
-                        return true;
-                    }
-                    LocalDate d = s.getLessonDate().toLocalDate();
-                    return !d.isBefore(filterTerm.getStartDate()) && !d.isAfter(filterTerm.getEndDate());
-                })
+        List<LessonSession> sessions = findTermSessions(enrollmentId, term).stream()
                 .filter(s -> s.getTopic() != null && !s.getTopic().isBlank())
                 .collect(Collectors.toList());
 
@@ -678,6 +844,13 @@ public class TeacherCurriculumController {
             item.setHomework(ls.getHomework() != null ? ls.getHomework().trim() : "");
             item.setPlannedDate(ls.getLessonDate() != null ? ls.getLessonDate().toLocalDate() : null);
             planRepo.save(item);
+        }
+
+        if (!sessions.isEmpty()) {
+            String subjectName = enrollment.getSubject() != null ? enrollment.getSubject().getName() : "";
+            String auditMsg = String.format("Вчитель %s синхронізував КТП із журналу (%d тем) для «%s» (%s).",
+                    teacher.getFullName(), sessions.size(), enrollment.getTargetDisplayName(), subjectName);
+            rabbitTemplate.convertAndSend("admin-audit-queue", auditMsg);
         }
 
         return "redirect:/teacher/curriculum?enrollmentId=" + enrollmentId

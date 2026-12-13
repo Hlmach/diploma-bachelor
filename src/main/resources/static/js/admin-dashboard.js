@@ -2638,7 +2638,6 @@ async function saveClassConstructor(keepOpenForSubgroups = false) {
 /* ==================== МОДАЛЬНЕ ВІКНО ПОДІЛУ НА ПІДГРУПИ ==================== */
 
 async function handleOpenSubgroupSplit(subjectId) {
-    // Якщо клас ще не збережено в БД — спочатку зберігаємо його, щоб зафіксувати учнів
     if (!classConstructorState.groupId) {
         const savedId = await saveClassConstructor(true);
         if (!savedId) return;
@@ -2866,7 +2865,6 @@ async function saveSubgroupsSplit() {
             return;
         }
 
-        // Оновлюємо стан у конструкторі класу та закриваємо модалку підгруп
         classConstructorState.subgroupsBySubject[subgroupSplitState.subjectId] = subgroupSplitState.subgroups;
         const subj = classConstructorState.selectedSubjects.find(s => s.subjectId === subgroupSplitState.subjectId);
         if (subj) {
@@ -2961,13 +2959,19 @@ async function loadAdminGradebooks() {
                 statusBadge = '<span class="badge bg-warning bg-opacity-25 text-dark border border-warning rounded-pill px-2.5">Потребує уваги</span>';
             }
 
+            const plannedCount = r.plannedSessionsCount ?? 0;
+            const plannedBadgeClass = plannedCount > 0
+                ? 'bg-info bg-opacity-10 text-info border border-info border-opacity-25'
+                : 'bg-light text-muted border';
+
             return `
                 <tr>
                     <td class="ps-4 fw-bold text-dark">${escapeHtmlGb(r.targetName)}</td>
                     <td class="fw-medium text-primary">${escapeHtmlGb(r.subjectName)}</td>
                     <td class="small text-muted">${escapeHtmlGb(r.teacherName)}</td>
-                    <td class="text-center small tabular-nums">
-                        <span class="badge bg-light text-dark border">${r.planItemsCount} / <strong>${r.sessionsCount}</strong></span>
+                    <td class="text-center small tabular-nums text-nowrap">
+                        <span class="badge bg-light text-dark border" title="Тем у КТП / Проведено занять">${r.planItemsCount} / <strong>${r.sessionsCount}</strong></span>
+                        <span class="badge ${plannedBadgeClass} ms-1" title="Заплановано колонок у журналі">+${plannedCount} запл.</span>
                     </td>
                     <td>
                         <div class="d-flex justify-content-between small mb-1 tabular-nums">
@@ -3032,21 +3036,40 @@ async function openAdminGradebookModal(enrollmentId) {
         document.getElementById('gbModalMatrixContainer').innerHTML = '<div class="p-4 text-center text-muted">У цьому семестрі колонок занять ще немає.</div>';
         document.getElementById('gbModalSessionsContainer').innerHTML = '<div class="p-4 text-center text-muted">Записів немає.</div>';
     } else {
-        let headCols = sessions.map(s => `
-            <th class="text-center ${s.isSummary ? 'bg-primary bg-opacity-10' : ''}" style="min-width: 56px;" title="${escapeHtmlGb(s.topic || 'Без теми')}">
-                <div class="small fw-bold">${escapeHtmlGb(s.shortDate)}</div>
-                <span class="badge bg-${escapeHtmlGb(s.badgeColor)} bg-opacity-10 text-${escapeHtmlGb(s.badgeColor)}" style="font-size: 0.62rem;">${escapeHtmlGb(s.typeShort)}</span>
-            </th>
-        `).join('');
+        let headCols = sessions.map(s => {
+            const isPlanned = s.isPlanned === true;
+            const colHighlightClass = [
+                s.isSummary ? 'bg-primary bg-opacity-10' : '',
+                isPlanned ? 'gb-col-planned' : ''
+            ].filter(Boolean).join(' ');
+            const colTitle = (s.topic || 'Без теми') + (isPlanned ? ' (Заплановано)' : '');
+
+            return `
+                <th class="text-center ${colHighlightClass}" style="min-width: 58px;" title="${escapeHtmlGb(colTitle)}">
+                    <div class="small fw-bold ${isPlanned ? 'text-info-emphasis' : ''}">${escapeHtmlGb(s.shortDate)}</div>
+                    <span class="badge bg-${escapeHtmlGb(s.badgeColor)} bg-opacity-10 text-${escapeHtmlGb(s.badgeColor)}" style="font-size: 0.62rem;">${escapeHtmlGb(s.typeShort)}</span>
+                    ${isPlanned ? '<div class="text-info fw-semibold" style="font-size: 0.58rem; line-height: 1.1; margin-top: 2px;">план</div>' : ''}
+                </th>
+            `;
+        }).join('');
 
         let bodyRows = students.map((st, idx) => {
             let gradeCells = sessions.map(s => {
+                const isPlanned = s.isPlanned === true;
                 const val = cells[`${st.id}_${s.id}`] || '';
                 const isAbs = val === 'Н' || val === 'ХВ' || val === 'ПП';
+                const colHighlightClass = [
+                    s.isSummary ? 'bg-primary bg-opacity-10' : '',
+                    isPlanned ? 'gb-col-planned' : ''
+                ].filter(Boolean).join(' ');
+                const btnClass = isAbs
+                    ? 'text-danger bg-danger bg-opacity-10'
+                    : (isPlanned ? 'bg-transparent border border-info border-opacity-25 text-dark' : 'btn-light border-0');
+
                 return `
-                    <td class="text-center p-1 ${s.isSummary ? 'bg-primary bg-opacity-10' : ''}">
+                    <td class="text-center p-1 ${colHighlightClass}">
                         <button type="button"
-                                class="btn btn-sm w-100 fw-bold ${isAbs ? 'text-danger bg-danger bg-opacity-10' : 'btn-light border-0'}"
+                                class="btn btn-sm w-100 fw-bold ${btnClass}"
                                 style="height: 32px; min-width: 42px;"
                                 onclick="openAdminCellOverride(${enrollmentId}, ${s.id}, ${st.id}, '${escapeJsAttr(st.fullName)}', '${escapeJsAttr(s.fullDate)}', '${escapeJsAttr(val)}')">
                             ${escapeHtmlGb(val)}
@@ -3081,23 +3104,29 @@ async function openAdminGradebookModal(enrollmentId) {
             </table>
         `;
 
-        let sessionRows = sessions.map((s, idx) => `
-            <tr>
-                <td class="text-center text-muted small">${idx + 1}</td>
-                <td class="small fw-semibold text-nowrap">${escapeHtmlGb(s.fullDate)}</td>
-                <td><span class="badge bg-${escapeHtmlGb(s.badgeColor)} bg-opacity-10 text-${escapeHtmlGb(s.badgeColor)}">${escapeHtmlGb(s.typeName)}</span></td>
-                <td class="${s.topic ? '' : 'text-danger fst-italic'}">${escapeHtmlGb(s.topic || 'Тему не заповнено')}</td>
-                <td class="small text-muted">${escapeHtmlGb(s.homework || '—')}</td>
-                <td class="small text-muted">${escapeHtmlGb(s.conductedBy)}</td>
-            </tr>
-        `).join('');
+        let sessionRows = sessions.map((s, idx) => {
+            const isPlanned = s.isPlanned === true;
+            return `
+                <tr class="${isPlanned ? 'gb-row-planned' : ''}">
+                    <td class="text-center text-muted small">${idx + 1}</td>
+                    <td class="small fw-semibold text-nowrap">
+                        ${escapeHtmlGb(s.fullDate)}
+                        ${isPlanned ? '<span class="badge bg-info bg-opacity-10 text-info border border-info border-opacity-25 ms-1">Заплановано</span>' : ''}
+                    </td>
+                    <td><span class="badge bg-${escapeHtmlGb(s.badgeColor)} bg-opacity-10 text-${escapeHtmlGb(s.badgeColor)}">${escapeHtmlGb(s.typeName)}</span></td>
+                    <td class="${s.topic ? '' : 'text-danger fst-italic'}">${escapeHtmlGb(s.topic || 'Тему не заповнено')}</td>
+                    <td class="small text-muted">${escapeHtmlGb(s.homework || '—')}</td>
+                    <td class="small text-muted">${escapeHtmlGb(s.conductedBy)}</td>
+                </tr>
+            `;
+        }).join('');
 
         document.getElementById('gbModalSessionsContainer').innerHTML = `
             <table class="table table-hover table-sm align-middle mb-0">
                 <thead class="bg-light">
                     <tr>
                         <th class="text-center" style="width: 40px;">№</th>
-                        <th style="width: 110px;">Дата</th>
+                        <th style="width: 170px;">Дата</th>
                         <th style="width: 160px;">Вид заняття</th>
                         <th>Тема уроку</th>
                         <th style="width: 28%;">Домашнє завдання</th>

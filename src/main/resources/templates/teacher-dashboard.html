@@ -2,163 +2,389 @@
 <html xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="UTF-8">
-    <title>Кабінет Вчителя</title>
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Cpath fill='%230d6efd' d='M243.4 2.6l-224 96c-14 6-21.8 21-18.7 35.8S16.8 160 32 160v8c0 13.3 10.7 24 24 24H456c13.3 0 24-10.7 24-24v-8c15.2 0 28.3-10.7 31.3-25.6s-4.8-29.9-18.7-35.8l-224-96c-8.1-3.4-17.2-3.4-25.2 0z'/%3E%3C/svg%3E">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Кабінет Вчителя — Журнал занять</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Cpath fill='%234f46e5' d='M243.4 2.6l-224 96c-14 6-21.8 21-18.7 35.8S16.8 160 32 160v8c0 13.3 10.7 24 24 24H456c13.3 0 24-10.7 24-24v-8c15.2 0 28.3-10.7 31.3-25.6s-4.8-29.9-18.7-35.8l-224-96c-8.1-3.4-17.2-3.4-25.2 0z'/%3E%3C/svg%3E">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
-    <link href="/css/style.css" rel="stylesheet">
+    <link th:href="@{/css/style.css}" rel="stylesheet">
+    <link th:href="@{/css/teacher-workspace.css}" rel="stylesheet">
 </head>
-<body th:with="maxG=${school != null && school.maxGrade != null ? school.maxGrade : 12},
+<body class="teacher-workspace-body"
+      th:with="maxG=${school != null && school.maxGrade != null ? school.maxGrade : 12},
                filterLtList=${allLessonTypes != null ? allLessonTypes : lessonTypes},
                activeLtList=${lessonTypes != null ? lessonTypes : allLessonTypes},
                groupLbl=${school != null && school.groupLabel != null ? school.groupLabel : 'Клас / Група'},
                lessonLbl=${school != null && school.lessonLabel != null ? school.lessonLabel : 'Урок'},
                curatorLbl=${school != null && school.curatorLabel != null ? school.curatorLabel : 'Куратор'}">
 
-<nav class="navbar navbar-expand-lg mb-4 sticky-top">
-    <div class="container">
-        <span class="navbar-brand text-primary d-flex align-items-center flex-wrap gap-2">
-            <span>
-                <i class="fas fa-chalkboard-teacher me-2"></i>
-                <span>Кабінет Вчителя: </span>
-                <span class="fw-bold" th:text="${teacherName}">ПІБ</span>
-            </span>
-            <span th:if="${school != null}" class="badge bg-primary bg-opacity-10 text-primary border border-primary rounded-pill fs-6 fw-normal px-3">
-                <i class="fas fa-school me-1"></i>
-                <span th:text="${school.shortName != null ? school.shortName : school.name}">Заклад</span>
-            </span>
-        </span>
+<div class="tw-sidebar-backdrop" id="twSidebarBackdrop" onclick="toggleTeacherSidebar()"></div>
 
-        <div class="d-flex gap-2 ms-auto align-items-center flex-wrap">
-            <span th:if="${activeSubstitutions != null && !#lists.isEmpty(activeSubstitutions)}"
-                  class="badge bg-warning bg-opacity-25 text-dark border border-warning rounded-pill px-3 py-2 d-inline-flex align-items-center">
-                <i class="fas fa-user-clock me-1 text-warning"></i>
-                <span>Замін сьогодні:</span>
-                <span class="ms-1 fw-bold" th:text="${#lists.size(activeSubstitutions)}">1</span>
-            </span>
-            <a th:if="${curatedGroups != null && !#lists.isEmpty(curatedGroups)}"
-               th:href="@{/teacher/curator}"
-               class="btn btn-outline-info btn-sm rounded-pill px-3 fw-bold d-inline-flex align-items-center"
-               title="Відкрити кабінет класного керівника">
-                <i class="fas fa-user-tie me-1"></i>
-                <span th:text="${curatorLbl} + ':'">Куратор:</span>
-                <span class="ms-1" th:text="${#strings.listJoin(curatedGroups.![name], ', ')}">1-А</span>
-            </a>
-            <a th:href="@{/teacher/schedule}" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-bold">
-                <i class="fas fa-calendar-alt me-1"></i> Мій розклад
-            </a>
-            <a th:href="@{/teacher/gradebook}" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-bold">
-                <i class="fas fa-table me-1"></i> Журнал оцінок
-            </a>
-            <a th:href="@{/logout}" class="btn btn-outline-danger btn-sm rounded-pill px-3 fw-bold">
-                <i class="fas fa-sign-out-alt me-1"></i> Вийти
-            </a>
-        </div>
-    </div>
-</nav>
-
-<div class="container pb-5">
-
-    <!-- Сповіщення про помилки доступу до заміни -->
-    <div class="alert alert-danger shadow-sm border-0 rounded-3 d-flex align-items-center mb-4" role="alert"
-         th:if="${param.error != null && (param.error[0] == 'sub_date_out_of_range' || param.error[0] == 'no_access')}">
-        <i class="fas fa-exclamation-triangle fa-lg me-3"></i>
-        <div>
-            <strong>Дію заблоковано!</strong>
-            <span th:if="${param.error[0] == 'sub_date_out_of_range'}">Обрана дата заняття виходить за межі призначеного вам періоду заміни.</span>
-            <span th:if="${param.error[0] == 'no_access'}">У вас немає активного дозволу на роботу з цим курсом.</span>
-        </div>
-        <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert"></button>
-    </div>
-
-    <!-- Оперативна панель активних замін на сьогодні -->
-    <div th:if="${activeSubstitutions != null && !#lists.isEmpty(activeSubstitutions)}"
-         class="card border-warning shadow-sm mb-4 bg-warning bg-opacity-10">
-        <div class="card-body p-3 px-4">
-            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
-                <div class="fw-bold text-dark d-flex align-items-center">
-                    <span class="badge bg-warning text-dark rounded-pill me-2 px-2.5 py-1">
-                        <i class="fas fa-user-clock me-1"></i> Заміна
-                    </span>
-                    <span>Ви тимчасово замінюєте колег (відкрито доступ до журналу):</span>
-                </div>
-                <span class="small text-muted">Оберіть курс для виставлення оцінок та відвідуваності</span>
+<div class="tw-shell">
+    <!-- БІЧНА ПАНЕЛЬ НАВІГАЦІЇ -->
+    <aside class="tw-sidebar" id="twSidebar">
+        <div class="tw-sidebar-brand d-flex align-items-center gap-3">
+            <div class="tw-brand-icon">
+                <i class="fas fa-chalkboard-teacher"></i>
             </div>
-            <div class="d-flex flex-wrap gap-2">
-                <a th:each="sub : ${activeSubstitutions}"
-                   th:href="@{/teacher/dashboard(enrollmentId=${sub.enrollment.id})}"
-                   class="btn btn-sm rounded-pill px-3 py-2 d-inline-flex align-items-center gap-2 shadow-sm"
-                   th:classappend="${sub.enrollment.id == selectedEnrollmentId ? 'btn-warning fw-bold text-dark' : 'btn-white bg-white border text-dark'}">
-                    <i class="fas fa-chalkboard-teacher text-warning"></i>
-                    <span th:text="${sub.enrollment.targetDisplayName} + ' — ' + ${sub.enrollment.subject.name}">1-А — Математика</span>
-                    <span class="badge bg-light text-secondary border"
-                          th:text="'за ' + ${sub.originalTeacher.fullName} + ' (до ' + ${#temporals.format(sub.endDate, 'dd.MM')} + ')'">за ПІБ</span>
+            <div class="min-w-0">
+                <div class="fw-bold text-white text-truncate" style="font-size: 0.94rem;"
+                     th:text="${school != null ? (school.shortName != null ? school.shortName : school.name) : 'Навчальний заклад'}">Заклад</div>
+                <div class="text-secondary small text-truncate" style="font-size: 0.74rem;">Кабінет викладача</div>
+            </div>
+        </div>
+
+        <nav class="tw-sidebar-nav">
+            <div class="tw-nav-label">Робоче місце</div>
+            <a th:href="@{/teacher/dashboard(enrollmentId=${selectedEnrollmentId})}"
+               class="tw-nav-link active">
+                <span class="tw-nav-link-left">
+                    <i class="fas fa-list-ul"></i>
+                    <span>Журнал занять</span>
+                </span>
+            </a>
+            <a th:href="@{/teacher/gradebook(enrollmentId=${selectedEnrollmentId})}"
+               class="tw-nav-link">
+                <span class="tw-nav-link-left">
+                    <i class="fas fa-table"></i>
+                    <span>Матриця журналу</span>
+                </span>
+            </a>
+            <a th:if="${selectedEnrollmentId != null && !isSubstituteMode}"
+               th:href="@{/teacher/curriculum(enrollmentId=${selectedEnrollmentId})}"
+               class="tw-nav-link">
+                <span class="tw-nav-link-left">
+                    <i class="fas fa-tasks"></i>
+                    <span>КТП / Планування</span>
+                </span>
+            </a>
+            <a th:href="@{/teacher/schedule}"
+               class="tw-nav-link">
+                <span class="tw-nav-link-left">
+                    <i class="fas fa-calendar-alt"></i>
+                    <span>Мій розклад</span>
+                </span>
+                <span th:if="${activeSubstitutions != null && !#lists.isEmpty(activeSubstitutions)}"
+                      class="tw-nav-badge bg-warning text-dark tabular-nums"
+                      th:text="${#lists.size(activeSubstitutions)}"
+                      title="Активні заміни сьогодні">0</span>
+            </a>
+
+            <!-- Блок класного керівника / куратора -->
+            <th:block th:if="${curatedGroups != null && !#lists.isEmpty(curatedGroups)}">
+                <div class="tw-nav-label" th:text="${curatorLbl}">Класне керівництво</div>
+                <a th:href="@{/teacher/curator}"
+                   class="tw-nav-link">
+                    <span class="tw-nav-link-left">
+                        <i class="fas fa-user-tie"></i>
+                        <span class="text-truncate" th:text="'Клас ' + ${#strings.listJoin(curatedGroups.![name], ', ')}">Клас 1-А</span>
+                    </span>
+                </a>
+                <a th:each="cg : ${curatedGroups}"
+                   th:href="@{/teacher/curator(groupId=${cg.id}, tab='cards')}"
+                   class="tw-nav-link">
+                    <span class="tw-nav-link-left">
+                        <i class="fas fa-file-signature"></i>
+                        <span class="text-truncate" th:text="'Табелі ' + ${cg.name}">Табелі 1-А</span>
+                    </span>
+                </a>
+            </th:block>
+        </nav>
+
+        <div class="tw-sidebar-footer">
+            <div class="d-flex align-items-center justify-content-between gap-2">
+                <div class="d-flex align-items-center gap-2 min-w-0">
+                    <div class="tw-avatar"
+                         th:text="${teacherName != null && !#strings.isEmpty(teacherName) ? #strings.substring(teacherName, 0, 1) : 'В'}">В</div>
+                    <div class="min-w-0">
+                        <div class="text-white fw-semibold text-truncate" style="font-size: 0.82rem;" th:text="${teacherName}">ПІБ Вчителя</div>
+                        <div class="text-secondary" style="font-size: 0.7rem;">Викладач</div>
+                    </div>
+                </div>
+                <a th:href="@{/logout}" class="btn btn-sm btn-outline-light border-secondary rounded-3 px-2" title="Вийти із системи">
+                    <i class="fas fa-sign-out-alt"></i>
                 </a>
             </div>
         </div>
-    </div>
+    </aside>
 
-    <!-- Інформаційний банер, якщо поточний курс відкритий в режимі заміни -->
-    <div th:if="${isSubstituteMode && currentActiveSubstitution != null}"
-         class="alert alert-warning border-warning shadow-sm rounded-3 d-flex justify-content-between align-items-center flex-wrap gap-3 mb-4"
-         role="alert">
-        <div class="d-flex align-items-center gap-3">
-            <div class="rounded-circle bg-warning text-dark d-flex align-items-center justify-content-center flex-shrink-0"
-                 style="width: 42px; height: 42px;">
-                <i class="fas fa-user-check fa-lg"></i>
-            </div>
-            <div>
-                <div class="fw-bold text-dark">
-                    Режим заміни: ви проводите заняття замість <span class="text-decoration-underline" th:text="${currentActiveSubstitution.originalTeacher.fullName}">Основного вчителя</span>
+    <!-- ОСНОВНА РОБОЧА ОБЛАСТЬ -->
+    <div class="tw-main">
+        <header class="tw-topbar d-flex align-items-center justify-content-between gap-3">
+            <div class="d-flex align-items-center gap-3 min-w-0">
+                <button type="button" class="btn btn-light border d-lg-none rounded-3" onclick="toggleTeacherSidebar()">
+                    <i class="fas fa-bars"></i>
+                </button>
+                <div class="min-w-0">
+                    <h1 class="h5 fw-bold mb-0 text-dark text-truncate">Журнал занять</h1>
+                    <div class="small text-muted text-truncate d-none d-sm-block"
+                         th:if="${selectedEnrollment != null}"
+                         th:text="${selectedEnrollment.groupEnrollment ? '[' + groupLbl + '] ' + selectedEnrollment.studyGroup.name + ' — ' + selectedEnrollment.subject.name : selectedEnrollment.student.fullName + ' — ' + selectedEnrollment.subject.name}">
+                        Активний курс
+                    </div>
                 </div>
-                <div class="small text-dark opacity-75">
-                    Період дії доступу: <strong th:text="${#temporals.format(currentActiveSubstitution.startDate, 'dd.MM.yyyy')}">07.12.2026</strong>
+            </div>
+
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <a th:if="${selectedEnrollment != null}"
+                   th:href="@{/teacher/gradebook(enrollmentId=${selectedEnrollmentId})}"
+                   class="btn btn-light border rounded-3 px-3 fw-semibold btn-sm d-inline-flex align-items-center gap-2"
+                   style="height: 38px;">
+                    <i class="fas fa-table text-primary"></i>
+                    <span class="d-none d-md-inline">Матриця оцінок</span>
+                </a>
+
+                <button th:if="${selectedEnrollment != null && !isGroupEnrollment}"
+                        type="button"
+                        class="btn btn-primary rounded-3 px-3 fw-semibold btn-sm d-inline-flex align-items-center gap-2 shadow-sm"
+                        style="height: 38px;"
+                        onclick="openNewLessonModal()">
+                    <i class="fas fa-plus"></i>
+                    <span th:text="'Новий запис (' + ${lessonLbl} + ')'">Новий запис</span>
+                </button>
+
+                <button th:if="${selectedEnrollment != null && isGroupEnrollment}"
+                        type="button"
+                        class="btn btn-primary rounded-3 px-3 fw-semibold btn-sm d-inline-flex align-items-center gap-2 shadow-sm"
+                        style="height: 38px;"
+                        onclick="openNewGroupLessonModal()">
+                    <i class="fas fa-users"></i>
+                    <span>Провести заняття</span>
+                </button>
+            </div>
+        </header>
+
+        <main class="tw-content">
+
+            <!-- Сповіщення про помилки доступу -->
+            <div class="alert alert-danger border-0 shadow-sm rounded-3 d-flex align-items-center mb-3" role="alert"
+                 th:if="${param.error != null && (param.error[0] == 'sub_date_out_of_range' || param.error[0] == 'no_access' || param.error[0] == 'access_denied' || param.error[0] == 'no_curated_group')}">
+                <i class="fas fa-exclamation-triangle me-2"></i>
+                <div>
+                    <strong>Дію заблоковано:</strong>
+                    <span th:if="${param.error[0] == 'sub_date_out_of_range'}">Обрана дата заняття виходить за межі призначеного вам періоду заміни.</span>
+                    <span th:if="${param.error[0] == 'no_access' || param.error[0] == 'access_denied'}">У вас немає активного дозволу на роботу з цим курсом або на вказану дату.</span>
+                    <span th:if="${param.error[0] == 'no_curated_group'}">За вами не закріплено жодного активного класу або групи для кураторства.</span>
+                </div>
+                <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert"></button>
+            </div>
+
+            <!-- Компактна панель активних замін на сьогодні -->
+            <div th:if="${activeSubstitutions != null && !#lists.isEmpty(activeSubstitutions)}"
+                 class="tw-banner-warning mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <span class="badge bg-warning text-dark rounded-pill px-2.5 py-1 fw-bold">
+                        <i class="fas fa-user-clock me-1"></i> Заміни на сьогодні
+                    </span>
+                    <span class="small text-dark fw-medium">Швидкий перехід до курсів колег:</span>
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    <a th:each="sub : ${activeSubstitutions}"
+                       th:href="@{/teacher/dashboard(enrollmentId=${sub.enrollment.id})}"
+                       class="btn btn-sm rounded-pill px-3 py-1 d-inline-flex align-items-center gap-2"
+                       th:classappend="${sub.enrollment.id == selectedEnrollmentId ? 'btn-warning fw-bold text-dark' : 'btn-white bg-white border text-dark'}">
+                        <span th:text="${sub.enrollment.targetDisplayName} + ' — ' + ${sub.enrollment.subject.name}">1-А — Математика</span>
+                        <span class="text-muted small"
+                              th:text="'(за ' + ${sub.originalTeacher.fullName} + ', до ' + ${#temporals.format(sub.endDate, 'dd.MM')} + ')'">за ПІБ</span>
+                    </a>
+                </div>
+            </div>
+
+            <!-- Банер режиму заміни для обраного курсу -->
+            <div th:if="${isSubstituteMode && currentActiveSubstitution != null}"
+                 class="alert alert-warning border-warning rounded-3 d-flex justify-content-between align-items-center flex-wrap gap-2 py-2.5 px-3 mb-3"
+                 role="alert">
+                <div class="small text-dark">
+                    <i class="fas fa-user-check me-1 text-warning"></i>
+                    <strong>Режим заміни:</strong> ви проводите заняття замість
+                    <strong th:text="${currentActiveSubstitution.originalTeacher.fullName}">Основного вчителя</strong>.
+                    Період доступу:
+                    <strong th:text="${#temporals.format(currentActiveSubstitution.startDate, 'dd.MM.yyyy')}">07.12.2026</strong>
                     <span th:if="${!currentActiveSubstitution.singleDay}">
                         — <strong th:text="${#temporals.format(currentActiveSubstitution.endDate, 'dd.MM.yyyy')}">12.12.2026</strong>
                     </span>
-                    <span th:if="${currentActiveSubstitution.reason != null}">
-                        · Причина: <span th:text="${currentActiveSubstitution.reason}">Лікарняний</span>
-                    </span>
+                    <span th:if="${currentActiveSubstitution.reason != null}"
+                          th:text="' (' + ${currentActiveSubstitution.reason} + ')'"></span>
+                </div>
+                <span class="badge bg-dark text-white rounded-pill px-2.5 py-1">Облік замін</span>
+            </div>
+
+            <!-- ПАНЕЛЬ ВИБОРУ КУРСУ ТА ПОКАЗНИКІВ УСПІШНОСТІ -->
+            <div class="row g-3 mb-4 align-items-stretch">
+                <!-- Селектор активного курсу -->
+                <div class="col-xl-6">
+                    <div class="tw-card p-3 p-md-4 h-100 d-flex flex-column justify-content-between">
+                        <div>
+                            <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                                <label for="activeEnrollmentSelect"
+                                       class="small text-muted text-uppercase fw-bold mb-0"
+                                       style="letter-spacing: 0.05em;">
+                                    <i class="fas me-1"
+                                       th:classappend="${isSubstituteMode ? 'fa-user-clock text-warning' : (isGroupEnrollment ? 'fa-users text-primary' : 'fa-user-graduate text-primary')}"></i>
+                                    <span th:text="${isSubstituteMode ? 'Курс на заміні (' + groupLbl + ')' : (isGroupEnrollment ? 'Активний курс (' + groupLbl + ')' : 'Індивідуальний курс')}">Активний курс</span>
+                                </label>
+                                <span th:if="${selectedEnrollment != null}"
+                                      class="badge rounded-pill px-2.5 py-1"
+                                      th:classappend="${isGroupEnrollment ? 'bg-primary bg-opacity-10 text-primary border border-primary' : 'bg-info bg-opacity-10 text-info border border-info'}"
+                                      th:text="${isGroupEnrollment ? 'Груповий (' + (groupStudents != null ? #lists.size(groupStudents) : 0) + ' учнів)' : 'Індивідуальний'}">
+                                    Тип
+                                </span>
+                            </div>
+
+                            <form th:action="@{/teacher/dashboard}" method="get">
+                                <select id="activeEnrollmentSelect" name="enrollmentId"
+                                        class="form-select tw-course-select"
+                                        onchange="this.form.submit()">
+                                    <optgroup th:if="${ownEnrollments != null && !#lists.isEmpty(ownEnrollments)}" label="Мої основні курси">
+                                        <option th:each="en : ${ownEnrollments}"
+                                                th:value="${en.id}"
+                                                th:text="${en.groupEnrollment ? '[' + groupLbl + '] ' + en.studyGroup.name + ' — ' + en.subject.name : en.student.fullName + ' — ' + en.subject.name}"
+                                                th:selected="${en.id == selectedEnrollmentId}">
+                                        </option>
+                                    </optgroup>
+                                    <optgroup th:if="${substituteEnrollments != null && !#lists.isEmpty(substituteEnrollments)}" label="Тимчасові заміни">
+                                        <option th:each="en : ${substituteEnrollments}"
+                                                th:value="${en.id}"
+                                                th:text="'[ЗАМІНА] ' + (${en.groupEnrollment ? en.studyGroup.name : en.student.fullName}) + ' — ' + ${en.subject.name} + ' (осн. ' + ${en.teacher.fullName} + ')'"
+                                                th:selected="${en.id == selectedEnrollmentId}">
+                                        </option>
+                                    </optgroup>
+                                    <th:block th:if="${ownEnrollments == null && substituteEnrollments == null}">
+                                        <option th:each="en : ${enrollments}"
+                                                th:value="${en.id}"
+                                                th:text="${en.groupEnrollment ? '[' + groupLbl + '] ' + en.studyGroup.name + ' — ' + en.subject.name : en.student.fullName + ' — ' + en.subject.name}"
+                                                th:selected="${en.id == selectedEnrollmentId}">
+                                        </option>
+                                    </th:block>
+                                </select>
+                            </form>
+                        </div>
+
+                        <div th:if="${selectedEnrollment != null}" class="d-flex flex-wrap gap-2 mt-3 pt-2 border-top">
+                            <a th:href="@{/teacher/gradebook(enrollmentId=${selectedEnrollmentId})}"
+                               class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-semibold">
+                                <i class="fas fa-th me-1"></i> Відкрити матрицю журналу
+                            </a>
+                            <a th:if="${!isSubstituteMode}"
+                               th:href="@{/teacher/curriculum(enrollmentId=${selectedEnrollmentId})}"
+                               class="btn btn-sm btn-outline-secondary rounded-pill px-3 fw-semibold">
+                                <i class="fas fa-tasks me-1"></i> Календарно-тематичний план
+                            </a>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- KPI-картка 1: Середній бал -->
+                <div class="col-md-4 col-xl-2">
+                    <div class="tw-kpi-card">
+                        <div class="d-flex justify-content-between align-items-start gap-2">
+                            <span class="small text-muted fw-bold text-uppercase" style="font-size: 0.7rem;">Середній бал</span>
+                            <span class="tw-kpi-icon"
+                                  th:classappend="'bg-' + ${performanceColor} + ' bg-opacity-10 text-' + ${performanceColor}">
+                                <i class="fas fa-graduation-cap"></i>
+                            </span>
+                        </div>
+                        <div class="my-2">
+                            <span class="h2 fw-extrabold mb-0 tabular-nums text-dark" th:text="${averageGrade}">0.0</span>
+                            <span class="small text-muted tabular-nums">/ <span th:text="${maxG}">12</span></span>
+                        </div>
+                        <div>
+                            <span class="badge rounded-pill px-2.5 py-1 fw-semibold"
+                                  th:classappend="'bg-' + ${performanceColor} + ' bg-opacity-10 text-' + ${performanceColor}"
+                                  th:text="${performanceStatus}">Статус</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- KPI-картка 2: Відвідуваність -->
+                <div class="col-md-4 col-xl-2">
+                    <div class="tw-kpi-card">
+                        <div class="d-flex justify-content-between align-items-start gap-2">
+                            <span class="small text-muted fw-bold text-uppercase" style="font-size: 0.7rem;">Відвідуваність</span>
+                            <span class="tw-kpi-icon bg-success bg-opacity-10 text-success">
+                                <i class="fas fa-user-check"></i>
+                            </span>
+                        </div>
+                        <div class="my-2">
+                            <span class="h2 fw-extrabold mb-0 tabular-nums text-dark" th:text="${attendancePct} + '%'">0%</span>
+                        </div>
+                        <div>
+                            <div class="progress bg-light" style="height: 6px; border-radius: 999px;">
+                                <div class="progress-bar bg-success" role="progressbar"
+                                     th:style="'width: ' + ${attendancePct} + '%'"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- KPI-картка 3: Проведені та заплановані заняття -->
+                <div class="col-md-4 col-xl-2">
+                    <div class="tw-kpi-card">
+                        <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                            <span class="small text-muted fw-bold text-uppercase" style="font-size: 0.7rem;">Проведено</span>
+                            <span class="tw-kpi-icon bg-primary bg-opacity-10 text-primary">
+                                <i class="fas fa-layer-group"></i>
+                            </span>
+                        </div>
+                        <div th:if="${activeLtList != null && !#lists.isEmpty(activeLtList)}"
+                             class="d-flex flex-column gap-1 my-auto">
+                            <div th:each="typeItem, iter : ${activeLtList}"
+                                 th:if="${iter.index < 3}"
+                                 class="d-flex justify-content-between align-items-center small">
+                                <span class="text-muted text-truncate" th:text="${typeItem.shortName}">Тип</span>
+                                <span class="fw-bold text-dark tabular-nums"
+                                      th:text="${isGroupEnrollment ? (sessions != null ? #lists.size(sessions.?[conducted && lessonType == '__${typeItem.code}__']) : 0) : (lessons != null ? #lists.size(lessons.?[(session == null || session.conducted) && lessonType == '__${typeItem.code}__']) : 0)}">0</span>
+                            </div>
+                        </div>
+                        <div th:if="${activeLtList == null || #lists.isEmpty(activeLtList)}"
+                             class="fw-bold h3 mb-0 tabular-nums text-dark"
+                             th:text="${totalLessons != null ? totalLessons : 0}">0</div>
+
+                        <div th:if="${plannedLessonsCount != null && plannedLessonsCount > 0}"
+                             class="mt-1 pt-1 border-top d-flex justify-content-between align-items-center"
+                             style="font-size: 0.72rem;">
+                            <span class="text-muted"><i class="far fa-calendar-check me-1"></i>План (КТП)</span>
+                            <span class="badge bg-secondary bg-opacity-10 text-secondary border rounded-pill tabular-nums"
+                                  th:text="${plannedLessonsCount}">0</span>
+                        </div>
+                    </div>
                 </div>
             </div>
-        </div>
-        <span class="badge bg-dark text-white rounded-pill px-3 py-2">
-            Заняття зараховуються у ваш облік замін
-        </span>
-    </div>
 
-    <!-- МІЙ РОЗКЛАД НА СЬОГОДНІ -->
-    <div th:if="${todaySchedule != null}" class="card border-0 shadow-sm mb-4">
-        <div class="card-body p-3 px-4">
-            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
-                <div class="d-flex align-items-center gap-2">
-                    <span class="badge bg-primary bg-opacity-10 text-primary border border-primary rounded-pill px-3 py-2">
-                        <i class="fas fa-calendar-day me-1"></i>
-                        <span th:text="${todaySchedule.dayName} + ', ' + ${#temporals.format(todaySchedule.date, 'dd.MM.yyyy')}">Понеділок</span>
-                    </span>
-                    <span class="fw-bold text-dark">Розклад на сьогодні</span>
-                    <span class="badge bg-light text-muted border rounded-pill"
-                          th:text="${#lists.size(todaySchedule.slots)} + ' занять'">0 занять</span>
+            <!-- РОЗКЛАД НА СЬОГОДНІ -->
+            <div th:if="${todaySchedule != null}" class="tw-card mb-4">
+                <div class="tw-card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <span class="fw-bold text-dark">
+                            <i class="fas fa-calendar-day me-2 text-primary"></i>Розклад на сьогодні
+                        </span>
+                        <span class="badge bg-light text-dark border rounded-pill px-2.5 py-1 tabular-nums"
+                              th:text="${todaySchedule.dayName} + ', ' + ${#temporals.format(todaySchedule.date, 'dd.MM.yyyy')}">Понеділок</span>
+                        <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill px-2.5 py-1 tabular-nums"
+                              th:text="${#lists.size(todaySchedule.slots)} + ' занять'">0 занять</span>
+                    </div>
+                    <a th:href="@{/teacher/schedule}" class="btn btn-sm btn-light border rounded-pill px-3 fw-semibold">
+                        <i class="fas fa-calendar-week me-1 text-primary"></i> Повний розклад тижня
+                    </a>
                 </div>
-                <a th:href="@{/teacher/schedule}" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-bold">
-                    <i class="fas fa-calendar-week me-1"></i> Повний розклад тижня
-                </a>
-            </div>
 
-            <div th:if="${#lists.isEmpty(todaySchedule.slots)}" class="text-muted small py-2">
-                <i class="fas fa-check-circle text-success me-1"></i>
-                На сьогодні занять у розкладі немає.
-            </div>
+                <div class="p-3 p-md-4">
+                    <div th:if="${#lists.isEmpty(todaySchedule.slots)}" class="text-muted small">
+                        <i class="fas fa-check-circle text-success me-1"></i>
+                        На сьогодні занять у розкладі немає.
+                    </div>
 
-            <div th:if="${!#lists.isEmpty(todaySchedule.slots)}" class="row g-2">
-                <div th:each="slot : ${todaySchedule.slots}" class="col-md-6 col-xl-4">
-                    <a th:href="@{/teacher/dashboard(enrollmentId=${slot.enrollmentId})}"
-                       class="text-decoration-none d-block h-100">
-                        <div class="p-3 rounded-3 border h-100 d-flex flex-column justify-content-between"
-                             th:classappend="${slot.enrollmentId == selectedEnrollmentId ? 'border-primary bg-primary bg-opacity-10' : (slot.substituteForOther ? 'border-warning bg-warning bg-opacity-10' : (slot.replacedByOther ? 'bg-light opacity-75' : 'bg-light bg-opacity-50'))}">
+                    <div th:if="${!#lists.isEmpty(todaySchedule.slots)}" class="tw-schedule-grid">
+                        <a th:each="slot : ${todaySchedule.slots}"
+                           th:href="@{/teacher/dashboard(enrollmentId=${slot.enrollmentId})}"
+                           class="tw-slot-link"
+                           th:classappend="${slot.enrollmentId == selectedEnrollmentId ? 'is-active' : (slot.substituteForOther ? 'is-substitute' : (slot.replacedByOther ? 'is-replaced' : ''))}">
                             <div>
                                 <div class="d-flex justify-content-between align-items-center gap-2 mb-1">
-                                    <span class="fw-bold text-primary small">
+                                    <span class="fw-bold text-primary small tabular-nums">
                                         <i class="far fa-clock me-1"></i>
                                         <span th:text="${#temporals.format(slot.startTime, 'HH:mm')} + ' – ' + ${#temporals.format(slot.endTime, 'HH:mm')}">09:00 – 09:45</span>
                                         <span th:if="${slot.lessonNumber != null}" class="text-muted fw-normal" th:text="'(№' + ${slot.lessonNumber} + ')'"></span>
@@ -168,12 +394,12 @@
                                           th:text="${slot.room}">Каб. 101</span>
                                 </div>
                                 <div class="fw-bold text-dark text-truncate" th:text="${slot.subjectName}">Предмет</div>
-                                <div class="small text-muted text-truncate">
-                                    <i class="fas me-1" th:classappend="${slot.groupEnrollment ? 'fa-users text-info' : 'fa-user-graduate text-primary'}"></i>
+                                <div class="small text-muted text-truncate mt-1">
+                                    <i class="fas me-1" th:classappend="${slot.groupEnrollment ? 'fa-users text-primary' : 'fa-user-graduate text-info'}"></i>
                                     <span th:text="${slot.targetName}">Учень / Група</span>
                                 </div>
                             </div>
-                            <div th:if="${slot.substituteForOther || slot.replacedByOther}" class="mt-2 pt-1 border-top">
+                            <div th:if="${slot.substituteForOther || slot.replacedByOther}" class="mt-2 pt-2 border-top">
                                 <span th:if="${slot.substituteForOther}" class="badge bg-warning text-dark rounded-pill">
                                     <i class="fas fa-user-clock me-1"></i> Заміна за: <span th:text="${slot.partnerTeacherName}">ПІБ</span>
                                 </span>
@@ -181,383 +407,352 @@
                                     <i class="fas fa-user-shield me-1"></i> Замінює: <span th:text="${slot.partnerTeacherName}">ПІБ</span>
                                 </span>
                             </div>
-                        </div>
-                    </a>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <div class="row">
-        <div class="col-lg-8 mb-4">
-            <div class="card p-4 border-0 shadow-sm h-100">
-
-                <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-3">
-                    <div class="flex-grow-1">
-                        <h6 class="text-muted text-uppercase fw-bold mb-1" style="font-size: 0.75rem; letter-spacing: 1px;">
-                            <i class="fas" th:classappend="${isSubstituteMode ? 'fa-user-clock text-warning' : (isGroupEnrollment ? 'fa-users text-info' : 'fa-user-graduate text-primary')}"></i>
-                            <span class="ms-1" th:text="${isSubstituteMode ? 'Курс на заміні (' + groupLbl + ')' : (isGroupEnrollment ? 'Активний підрозділ (' + groupLbl + ')' : 'Активний учень')}">Активний учень</span>
-                        </h6>
-                        <form th:action="@{/teacher/dashboard}" method="get">
-                            <select name="enrollmentId" class="form-select form-select-lg border-0 bg-light fw-bold ps-2 text-primary"
-                                    onchange="this.form.submit()" style="box-shadow: none; cursor: pointer;">
-                                <optgroup th:if="${ownEnrollments != null && !#lists.isEmpty(ownEnrollments)}" label="Мої основні курси">
-                                    <option th:each="en : ${ownEnrollments}"
-                                            th:value="${en.id}"
-                                            th:text="${en.groupEnrollment ? '[' + groupLbl + '] ' + en.studyGroup.name + ' — ' + en.subject.name : en.student.fullName + ' — ' + en.subject.name}"
-                                            th:selected="${en.id == selectedEnrollmentId}">
-                                    </option>
-                                </optgroup>
-                                <optgroup th:if="${substituteEnrollments != null && !#lists.isEmpty(substituteEnrollments)}" label="Тимчасові заміни">
-                                    <option th:each="en : ${substituteEnrollments}"
-                                            th:value="${en.id}"
-                                            th:text="'[ЗАМІНА] ' + (${en.groupEnrollment ? en.studyGroup.name : en.student.fullName}) + ' — ' + ${en.subject.name} + ' (осн. ' + ${en.teacher.fullName} + ')'"
-                                            th:selected="${en.id == selectedEnrollmentId}">
-                                    </option>
-                                </optgroup>
-                                <th:block th:if="${ownEnrollments == null && substituteEnrollments == null}">
-                                    <option th:each="en : ${enrollments}"
-                                            th:value="${en.id}"
-                                            th:text="${en.groupEnrollment ? '[' + groupLbl + '] ' + en.studyGroup.name + ' — ' + en.subject.name : en.student.fullName + ' — ' + en.subject.name}"
-                                            th:selected="${en.id == selectedEnrollmentId}">
-                                    </option>
-                                </th:block>
-                            </select>
-                        </form>
-                    </div>
-
-                    <button th:if="${selectedEnrollment != null && !isGroupEnrollment}"
-                            class="btn btn-primary btn-lg rounded-pill shadow-lg px-4" onclick="openNewLessonModal()">
-                        <i class="fas fa-plus-circle me-2"></i><span th:text="'Новий запис (' + ${lessonLbl} + ')'">Новий урок</span>
-                    </button>
-
-                    <button th:if="${selectedEnrollment != null && isGroupEnrollment}"
-                            class="btn btn-info text-white btn-lg rounded-pill shadow-lg px-4 fw-bold" onclick="openNewGroupLessonModal()">
-                        <i class="fas fa-users me-2"></i>Провести групове заняття
-                    </button>
-                </div>
-
-                <hr class="my-2 opacity-10">
-
-                <form th:action="@{/teacher/dashboard}" method="get" class="row g-2 align-items-end mt-2">
-                    <input type="hidden" name="enrollmentId" th:value="${selectedEnrollmentId}">
-
-                    <div class="col-md-3 col-6">
-                        <label class="small text-muted fw-bold ms-2 mb-1">Вид заняття</label>
-                        <select name="type" class="form-select bg-light border-0 rounded-pill ps-3 shadow-sm" style="height: 45px;">
-                            <option value="">Всі види</option>
-                            <option th:each="typeItem : ${filterLtList}"
-                                    th:value="${typeItem.code}"
-                                    th:text="${typeItem.name}"
-                                    th:selected="${filterType == typeItem.code}"></option>
-                        </select>
-                    </div>
-
-                    <div class="col-md-3 col-6">
-                        <label class="small text-muted fw-bold ms-2 mb-1">Від</label>
-                        <input type="date" name="dateFrom" class="form-control bg-light border-0 rounded-pill px-3 shadow-sm"
-                               style="height: 45px;" th:value="${filterDateFrom}">
-                    </div>
-
-                    <div class="col-md-3 col-6">
-                        <label class="small text-muted fw-bold ms-2 mb-1">До</label>
-                        <input type="date" name="dateTo" class="form-control bg-light border-0 rounded-pill px-3 shadow-sm"
-                               style="height: 45px;" th:value="${filterDateTo}">
-                    </div>
-
-                    <div class="col-md-3 col-12 d-flex gap-2">
-                        <button type="submit" class="btn btn-dark rounded-pill w-100 shadow-sm d-flex align-items-center justify-content-center" style="height: 45px;">
-                            <i class="fas fa-filter me-2"></i> Знайти
-                        </button>
-                        <a th:href="@{/teacher/dashboard(enrollmentId=${selectedEnrollmentId})}"
-                           class="btn btn-light border rounded-pill w-100 shadow-sm d-flex align-items-center justify-content-center"
-                           style="height: 45px;" title="Скинути">
-                           <i class="fas fa-times"></i>
                         </a>
                     </div>
-                </form>
-            </div>
-        </div>
-
-        <div class="col-lg-4 mb-4">
-            <div class="card border-0 shadow-sm h-100 text-white overflow-hidden"
-                 th:classappend="'bg-' + ${performanceColor}"
-                 style="position: relative; transition: all 0.5s ease;">
-
-                <div style="position: absolute; top: -20px; right: -20px; font-size: 150px; opacity: 0.1;">
-                    <i class="fas fa-chart-line"></i>
-                </div>
-
-                <div class="card-body p-4 d-flex flex-column justify-content-between" style="z-index: 1;">
-                    <div class="mb-4">
-                        <h6 class="text-uppercase fw-bold opacity-75 mb-3" style="font-size: 0.75rem; letter-spacing: 1px;">
-                            <i class="fas fa-graduation-cap me-1"></i> Середній бал
-                        </h6>
-                        <div class="d-flex align-items-baseline">
-                            <h1 class="display-3 fw-bold mb-0" th:text="${averageGrade}">0.0</h1>
-                            <span class="fs-5 opacity-75 ms-2">/ <span th:text="${maxG}">12</span></span>
-                        </div>
-                        <div class="badge bg-white bg-opacity-25 mt-2 px-3 py-2 rounded-pill">
-                            <span th:text="${performanceStatus}">Статус</span>
-                        </div>
-                    </div>
-
-                    <div class="mb-4">
-                        <div class="d-flex justify-content-between small mb-1 opacity-75">
-                            <span>Відвідуваність</span>
-                            <span th:text="${attendancePct} + '%'">0%</span>
-                        </div>
-                        <div class="progress bg-white bg-opacity-25" style="height: 6px; border-radius: 10px;">
-                            <div class="progress-bar bg-white" role="progressbar"
-                                 th:style="'width: ' + ${attendancePct} + '%'"></div>
-                        </div>
-                    </div>
-
-                    <div th:if="${activeLtList != null && !#lists.isEmpty(activeLtList)}"
-                         class="row g-2 text-center small border-top border-white border-opacity-25 pt-3">
-                        <div th:each="typeItem, iter : ${activeLtList}"
-                             th:if="${iter.index < 4}"
-                             class="col"
-                             th:classappend="${iter.index > 0 ? 'border-start border-white border-opacity-25' : ''}">
-                            <div class="fw-bold h5 mb-0"
-                                 th:text="${isGroupEnrollment ? (sessions != null ? #lists.size(sessions.?[lessonType == '__${typeItem.code}__']) : 0) : (lessons != null ? #lists.size(lessons.?[lessonType == '__${typeItem.code}__']) : 0)}">0</div>
-                            <div class="opacity-75 text-uppercase text-truncate" style="font-size: 0.65rem;" th:text="${typeItem.shortName}">Тип</div>
-                        </div>
-                    </div>
                 </div>
             </div>
-        </div>
-    </div>
 
-    <!-- ІНДИВІДУАЛЬНИЙ ЖУРНАЛ -->
-    <div th:unless="${isGroupEnrollment}" class="card shadow-sm border-0">
-        <div class="card-header border-0 bg-white py-3 d-flex justify-content-between align-items-center">
-            <h5 class="fw-bold mb-0 text-dark"><i class="fas fa-history me-2 text-muted"></i>Детальна історія індивідуальних занять</h5>
-            <span class="badge bg-light text-dark border">Всього: <span th:text="${lessons != null ? #lists.size(lessons) : 0}">0</span></span>
-        </div>
+            <!-- ЖУРНАЛ ЗАНЯТЬ (ТАБЛИЦЯ + ФІЛЬТРИ) -->
+            <div class="tw-card overflow-hidden">
+                <div class="tw-card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <div>
+                        <h5 class="fw-bold mb-0 text-dark" style="font-size: 1rem;">
+                            <i class="fas me-2 text-primary" th:classappend="${isGroupEnrollment ? 'fa-users' : 'fa-history'}"></i>
+                            <span th:text="${isGroupEnrollment ? 'Журнал групових занять' : 'Історія індивідуальних занять'}">Історія занять</span>
+                        </h5>
+                        <small class="text-muted" th:if="${isGroupEnrollment}"
+                               th:text="'Склад групи: ' + ${groupStudents != null ? #lists.size(groupStudents) : 0} + ' учнів'"></small>
+                    </div>
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <span th:if="${plannedLessonsCount != null && plannedLessonsCount > 0}"
+                              class="badge bg-secondary bg-opacity-10 text-secondary border rounded-pill px-3 py-1.5 tabular-nums">
+                            Заплановано: <strong th:text="${plannedLessonsCount}">0</strong>
+                        </span>
+                        <span class="badge bg-light text-dark border rounded-pill px-3 py-1.5 tabular-nums">
+                            Усього записів:
+                            <strong th:text="${isGroupEnrollment ? (sessions != null ? #lists.size(sessions) : 0) : (lessons != null ? #lists.size(lessons) : 0)}">0</strong>
+                        </span>
+                    </div>
+                </div>
 
-        <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0">
-                <thead class="bg-light">
-                    <tr>
-                        <th class="ps-4">
-                            <a th:href="@{/teacher/dashboard(enrollmentId=${selectedEnrollmentId}, sort='lessonDate', dir=${reverseSortDir}, dateFrom=${filterDateFrom}, dateTo=${filterDateTo}, type=${filterType})}" class="text-decoration-none text-muted d-flex align-items-center gap-1">
-                                Дата <i class="fas fa-sort text-black-50 small" th:if="${sortField != 'lessonDate'}"></i><i th:class="${'fas fa-sort-' + (sortDir == 'asc' ? 'up' : 'down') + ' text-primary'}" th:if="${sortField == 'lessonDate'}"></i>
-                            </a>
-                        </th>
-                        <th>
-                            <a th:href="@{/teacher/dashboard(enrollmentId=${selectedEnrollmentId}, sort='lessonType', dir=${reverseSortDir}, dateFrom=${filterDateFrom}, dateTo=${filterDateTo}, type=${filterType})}" class="text-decoration-none text-muted d-flex align-items-center gap-1">
-                                Вид <i class="fas fa-sort text-black-50 small" th:if="${sortField != 'lessonType'}"></i><i th:class="${'fas fa-sort-' + (sortDir == 'asc' ? 'up' : 'down') + ' text-primary'}" th:if="${sortField == 'lessonType'}"></i>
-                            </a>
-                        </th>
-                        <th>Тема / Завдання</th>
-                        <th class="text-center">
-                            <a th:href="@{/teacher/dashboard(enrollmentId=${selectedEnrollmentId}, sort='isPresent', dir=${reverseSortDir}, dateFrom=${filterDateFrom}, dateTo=${filterDateTo}, type=${filterType})}"
-                               class="text-decoration-none text-muted d-flex align-items-center justify-content-center gap-1">
-                                Стан <i class="fas fa-sort text-black-50 small" th:if="${sortField != 'isPresent'}"></i><i th:class="${'fas fa-sort-' + (sortDir == 'asc' ? 'up' : 'down') + ' text-primary'}" th:if="${sortField == 'isPresent'}"></i>
-                            </a>
-                        </th>
-                        <th class="text-center">
-                            <a th:href="@{/teacher/dashboard(enrollmentId=${selectedEnrollmentId}, sort='grade', dir=${reverseSortDir}, dateFrom=${filterDateFrom}, dateTo=${filterDateTo}, type=${filterType})}" class="text-decoration-none text-muted d-flex align-items-center justify-content-center gap-1">
-                                Оцінка <i class="fas fa-sort text-black-50 small" th:if="${sortField != 'grade'}"></i><i th:class="${'fas fa-sort-' + (sortDir == 'asc' ? 'up' : 'down') + ' text-primary'}" th:if="${sortField == 'grade'}"></i>
-                            </a>
-                        </th>
-                        <th class="text-end pe-4">Дії</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <tr th:each="l : ${lessons}" th:with="typeInfo=${lessonTypeMap != null ? lessonTypeMap.get(l.lessonType) : null}">
-                        <td class="ps-4">
-                            <div class="fw-bold text-dark" th:text="${#temporals.format(l.lessonDate, 'dd.MM.yyyy')}"></div>
-                            <div class="small text-muted" th:text="${#temporals.format(l.lessonDate, 'HH:mm')}"></div>
-                        </td>
-                        <td>
-                            <span th:if="${typeInfo != null}"
-                                  class="badge badge-custom rounded-pill"
-                                  th:classappend="'bg-' + ${typeInfo.badgeColor} + ' bg-opacity-10 text-' + ${typeInfo.badgeColor} + ' border border-' + ${typeInfo.badgeColor}">
-                                <i class="fas me-1" th:classappend="${typeInfo.iconClass}"></i>
-                                <span th:text="${typeInfo.shortName}">Тип</span>
-                            </span>
-                            <span th:if="${typeInfo == null}" class="badge badge-custom bg-secondary bg-opacity-10 text-secondary border border-secondary rounded-pill">
-                                <i class="fas fa-book-open me-1"></i>
-                                <span th:text="${l.lessonType}">Тип</span>
-                            </span>
-                        </td>
-                        <td>
-                            <div class="fw-bold text-dark mb-1" th:text="${l.topic}"></div>
-                            <div class="small text-muted fst-italic text-truncate topic-truncate" th:text="${l.homework}"></div>
-                            <div th:if="${l.isSubstituted}" class="mt-1">
-                                <span class="badge bg-warning bg-opacity-25 text-dark border border-warning rounded-pill" style="font-size: 0.7rem;">
-                                    <i class="fas fa-user-clock me-1 text-warning"></i>
-                                    Провів на заміні: <span th:text="${l.conductedBy.fullName}">Замісник</span>
-                                </span>
-                            </div>
-                        </td>
-                        <td class="text-center">
-                            <i th:if="${l.isPresent}" class="fas fa-check-circle text-success" title="Присутній"></i>
-                            <i th:unless="${l.isPresent}" class="fas fa-times-circle text-danger" title="Відсутній"></i>
-                        </td>
-                        <td class="text-center">
-                            <div th:if="${l.grade != null}"
-                                 th:with="ratio=${(l.grade * 100) / maxG}"
-                                 class="grade-circle shadow-sm"
-                                 th:classappend="${ratio >= 80 ? 'bg-success' : (ratio >= 58 ? 'bg-primary' : (ratio >= 33 ? 'bg-warning text-dark' : 'bg-danger'))}"
-                                 th:text="${l.grade}">
-                            </div>
-                            <span th:if="${l.grade == null}" class="badge bg-light text-muted border rounded-pill px-3">План</span>
-                        </td>
-                        <td class="text-end pe-4">
-                            <button th:if="${!isSubstituteMode || (l.conductedBy != null && l.conductedBy.id == currentTeacherId)}"
-                                    class="btn btn-sm btn-outline-primary rounded-circle shadow-sm btn-edit"
-                                    th:data-id="${l.id}"
-                                    th:data-date="${#temporals.format(l.lessonDate, 'yyyy-MM-dd''T''HH:mm')}"
-                                    th:data-type="${l.lessonType}"
-                                    th:data-topic="${l.topic}"
-                                    th:data-homework="${l.homework}"
-                                    th:data-grade="${l.grade}"
-                                    th:data-is-present="${l.isPresent != null ? l.isPresent : false}"
-                                    onclick="editLesson(this)"
-                                    title="Редагувати запис">
-                                <i class="fas fa-pen fa-sm"></i>
+                <!-- Рядок фільтрів -->
+                <div class="tw-filter-bar">
+                    <form th:action="@{/teacher/dashboard}" method="get" class="row g-2 align-items-end">
+                        <input type="hidden" name="enrollmentId" th:value="${selectedEnrollmentId}">
+
+                        <div class="col-md-4 col-lg-3">
+                            <label class="small text-muted fw-bold mb-1">Вид заняття</label>
+                            <select name="type" class="form-select tw-input-sm">
+                                <option value="">Усі види занять</option>
+                                <option th:each="typeItem : ${filterLtList}"
+                                        th:value="${typeItem.code}"
+                                        th:text="${typeItem.name}"
+                                        th:selected="${filterType == typeItem.code}"></option>
+                            </select>
+                        </div>
+
+                        <div class="col-6 col-md-3 col-lg-2">
+                            <label class="small text-muted fw-bold mb-1">Дата від</label>
+                            <input type="date" name="dateFrom" class="form-control tw-input-sm tabular-nums"
+                                   th:value="${filterDateFrom}">
+                        </div>
+
+                        <div class="col-6 col-md-3 col-lg-2">
+                            <label class="small text-muted fw-bold mb-1">Дата до</label>
+                            <input type="date" name="dateTo" class="form-control tw-input-sm tabular-nums"
+                                   th:value="${filterDateTo}">
+                        </div>
+
+                        <div class="col-md-2 col-lg-3 d-flex gap-2">
+                            <button type="submit" class="btn btn-dark rounded-3 px-3 fw-semibold btn-sm d-inline-flex align-items-center justify-content-center"
+                                    style="height: 38px;">
+                                <i class="fas fa-filter me-1"></i> Застосувати
                             </button>
-                            <span th:if="${isSubstituteMode && (l.conductedBy == null || l.conductedBy.id != currentTeacherId)}"
-                                  class="badge bg-light text-muted border rounded-pill px-2.5 py-1"
-                                  title="Запис створено основним викладачем">
-                                <i class="fas fa-lock me-1"></i> Осн.
-                            </span>
-                        </td>
-                    </tr>
-                    <tr th:if="${#lists.isEmpty(lessons)}">
-                        <td colspan="6" class="text-center py-5 text-muted">
-                            <i class="fas fa-folder-open fa-2x mb-3 text-light"></i>
-                            <p class="mb-0">Ще немає записів про заняття</p>
-                        </td>
-                    </tr>
-                </tbody>
-            </table>
-        </div>
-    </div>
+                            <a th:href="@{/teacher/dashboard(enrollmentId=${selectedEnrollmentId})}"
+                               class="btn btn-light border rounded-3 px-3 btn-sm d-inline-flex align-items-center justify-content-center"
+                               style="height: 38px;" title="Скинути фільтри">
+                                <i class="fas fa-times"></i>
+                            </a>
+                        </div>
+                    </form>
+                </div>
 
-    <!-- ГРУПОВИЙ ЖУРНАЛ -->
-    <div th:if="${isGroupEnrollment}" class="card shadow-sm border-0">
-        <div class="card-header border-0 bg-white py-3 d-flex justify-content-between align-items-center">
-            <div>
-                <h5 class="fw-bold mb-0 text-dark">
-                    <i class="fas fa-users me-2 text-info"></i>Журнал проведених групових занять
-                </h5>
-                <small class="text-muted" th:text="'Склад групи: ' + ${groupStudents != null ? #lists.size(groupStudents) : 0} + ' учнів'"></small>
-            </div>
-            <span class="badge bg-light text-dark border">Всього занять: <span th:text="${sessions != null ? #lists.size(sessions) : 0}">0</span></span>
-        </div>
-
-        <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0">
-                <thead class="bg-light">
-                    <tr>
-                        <th class="ps-4">Дата та час</th>
-                        <th>Вид</th>
-                        <th>Тема / Домашнє завдання</th>
-                        <th class="text-center">Присутність</th>
-                        <th class="text-center">Виставлено оцінок</th>
-                        <th class="text-end pe-4">Дії</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <tr th:each="s : ${sessions}" th:with="typeInfo=${lessonTypeMap != null ? lessonTypeMap.get(s.lessonType) : null}">
-                        <td class="ps-4">
-                            <div class="fw-bold text-dark" th:text="${#temporals.format(s.lessonDate, 'dd.MM.yyyy')}"></div>
-                            <div class="small text-muted" th:text="${#temporals.format(s.lessonDate, 'HH:mm')}"></div>
-                        </td>
-                        <td>
-                            <span th:if="${typeInfo != null}"
-                                  class="badge badge-custom rounded-pill"
-                                  th:classappend="'bg-' + ${typeInfo.badgeColor} + ' bg-opacity-10 text-' + ${typeInfo.badgeColor} + ' border border-' + ${typeInfo.badgeColor}">
-                                <i class="fas me-1" th:classappend="${typeInfo.iconClass}"></i>
-                                <span th:text="${typeInfo.shortName}">Тип</span>
-                            </span>
-                            <span th:if="${typeInfo == null}" class="badge badge-custom bg-secondary bg-opacity-10 text-secondary border border-secondary rounded-pill">
-                                <i class="fas fa-book-open me-1"></i>
-                                <span th:text="${s.lessonType}">Тип</span>
-                            </span>
-                        </td>
-                        <td>
-                            <div class="fw-bold text-dark mb-1" th:text="${s.topic}">Тема</div>
-                            <div class="small text-muted fst-italic text-truncate topic-truncate" th:text="${s.homework}">ДЗ</div>
-                            <div th:if="${s.isSubstituted}" class="mt-1">
-                                <span class="badge bg-warning bg-opacity-25 text-dark border border-warning rounded-pill" style="font-size: 0.7rem;">
-                                    <i class="fas fa-user-clock me-1 text-warning"></i>
-                                    Провів на заміні: <span th:text="${s.conductedBy.fullName}">Замісник</span>
-                                </span>
-                            </div>
-                        </td>
-                        <td class="text-center">
-                            <span class="badge bg-success bg-opacity-10 text-success border border-success rounded-pill px-3">
-                                <span th:text="${#lists.size(s.records.?[isPresent == true])}">0</span> / <span th:text="${#lists.size(s.records)}">0</span> присутніх
-                            </span>
-                        </td>
-                        <td class="text-center">
-                            <span class="badge bg-primary bg-opacity-10 text-primary border border-primary rounded-pill px-3"
-                                  th:text="${#lists.size(s.records.?[grade != null])} + ' оцінок'">0 оцінок</span>
-                        </td>
-                        <td class="text-end pe-4">
-                            <div class="d-flex gap-2 justify-content-end align-items-center"
-                                 th:with="canModifySession=${!isSubstituteMode || (s.conductedBy != null && s.conductedBy.id == currentTeacherId)}">
-                                <button type="button" class="btn btn-sm btn-outline-info rounded-pill px-3 shadow-sm fw-bold"
-                                        th:data-session-id="${s.id}"
-                                        th:data-can-edit="${canModifySession}"
-                                        th:data-date="${#temporals.format(s.lessonDate, 'dd.MM.yyyy HH:mm')}"
-                                        th:data-topic="${s.topic}"
-                                        th:data-homework="${s.homework}"
-                                        onclick="viewGroupSessionDetails(this)">
-                                    <i class="fas fa-list-check me-1"></i> Відомість
-                                </button>
-
-                                <button th:if="${canModifySession}"
-                                        type="button" class="btn btn-sm btn-outline-primary rounded-circle shadow-sm btn-edit"
-                                        th:id="'edit-session-btn-' + ${s.id}"
-                                        th:data-session-id="${s.id}"
-                                        th:data-iso-date="${#temporals.format(s.lessonDate, 'yyyy-MM-dd''T''HH:mm')}"
-                                        th:data-type="${s.lessonType}"
-                                        th:data-topic="${s.topic}"
-                                        th:data-homework="${s.homework}"
-                                        onclick="editGroupSession(this)"
-                                        title="Редагувати відомість">
-                                    <i class="fas fa-pen fa-sm"></i>
-                                </button>
-
-                                <form th:if="${canModifySession}"
-                                      th:action="@{/teacher/session/delete}" method="post" class="d-inline"
-                                      onsubmit="return confirm('Видалити це групове заняття та всі оцінки учнів за нього?');">
-                                    <input type="hidden" name="enrollmentId" th:value="${selectedEnrollmentId}">
-                                    <input type="hidden" name="sessionId" th:value="${s.id}">
-                                    <button type="submit" class="btn btn-sm btn-outline-danger rounded-circle shadow-sm btn-edit" title="Видалити заняття">
-                                        <i class="fas fa-trash-alt fa-sm"></i>
+                <!-- ТАБЛИЦЯ ІНДИВІДУАЛЬНИХ ЗАНЯТЬ -->
+                <div th:unless="${isGroupEnrollment}" class="table-responsive">
+                    <table class="table tw-table mb-0">
+                        <thead>
+                            <tr>
+                                <th class="ps-4">
+                                    <a th:href="@{/teacher/dashboard(enrollmentId=${selectedEnrollmentId}, sort='lessonDate', dir=${reverseSortDir}, dateFrom=${filterDateFrom}, dateTo=${filterDateTo}, type=${filterType})}"
+                                       class="text-decoration-none text-muted d-inline-flex align-items-center gap-1">
+                                        Дата
+                                        <i class="fas fa-sort text-black-50" th:if="${sortField != 'lessonDate'}"></i>
+                                        <i th:class="${'fas fa-sort-' + (sortDir == 'asc' ? 'up' : 'down') + ' text-primary'}" th:if="${sortField == 'lessonDate'}"></i>
+                                    </a>
+                                </th>
+                                <th>
+                                    <a th:href="@{/teacher/dashboard(enrollmentId=${selectedEnrollmentId}, sort='lessonType', dir=${reverseSortDir}, dateFrom=${filterDateFrom}, dateTo=${filterDateTo}, type=${filterType})}"
+                                       class="text-decoration-none text-muted d-inline-flex align-items-center gap-1">
+                                        Вид
+                                        <i class="fas fa-sort text-black-50" th:if="${sortField != 'lessonType'}"></i>
+                                        <i th:class="${'fas fa-sort-' + (sortDir == 'asc' ? 'up' : 'down') + ' text-primary'}" th:if="${sortField == 'lessonType'}"></i>
+                                    </a>
+                                </th>
+                                <th>Тема та домашнє завдання</th>
+                                <th class="text-center">
+                                    <a th:href="@{/teacher/dashboard(enrollmentId=${selectedEnrollmentId}, sort='isPresent', dir=${reverseSortDir}, dateFrom=${filterDateFrom}, dateTo=${filterDateTo}, type=${filterType})}"
+                                       class="text-decoration-none text-muted d-inline-flex align-items-center justify-content-center gap-1">
+                                        Стан
+                                        <i class="fas fa-sort text-black-50" th:if="${sortField != 'isPresent'}"></i>
+                                        <i th:class="${'fas fa-sort-' + (sortDir == 'asc' ? 'up' : 'down') + ' text-primary'}" th:if="${sortField == 'isPresent'}"></i>
+                                    </a>
+                                </th>
+                                <th class="text-center">
+                                    <a th:href="@{/teacher/dashboard(enrollmentId=${selectedEnrollmentId}, sort='grade', dir=${reverseSortDir}, dateFrom=${filterDateFrom}, dateTo=${filterDateTo}, type=${filterType})}"
+                                       class="text-decoration-none text-muted d-inline-flex align-items-center justify-content-center gap-1">
+                                        Оцінка
+                                        <i class="fas fa-sort text-black-50" th:if="${sortField != 'grade'}"></i>
+                                        <i th:class="${'fas fa-sort-' + (sortDir == 'asc' ? 'up' : 'down') + ' text-primary'}" th:if="${sortField == 'grade'}"></i>
+                                    </a>
+                                </th>
+                                <th class="text-end pe-4">Дії</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr th:each="l : ${lessons}"
+                                th:with="typeInfo=${lessonTypeMap != null ? lessonTypeMap.get(l.lessonType) : null},
+                                         isPlannedRow=${l.session != null && l.session.planned},
+                                         isSubRow=${l.session != null && l.session.substituted},
+                                         conductedByTeacher=${l.session != null ? l.session.conductedByTeacher : null}"
+                                th:classappend="${isPlannedRow ? 'table-light' : ''}">
+                                <td class="ps-4 tabular-nums">
+                                    <div class="fw-bold text-dark" th:text="${#temporals.format(l.lessonDate, 'dd.MM.yyyy')}"></div>
+                                    <div class="small text-muted" th:text="${#temporals.format(l.lessonDate, 'HH:mm')}"></div>
+                                </td>
+                                <td>
+                                    <span th:if="${typeInfo != null}"
+                                          class="badge rounded-pill px-2.5 py-1 fw-semibold"
+                                          th:classappend="'bg-' + ${typeInfo.badgeColor} + ' bg-opacity-10 text-' + ${typeInfo.badgeColor} + ' border border-' + ${typeInfo.badgeColor}">
+                                        <i class="fas me-1" th:classappend="${typeInfo.iconClass}"></i>
+                                        <span th:text="${typeInfo.shortName}">Тип</span>
+                                    </span>
+                                    <span th:if="${typeInfo == null}" class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary rounded-pill px-2.5 py-1">
+                                        <i class="fas fa-book-open me-1"></i>
+                                        <span th:text="${l.lessonType}">Тип</span>
+                                    </span>
+                                </td>
+                                <td>
+                                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                                        <span class="fw-semibold text-dark"
+                                              th:text="${l.topic != null && !#strings.isEmpty(l.topic) ? l.topic : 'Без теми'}"></span>
+                                        <span th:if="${isPlannedRow}"
+                                              class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary rounded-pill"
+                                              style="font-size: 0.7rem;">
+                                            <i class="far fa-calendar-check me-1"></i>Заплановано (КТП)
+                                        </span>
+                                    </div>
+                                    <div th:if="${l.homework != null && !#strings.isEmpty(l.homework)}"
+                                         class="small text-muted text-truncate" style="max-width: 360px;"
+                                         th:text="'ДЗ: ' + ${l.homework}"></div>
+                                    <div th:if="${isSubRow && conductedByTeacher != null}" class="mt-1">
+                                        <span class="badge bg-warning bg-opacity-25 text-dark border border-warning rounded-pill" style="font-size: 0.7rem;">
+                                            <i class="fas fa-user-clock me-1 text-warning"></i>
+                                            Провів на заміні: <span th:text="${conductedByTeacher.fullName}">Замісник</span>
+                                        </span>
+                                    </div>
+                                </td>
+                                <td class="text-center">
+                                    <span th:if="${isPlannedRow}"
+                                          class="badge bg-light text-secondary border rounded-pill px-2.5 py-1">
+                                        Очікує проведення
+                                    </span>
+                                    <span th:if="${!isPlannedRow && l.isPresent}"
+                                          class="badge bg-success bg-opacity-10 text-success rounded-pill px-2.5 py-1">
+                                        Присутній
+                                    </span>
+                                    <span th:if="${!isPlannedRow && !l.isPresent}"
+                                          class="badge bg-danger bg-opacity-10 text-danger rounded-pill px-2.5 py-1">
+                                        Відсутній
+                                    </span>
+                                </td>
+                                <td class="text-center tabular-nums">
+                                    <div th:if="${l.grade != null}"
+                                         th:with="ratio=${(l.grade * 100) / maxG}"
+                                         class="tw-grade-pill text-white"
+                                         th:classappend="${ratio >= 80 ? 'bg-success' : (ratio >= 58 ? 'bg-primary' : (ratio >= 33 ? 'bg-warning text-dark' : 'bg-danger'))}"
+                                         th:text="${l.grade}">
+                                    </div>
+                                    <span th:if="${l.grade == null}" class="badge bg-light text-muted border rounded-pill px-2.5 py-1">—</span>
+                                </td>
+                                <td class="text-end pe-4">
+                                    <button th:if="${!isSubstituteMode || (conductedByTeacher != null && conductedByTeacher.id == currentTeacherId)}"
+                                            type="button"
+                                            class="btn btn-sm btn-outline-primary tw-action-btn"
+                                            th:data-id="${l.id}"
+                                            th:data-date="${#temporals.format(l.lessonDate, 'yyyy-MM-dd''T''HH:mm')}"
+                                            th:data-type="${l.lessonType}"
+                                            th:data-status="${l.session != null ? l.session.status : 'CONDUCTED'}"
+                                            th:data-topic="${l.topic}"
+                                            th:data-homework="${l.homework}"
+                                            th:data-grade="${l.grade}"
+                                            th:data-is-present="${l.isPresent != null ? l.isPresent : false}"
+                                            onclick="editLesson(this)"
+                                            title="Редагувати або провести заняття">
+                                        <i class="fas fa-pen fa-xs"></i>
                                     </button>
-                                </form>
-                            </div>
+                                    <span th:if="${isSubstituteMode && (conductedByTeacher == null || conductedByTeacher.id != currentTeacherId)}"
+                                          class="badge bg-light text-muted border rounded-pill px-2.5 py-1"
+                                          title="Запис створено основним викладачем">
+                                        <i class="fas fa-lock me-1"></i> Осн.
+                                    </span>
+                                </td>
+                            </tr>
+                            <tr th:if="${#lists.isEmpty(lessons)}">
+                                <td colspan="6" class="text-center py-5 text-muted">
+                                    <i class="fas fa-folder-open fa-2x mb-2 opacity-25"></i>
+                                    <div class="fw-semibold">Записів про заняття ще немає</div>
+                                    <div class="small">Натисніть «Новий запис» у верхній панелі, щоб додати перший урок.</div>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
 
-                            <div th:id="'session-records-' + ${s.id}" class="d-none">
-                                <div th:each="r : ${s.records}" class="session-rec-item"
-                                     th:data-student-id="${r.student.id}"
-                                     th:data-student="${r.student.fullName}"
-                                     th:data-present="${r.isPresent}"
-                                     th:data-grade="${r.grade != null ? r.grade : ''}">
-                                </div>
-                            </div>
-                        </td>
-                    </tr>
-                    <tr th:if="${#lists.isEmpty(sessions)}">
-                        <td colspan="6" class="text-center py-5 text-muted">
-                            <i class="fas fa-users fa-2x mb-3 text-light"></i>
-                            <p class="mb-0">Ще не проведено жодного групового заняття</p>
-                        </td>
-                    </tr>
-                </tbody>
-            </table>
-        </div>
+                <!-- ТАБЛИЦЯ ГРУПОВИХ ЗАНЯТЬ -->
+                <div th:if="${isGroupEnrollment}" class="table-responsive">
+                    <table class="table tw-table mb-0">
+                        <thead>
+                            <tr>
+                                <th class="ps-4">Дата та час</th>
+                                <th>Вид</th>
+                                <th>Тема та домашнє завдання</th>
+                                <th class="text-center">Присутність</th>
+                                <th class="text-center">Оцінки</th>
+                                <th class="text-end pe-4">Дії</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr th:each="s : ${sessions}"
+                                th:with="typeInfo=${lessonTypeMap != null ? lessonTypeMap.get(s.lessonType) : null}"
+                                th:classappend="${s.planned ? 'table-light' : ''}">
+                                <td class="ps-4 tabular-nums">
+                                    <div class="fw-bold text-dark" th:text="${#temporals.format(s.lessonDate, 'dd.MM.yyyy')}"></div>
+                                    <div class="small text-muted" th:text="${#temporals.format(s.lessonDate, 'HH:mm')}"></div>
+                                </td>
+                                <td>
+                                    <span th:if="${typeInfo != null}"
+                                          class="badge rounded-pill px-2.5 py-1 fw-semibold"
+                                          th:classappend="'bg-' + ${typeInfo.badgeColor} + ' bg-opacity-10 text-' + ${typeInfo.badgeColor} + ' border border-' + ${typeInfo.badgeColor}">
+                                        <i class="fas me-1" th:classappend="${typeInfo.iconClass}"></i>
+                                        <span th:text="${typeInfo.shortName}">Тип</span>
+                                    </span>
+                                    <span th:if="${typeInfo == null}" class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary rounded-pill px-2.5 py-1">
+                                        <i class="fas fa-book-open me-1"></i>
+                                        <span th:text="${s.lessonType}">Тип</span>
+                                    </span>
+                                </td>
+                                <td>
+                                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                                        <span class="fw-semibold text-dark" th:text="${s.topic != null && !#strings.isEmpty(s.topic) ? s.topic : 'Без теми'}">Тема</span>
+                                        <span th:if="${s.planned}"
+                                              class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary rounded-pill"
+                                              style="font-size: 0.7rem;">
+                                            <i class="far fa-calendar-check me-1"></i>Заплановано (КТП)
+                                        </span>
+                                    </div>
+                                    <div th:if="${s.homework != null && !#strings.isEmpty(s.homework)}"
+                                         class="small text-muted text-truncate" style="max-width: 360px;"
+                                         th:text="'ДЗ: ' + ${s.homework}">ДЗ</div>
+                                    <div th:if="${s.substituted && s.conductedByTeacher != null}" class="mt-1">
+                                        <span class="badge bg-warning bg-opacity-25 text-dark border border-warning rounded-pill" style="font-size: 0.7rem;">
+                                            <i class="fas fa-user-clock me-1 text-warning"></i>
+                                            Провів на заміні: <span th:text="${s.conductedByTeacher.fullName}">Замісник</span>
+                                        </span>
+                                    </div>
+                                </td>
+                                <td class="text-center tabular-nums">
+                                    <span th:if="${s.planned}"
+                                          class="badge bg-light text-secondary border rounded-pill px-2.5 py-1">
+                                        Очікує проведення
+                                    </span>
+                                    <span th:unless="${s.planned}"
+                                          class="badge bg-success bg-opacity-10 text-success border border-success rounded-pill px-2.5 py-1">
+                                        <span th:text="${#lists.size(s.records.?[isPresent == true])}">0</span> / <span th:text="${#lists.size(s.records)}">0</span> присутніх
+                                    </span>
+                                </td>
+                                <td class="text-center tabular-nums">
+                                    <span th:if="${s.planned}"
+                                          class="badge bg-light text-muted border rounded-pill px-2.5 py-1">—</span>
+                                    <span th:unless="${s.planned}"
+                                          class="badge bg-primary bg-opacity-10 text-primary border border-primary rounded-pill px-2.5 py-1"
+                                          th:text="${#lists.size(s.records.?[grade != null])} + ' оцінок'">0 оцінок</span>
+                                </td>
+                                <td class="text-end pe-4">
+                                    <div class="d-inline-flex gap-1 align-items-center"
+                                         th:with="canModifySession=${!isSubstituteMode || (s.conductedByTeacher != null && s.conductedByTeacher.id == currentTeacherId)}">
+                                        <button type="button" class="btn btn-sm btn-light border rounded-3 px-2.5 fw-semibold"
+                                                th:data-session-id="${s.id}"
+                                                th:data-can-edit="${canModifySession}"
+                                                th:data-planned="${s.planned}"
+                                                th:data-date="${#temporals.format(s.lessonDate, 'dd.MM.yyyy HH:mm')}"
+                                                th:data-topic="${s.topic}"
+                                                th:data-homework="${s.homework}"
+                                                onclick="viewGroupSessionDetails(this)">
+                                            <i class="fas fa-list-check me-1 text-primary"></i> Відомість
+                                        </button>
+
+                                        <button th:if="${canModifySession}"
+                                                type="button" class="btn btn-sm btn-outline-primary tw-action-btn"
+                                                th:id="'edit-session-btn-' + ${s.id}"
+                                                th:data-session-id="${s.id}"
+                                                th:data-iso-date="${#temporals.format(s.lessonDate, 'yyyy-MM-dd''T''HH:mm')}"
+                                                th:data-type="${s.lessonType}"
+                                                th:data-status="${s.status}"
+                                                th:data-topic="${s.topic}"
+                                                th:data-homework="${s.homework}"
+                                                onclick="editGroupSession(this)"
+                                                title="Редагувати або провести заняття">
+                                            <i class="fas fa-pen fa-xs"></i>
+                                        </button>
+
+                                        <form th:if="${canModifySession}"
+                                              th:action="@{/teacher/session/delete}" method="post" class="d-inline"
+                                              onsubmit="return confirm('Видалити це групове заняття та всі оцінки учнів за нього?');">
+                                            <input type="hidden" name="enrollmentId" th:value="${selectedEnrollmentId}">
+                                            <input type="hidden" name="sessionId" th:value="${s.id}">
+                                            <button type="submit" class="btn btn-sm btn-outline-danger tw-action-btn" title="Видалити заняття">
+                                                <i class="fas fa-trash-alt fa-xs"></i>
+                                            </button>
+                                        </form>
+                                    </div>
+
+                                    <div th:id="'session-records-' + ${s.id}" class="d-none">
+                                        <div th:each="r : ${s.records}" class="session-rec-item"
+                                             th:data-student-id="${r.student.id}"
+                                             th:data-student="${r.student.fullName}"
+                                             th:data-present="${r.isPresent}"
+                                             th:data-grade="${r.grade != null ? r.grade : ''}">
+                                        </div>
+                                    </div>
+                                </td>
+                            </tr>
+                            <tr th:if="${#lists.isEmpty(sessions)}">
+                                <td colspan="6" class="text-center py-5 text-muted">
+                                    <i class="fas fa-users fa-2x mb-2 opacity-25"></i>
+                                    <div class="fw-semibold">Групових занять ще не проведено</div>
+                                    <div class="small">Натисніть «Провести заняття» у верхній панелі для створення відомості.</div>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+        </main>
     </div>
 </div>
 
+<!-- Прихований список учнів поточної групи -->
 <div id="current-group-students" class="d-none">
     <div th:each="st : ${groupStudents}" class="current-group-student-item"
          th:data-student-id="${st.id}"
@@ -603,19 +798,27 @@
                     </div>
 
                     <div class="mb-3">
+                        <label class="form-label small fw-bold text-muted text-uppercase">Статус заняття</label>
+                        <select id="lessonStatus" name="status" class="form-select bg-light border-0">
+                            <option value="CONDUCTED">Проведено (враховується в журналі та статистиці)</option>
+                            <option value="PLANNED">Заплановано (КТП / попередній запис)</option>
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
                         <label class="form-label small fw-bold text-muted text-uppercase">Тема заняття</label>
                         <input type="text" id="topic" name="topic" class="form-control bg-light border-0" placeholder="Введіть тему заняття">
                     </div>
 
-                    <div class="mb-4">
+                    <div class="mb-3">
                         <label class="form-label small fw-bold text-muted text-uppercase">Домашнє завдання</label>
                         <textarea id="homework" name="homework" class="form-control bg-light border-0" rows="3"></textarea>
                     </div>
 
-                    <div class="mb-4 bg-light p-3 rounded-3 d-flex justify-content-between align-items-center">
+                    <div class="mb-3 bg-light p-3 rounded-3 d-flex justify-content-between align-items-center">
                         <div>
                             <label class="form-check-label fw-bold small text-uppercase mb-0" for="isPresent">Присутність на занятті</label>
-                            <div class="small text-muted text-07">Зніміть галочку, якщо учень був відсутній</div>
+                            <div class="small text-muted text-07">Зніміть прапорець, якщо учень був відсутній</div>
                         </div>
                         <div class="form-check form-switch">
                             <input class="form-check-input form-switch-lg" type="checkbox" id="isPresent" name="isPresent" value="true" checked>
@@ -624,7 +827,7 @@
 
                     <div class="mb-4">
                         <label class="form-label small fw-bold text-muted text-uppercase">Оцінка (1–<span th:text="${maxG}">12</span>)</label>
-                        <input type="number" id="grade" name="grade" class="form-control bg-light border-0" placeholder="Залиште пустим, якщо це план" min="1" th:max="${maxG}">
+                        <input type="number" id="grade" name="grade" class="form-control bg-light border-0" placeholder="Залиште порожнім, якщо без оцінки" min="1" th:max="${maxG}">
                     </div>
 
                     <div class="d-flex gap-2">
@@ -633,7 +836,7 @@
                             <i class="fas fa-trash-alt"></i>
                         </button>
 
-                        <button type="submit" class="btn btn-primary flex-grow-1 rounded-pill py-3 fw-bold shadow-sm">
+                        <button type="submit" class="btn btn-primary flex-grow-1 rounded-pill py-2.5 fw-bold shadow-sm">
                             <i class="fas fa-save me-2"></i>Зберегти запис
                         </button>
                     </div>
@@ -653,7 +856,7 @@
     <div class="modal-dialog modal-dialog-centered modal-lg">
         <div class="modal-content border-0 shadow-lg rounded-4">
             <div class="modal-header border-0 pb-0 px-4 pt-4">
-                <h5 class="modal-title fw-bold text-info" id="groupLessonModalTitle">
+                <h5 class="modal-title fw-bold text-primary" id="groupLessonModalTitle">
                     <i class="fas fa-users me-2"></i>Нове групове заняття
                 </h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
@@ -673,16 +876,23 @@
                     <input type="hidden" name="enrollmentId" th:value="${selectedEnrollmentId}">
 
                     <div class="row g-3 mb-3">
-                        <div class="col-md-7">
+                        <div class="col-md-4">
                             <label class="form-label small fw-bold text-muted text-uppercase">Дата та час заняття</label>
                             <input type="datetime-local" id="groupLessonDate" name="lessonDate" class="form-control bg-light border-0"
                                    th:min="${subMinDateTime}" th:max="${subMaxDateTime}" required>
                         </div>
-                        <div class="col-md-5">
+                        <div class="col-md-4">
                             <label class="form-label small fw-bold text-muted text-uppercase">Вид заняття</label>
                             <select id="groupLessonType" name="lessonType" class="form-select bg-light border-0">
                                 <option th:each="typeItem : ${activeLtList}" th:value="${typeItem.code}" th:text="${typeItem.name}"></option>
                                 <option th:if="${activeLtList == null || #lists.isEmpty(activeLtList)}" value="LESSON">Заняття</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold text-muted text-uppercase">Статус заняття</label>
+                            <select id="groupLessonStatus" name="status" class="form-select bg-light border-0">
+                                <option value="CONDUCTED">Проведено</option>
+                                <option value="PLANNED">Заплановано (КТП)</option>
                             </select>
                         </div>
                     </div>
@@ -692,7 +902,7 @@
                         <input type="text" id="groupLessonTopic" name="topic" class="form-control bg-light border-0" placeholder="Введіть тему заняття" required>
                     </div>
 
-                    <div class="mb-4">
+                    <div class="mb-3">
                         <label class="form-label small fw-bold text-muted text-uppercase">Спільне домашнє завдання</label>
                         <textarea id="groupLessonHomework" name="homework" class="form-control bg-light border-0" rows="2" placeholder="Завдання для всієї групи..."></textarea>
                     </div>
@@ -702,7 +912,8 @@
                             <label class="form-label small fw-bold text-muted text-uppercase mb-0">
                                 <i class="fas fa-clipboard-check me-1 text-primary"></i> Відвідуваність та оцінки учнів групи
                             </label>
-                            <span class="badge bg-light text-dark border" id="groupRosterCounter" th:text="${groupStudents != null ? #lists.size(groupStudents) : 0} + ' учнів'">0</span>
+                            <span class="badge bg-light text-dark border tabular-nums" id="groupRosterCounter"
+                                  th:text="${groupStudents != null ? #lists.size(groupStudents) : 0} + ' учнів'">0</span>
                         </div>
 
                         <div class="table-responsive border rounded-3" style="max-height: 290px; overflow-y: auto;">
@@ -726,7 +937,7 @@
                                             </div>
                                         </td>
                                         <td class="text-center pe-2">
-                                            <input type="number" name="grades" class="form-control form-control-sm bg-light border-0 text-center fw-bold" min="1" th:max="${maxG}" placeholder="—">
+                                            <input type="number" name="grades" class="form-control form-control-sm bg-light border-0 text-center fw-bold tabular-nums" min="1" th:max="${maxG}" placeholder="—">
                                         </td>
                                     </tr>
                                     <tr th:if="${#lists.isEmpty(groupStudents)}">
@@ -737,7 +948,7 @@
                         </div>
                     </div>
 
-                    <button type="submit" id="groupLessonSubmitBtn" class="btn btn-info text-white w-100 rounded-pill py-3 fw-bold shadow-sm">
+                    <button type="submit" id="groupLessonSubmitBtn" class="btn btn-primary w-100 rounded-pill py-2.5 fw-bold shadow-sm">
                         <i class="fas fa-save me-2"></i>Зберегти групове заняття
                     </button>
                 </form>
@@ -751,12 +962,17 @@
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content border-0 shadow-lg rounded-4">
             <div class="modal-header border-0 pb-0 px-4 pt-4">
-                <h5 class="modal-title fw-bold text-info"><i class="fas fa-list-check me-2"></i>Відомість групового заняття</h5>
+                <h5 class="modal-title fw-bold text-primary"><i class="fas fa-list-check me-2"></i>Відомість групового заняття</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body p-4">
                 <div class="mb-3 border-bottom pb-2">
-                    <div class="small text-muted" id="sdDate">Дата</div>
+                    <div class="d-flex justify-content-between align-items-center gap-2 mb-1">
+                        <div class="small text-muted tabular-nums" id="sdDate">Дата</div>
+                        <span id="sdStatusBadge" class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary rounded-pill d-none" style="font-size: 0.7rem;">
+                            Заплановано (КТП)
+                        </span>
+                    </div>
                     <h6 class="fw-bold mb-1" id="sdTopic">Тема</h6>
                     <div class="small fst-italic text-muted" id="sdHomework">ДЗ</div>
                 </div>
@@ -817,6 +1033,13 @@
     const sessionDetailsModal = new bootstrap.Modal(document.getElementById('sessionDetailsModal'));
     const deleteLessonModal = new bootstrap.Modal(document.getElementById('deleteLessonModal'));
 
+    function toggleTeacherSidebar() {
+        const sidebar = document.getElementById('twSidebar');
+        const backdrop = document.getElementById('twSidebarBackdrop');
+        if (sidebar) sidebar.classList.toggle('open');
+        if (backdrop) backdrop.classList.toggle('show');
+    }
+
     function ensureSelectHasOption(selectEl, code) {
         if (!code) return;
         const exists = Array.from(selectEl.options).some(opt => opt.value === code);
@@ -829,10 +1052,37 @@
         selectEl.value = code;
     }
 
+    function autoPromoteIndividualToConducted() {
+        const statusSelect = document.getElementById('lessonStatus');
+        if (statusSelect && statusSelect.value === 'PLANNED') {
+            statusSelect.value = 'CONDUCTED';
+        }
+    }
+
+    function autoPromoteGroupToConducted() {
+        const statusSelect = document.getElementById('groupLessonStatus');
+        if (statusSelect && statusSelect.value === 'PLANNED') {
+            statusSelect.value = 'CONDUCTED';
+        }
+    }
+
+    document.getElementById('grade')?.addEventListener('input', function () {
+        if (this.value && Number(this.value) > 0) {
+            autoPromoteIndividualToConducted();
+        }
+    });
+
+    document.getElementById('isPresent')?.addEventListener('change', function () {
+        if (!this.checked) {
+            autoPromoteIndividualToConducted();
+        }
+    });
+
     function openNewLessonModal() {
         document.getElementById('lessonId').value = '';
         document.getElementById('lessonForm').reset();
         document.getElementById('modalTitle').innerText = 'Новий запис (' + LESSON_LABEL + ')';
+        document.getElementById('lessonStatus').value = 'CONDUCTED';
         document.getElementById('isPresent').checked = true;
         document.getElementById('deleteLessonBtn').classList.add('d-none');
 
@@ -887,6 +1137,11 @@
             presentInput.name = 'presentStudentIds';
             presentInput.value = item.id;
             presentInput.checked = item.present;
+            presentInput.addEventListener('change', function () {
+                if (!this.checked) {
+                    autoPromoteGroupToConducted();
+                }
+            });
             switchDiv.appendChild(presentInput);
             presentTd.appendChild(switchDiv);
 
@@ -895,13 +1150,18 @@
             const gradeInput = document.createElement('input');
             gradeInput.type = 'number';
             gradeInput.name = 'grades';
-            gradeInput.className = 'form-control form-control-sm bg-light border-0 text-center fw-bold';
+            gradeInput.className = 'form-control form-control-sm bg-light border-0 text-center fw-bold tabular-nums';
             gradeInput.min = '1';
             gradeInput.max = String(MAX_GRADE);
             gradeInput.placeholder = '—';
             if (item.grade !== null && item.grade !== '') {
                 gradeInput.value = item.grade;
             }
+            gradeInput.addEventListener('input', function () {
+                if (this.value && Number(this.value) > 0) {
+                    autoPromoteGroupToConducted();
+                }
+            });
             gradeTd.appendChild(gradeInput);
 
             tr.appendChild(nameTd);
@@ -914,6 +1174,7 @@
     function openNewGroupLessonModal() {
         document.getElementById('groupLessonForm').reset();
         document.getElementById('groupSessionId').value = '';
+        document.getElementById('groupLessonStatus').value = 'CONDUCTED';
         document.getElementById('groupLessonModalTitle').innerHTML = '<i class="fas fa-users me-2"></i>Нове групове заняття';
         document.getElementById('groupLessonSubmitBtn').innerHTML = '<i class="fas fa-save me-2"></i>Зберегти групове заняття';
 
@@ -934,14 +1195,21 @@
 
     function editGroupSession(button) {
         const sessionId = button.getAttribute('data-session-id');
+        const currentStatus = (button.getAttribute('data-status') || 'CONDUCTED').toUpperCase();
         document.getElementById('groupSessionId').value = sessionId;
         document.getElementById('groupLessonDate').value = button.getAttribute('data-iso-date');
         ensureSelectHasOption(document.getElementById('groupLessonType'), button.getAttribute('data-type'));
+        document.getElementById('groupLessonStatus').value = (currentStatus === 'PLANNED') ? 'PLANNED' : 'CONDUCTED';
         document.getElementById('groupLessonTopic').value = button.getAttribute('data-topic') || '';
         document.getElementById('groupLessonHomework').value = button.getAttribute('data-homework') || '';
 
-        document.getElementById('groupLessonModalTitle').innerHTML = '<i class="fas fa-edit me-2"></i>Редагування відомості заняття';
-        document.getElementById('groupLessonSubmitBtn').innerHTML = '<i class="fas fa-save me-2"></i>Оновити відомість';
+        if (currentStatus === 'PLANNED') {
+            document.getElementById('groupLessonModalTitle').innerHTML = '<i class="fas fa-calendar-check me-2"></i>Проведення запланованого заняття';
+            document.getElementById('groupLessonSubmitBtn').innerHTML = '<i class="fas fa-check-circle me-2"></i>Зберегти відомість';
+        } else {
+            document.getElementById('groupLessonModalTitle').innerHTML = '<i class="fas fa-edit me-2"></i>Редагування відомості заняття';
+            document.getElementById('groupLessonSubmitBtn').innerHTML = '<i class="fas fa-save me-2"></i>Оновити відомість';
+        }
 
         const container = document.getElementById('session-records-' + sessionId);
         const sessionItems = container ? Array.from(container.querySelectorAll('.session-rec-item')) : [];
@@ -963,7 +1231,7 @@
                 rosterMap.set(stId, {
                     id: stId,
                     name: el.getAttribute('data-student'),
-                    present: false,
+                    present: currentStatus === 'PLANNED',
                     grade: ''
                 });
             }
@@ -978,9 +1246,15 @@
     function viewGroupSessionDetails(button) {
         const sessionId = button.getAttribute('data-session-id');
         const canEdit = button.getAttribute('data-can-edit') === 'true';
+        const isPlanned = button.getAttribute('data-planned') === 'true';
         document.getElementById('sdDate').innerText = button.getAttribute('data-date');
         document.getElementById('sdTopic').innerText = button.getAttribute('data-topic') || 'Без теми';
         document.getElementById('sdHomework').innerText = button.getAttribute('data-homework') || 'Без домашнього завдання';
+
+        const statusBadge = document.getElementById('sdStatusBadge');
+        if (statusBadge) {
+            statusBadge.classList.toggle('d-none', !isPlanned);
+        }
 
         const container = document.getElementById('session-records-' + sessionId);
         const items = container ? container.querySelectorAll('.session-rec-item') : [];
@@ -1000,9 +1274,13 @@
 
             const presentTd = document.createElement('td');
             presentTd.className = 'text-center';
-            presentTd.innerHTML = present
-                ? '<i class="fas fa-check-circle text-success"></i>'
-                : '<i class="fas fa-times-circle text-danger"></i>';
+            if (isPlanned) {
+                presentTd.innerHTML = '<span class="text-muted small">План</span>';
+            } else {
+                presentTd.innerHTML = present
+                    ? '<i class="fas fa-check-circle text-success"></i>'
+                    : '<i class="fas fa-times-circle text-danger"></i>';
+            }
 
             const gradeTd = document.createElement('td');
             gradeTd.className = 'text-center';
@@ -1010,7 +1288,7 @@
                 const ratio = (Number(grade) * 100) / MAX_GRADE;
                 const badgeColor = ratio >= 80 ? 'bg-success' : (ratio >= 58 ? 'bg-primary' : (ratio >= 33 ? 'bg-warning text-dark' : 'bg-danger'));
                 const badge = document.createElement('span');
-                badge.className = 'badge rounded-pill ' + badgeColor;
+                badge.className = 'badge rounded-pill tabular-nums ' + badgeColor;
                 badge.innerText = grade;
                 gradeTd.appendChild(badge);
             } else {
@@ -1032,6 +1310,9 @@
             editBtn.classList.remove('d-none');
             closeBtn.classList.remove('w-100');
             closeBtn.classList.add('w-50');
+            editBtn.innerHTML = isPlanned
+                ? '<i class="fas fa-check me-1"></i> Провести заняття'
+                : '<i class="fas fa-pen me-1"></i> Редагувати';
             editBtn.onclick = function () {
                 sessionDetailsModal.hide();
                 const editBtnRow = document.getElementById('edit-session-btn-' + sessionId);
@@ -1052,6 +1333,7 @@
         const id = button.getAttribute('data-id');
         const date = button.getAttribute('data-date');
         const type = button.getAttribute('data-type');
+        const status = (button.getAttribute('data-status') || 'CONDUCTED').toUpperCase();
         const topic = button.getAttribute('data-topic');
         const homework = button.getAttribute('data-homework');
         const grade = button.getAttribute('data-grade');
@@ -1060,12 +1342,15 @@
         document.getElementById('lessonId').value = id;
         document.getElementById('lessonDate').value = date;
         ensureSelectHasOption(document.getElementById('lessonType'), type);
+        document.getElementById('lessonStatus').value = (status === 'PLANNED') ? 'PLANNED' : 'CONDUCTED';
         document.getElementById('topic').value = topic || '';
         document.getElementById('homework').value = homework || '';
         document.getElementById('grade').value = grade || '';
         document.getElementById('isPresent').checked = (String(isPresent).toLowerCase() === 'true');
 
-        document.getElementById('modalTitle').innerText = 'Редагувати запис (' + LESSON_LABEL + ')';
+        document.getElementById('modalTitle').innerText = (status === 'PLANNED')
+            ? 'Проведення запланованого заняття (' + LESSON_LABEL + ')'
+            : 'Редагувати запис (' + LESSON_LABEL + ')';
         document.getElementById('deleteLessonBtn').classList.remove('d-none');
 
         lessonModal.show();

@@ -28,12 +28,14 @@ import com.musicschool.diary.entity.Enrollment;
 import com.musicschool.diary.entity.LessonRecord;
 import com.musicschool.diary.entity.Notification;
 import com.musicschool.diary.entity.ScheduleSlot;
+import com.musicschool.diary.entity.StudentReportCard;
 import com.musicschool.diary.entity.TeacherSubstitution;
 import com.musicschool.diary.entity.User;
 import com.musicschool.diary.repository.EnrollmentRepository;
 import com.musicschool.diary.repository.LessonRecordRepository;
 import com.musicschool.diary.repository.NotificationRepository;
 import com.musicschool.diary.repository.ScheduleSlotRepository;
+import com.musicschool.diary.repository.StudentReportCardRepository;
 import com.musicschool.diary.repository.StudyGroupRepository;
 import com.musicschool.diary.repository.TeacherSubstitutionRepository;
 
@@ -49,23 +51,27 @@ public class StudentController {
     private final NotificationRepository notificationRepo;
     private final ScheduleSlotRepository scheduleSlotRepo;
     private final TeacherSubstitutionRepository substitutionRepo;
+    private final StudentReportCardRepository reportCardRepo;
 
     public StudentController(LessonRecordRepository recordRepo,
                              EnrollmentRepository enrollmentRepo,
                              StudyGroupRepository groupRepo,
                              NotificationRepository notificationRepo,
                              ScheduleSlotRepository scheduleSlotRepo,
-                             TeacherSubstitutionRepository substitutionRepo) {
+                             TeacherSubstitutionRepository substitutionRepo,
+                             StudentReportCardRepository reportCardRepo) {
         this.recordRepo = recordRepo;
         this.enrollmentRepo = enrollmentRepo;
         this.groupRepo = groupRepo;
         this.notificationRepo = notificationRepo;
         this.scheduleSlotRepo = scheduleSlotRepo;
         this.substitutionRepo = substitutionRepo;
+        this.reportCardRepo = reportCardRepo;
     }
 
     @GetMapping("/gradebook")
     public String gradebook(
+            @RequestParam(required = false) Integer cardId,
             @RequestParam(defaultValue = "subject") String sort,
             @RequestParam(defaultValue = "asc") String dir,
             HttpSession session,
@@ -77,8 +83,30 @@ public class StudentController {
         }
 
         model.addAttribute("studentName", user.getFullName());
+        model.addAttribute("school", user.getSchool());
         model.addAttribute("myGroups", groupRepo.findActiveGroupsByStudentId(user.getId()));
 
+        List<Notification> unreadNotes = notificationRepo.findByUserIdAndIsReadFalseOrderByIdDesc(user.getId());
+        model.addAttribute("unreadNotifications", unreadNotes);
+        model.addAttribute("notificationsCount", unreadNotes.size());
+
+        // Опубліковані офіційні табелі навчальних досягнень
+        List<StudentReportCard> publishedReportCards = reportCardRepo.findPublishedByStudentIdWithDetails(user.getId());
+        StudentReportCard selectedReportCard = null;
+        if (!publishedReportCards.isEmpty()) {
+            if (cardId != null) {
+                selectedReportCard = publishedReportCards.stream()
+                        .filter(rc -> Objects.equals(rc.getId(), cardId))
+                        .findFirst()
+                        .orElse(publishedReportCards.get(0));
+            } else {
+                selectedReportCard = publishedReportCards.get(0);
+            }
+        }
+        model.addAttribute("publishedReportCards", publishedReportCards);
+        model.addAttribute("selectedReportCard", selectedReportCard);
+
+        // Поточна успішність по предметах з електронних журналів
         List<Enrollment> enrollments = enrollmentRepo.findAllForStudent(user.getId());
         List<StudentPerformanceDTO> reportCard = new ArrayList<>();
 
@@ -102,8 +130,15 @@ public class StudentController {
                     .map(LessonRecord::getGrade)
                     .collect(Collectors.toList());
 
-            long presentCount = records.stream().filter(r -> Boolean.TRUE.equals(r.getIsPresent())).count();
-            int attendancePct = (!records.isEmpty()) ? (int) ((presentCount * 100) / records.size()) : 0;
+            List<LessonRecord> conductedRecords = records.stream()
+                    .filter(r -> !isPlannedRecord(r))
+                    .collect(Collectors.toList());
+            long presentCount = conductedRecords.stream()
+                    .filter(r -> Boolean.TRUE.equals(r.getIsPresent()))
+                    .count();
+            int attendancePct = !conductedRecords.isEmpty()
+                    ? (int) Math.round((presentCount * 100.0) / conductedRecords.size())
+                    : 0;
 
             String subjectDisplay = en.isGroupEnrollment()
                     ? en.getSubject().getName() + " [" + en.getStudyGroup().getName() + "]"
@@ -141,6 +176,36 @@ public class StudentController {
         model.addAttribute("reverseSortDir", dir.equals("asc") ? "desc" : "asc");
 
         return "student-gradebook";
+    }
+
+    @GetMapping("/report-card/print")
+    public String printReportCard(@RequestParam Integer cardId,
+                                  HttpSession session,
+                                  Model model) {
+        User user = (User) session.getAttribute("user");
+        if (user == null || !"STUDENT".equals(user.getRole())) {
+            return "redirect:/login";
+        }
+
+        StudentReportCard card = reportCardRepo.findByIdWithFullDetails(cardId).orElse(null);
+        if (card == null
+                || card.getStudent() == null
+                || !Objects.equals(card.getStudent().getId(), user.getId())
+                || !card.isPublished()) {
+            return "redirect:/student/gradebook";
+        }
+
+        String curatorName = (card.getStudyGroup() != null && card.getStudyGroup().getCurator() != null)
+                ? card.getStudyGroup().getCurator().getFullName()
+                : "";
+
+        model.addAttribute("reportCards", List.of(card));
+        model.addAttribute("school", card.getSchool() != null ? card.getSchool() : user.getSchool());
+        model.addAttribute("academicYear", card.getAcademicYear());
+        model.addAttribute("curatorName", curatorName);
+        model.addAttribute("backUrl", "/student/gradebook?cardId=" + card.getId());
+
+        return "report-card-print";
     }
 
     @GetMapping("/schedule")
@@ -188,6 +253,7 @@ public class StudentController {
         model.addAttribute("notificationsCount", unreadNotes.size());
 
         model.addAttribute("studentName", user.getFullName());
+        model.addAttribute("school", user.getSchool());
         model.addAttribute("myGroups", groupRepo.findActiveGroupsByStudentId(user.getId()));
 
         model.addAttribute("today", today);
@@ -222,7 +288,11 @@ public class StudentController {
         if (user == null || !"STUDENT".equals(user.getRole())) return "redirect:/login";
 
         model.addAttribute("studentName", user.getFullName());
+        model.addAttribute("school", user.getSchool());
         model.addAttribute("myGroups", groupRepo.findActiveGroupsByStudentId(user.getId()));
+
+        List<StudentReportCard> publishedReportCards = reportCardRepo.findPublishedByStudentIdWithDetails(user.getId());
+        model.addAttribute("latestPublishedCard", publishedReportCards.isEmpty() ? null : publishedReportCards.get(0));
 
         List<Enrollment> enrollments = enrollmentRepo.findAllForStudent(user.getId());
         model.addAttribute("myEnrollments", enrollments);
@@ -235,33 +305,50 @@ public class StudentController {
                 .orElse(null);
         model.addAttribute("todaySchedule", todaySchedule);
 
+        boolean sortByStatus = "status".equals(sort);
         String sortProperty = switch (sort) {
             case "subject" -> "session.enrollment.subject.name";
             case "teacher" -> "session.enrollment.teacher.fullName";
             case "type" -> "session.lessonType";
-            case "status" -> "isPresent";
+            case "status" -> "session.lessonDate";
             case "grade" -> "grade";
             default -> "session.lessonDate";
         };
 
-        Sort.Direction direction = dir.equalsIgnoreCase("asc") ? Sort.Direction.ASC : Sort.Direction.DESC;
+        Sort.Direction direction = sortByStatus
+                ? Sort.Direction.DESC
+                : (dir.equalsIgnoreCase("asc") ? Sort.Direction.ASC : Sort.Direction.DESC);
         Sort sortObj = Sort.by(direction, sortProperty);
 
         LocalDateTime from = (dateFrom != null && !dateFrom.isEmpty()) ? LocalDate.parse(dateFrom).atStartOfDay() : null;
         LocalDateTime to = (dateTo != null && !dateTo.isEmpty()) ? LocalDate.parse(dateTo).atTime(LocalTime.MAX) : null;
 
-        List<LessonRecord> lessons = recordRepo.findStudentRecordsWithFilters(user.getId(), enrollmentId, type, from, to, sortObj);
+        List<LessonRecord> lessons = new ArrayList<>(
+                recordRepo.findStudentRecordsWithFilters(user.getId(), enrollmentId, type, from, to, sortObj)
+        );
+        if (sortByStatus) {
+            Comparator<LessonRecord> statusComparator = Comparator.comparingInt(this::getStatusSortOrder);
+            if ("desc".equalsIgnoreCase(dir)) {
+                statusComparator = statusComparator.reversed();
+            }
+            lessons.sort(statusComparator);
+        }
         model.addAttribute("lessons", lessons);
 
         if (!lessons.isEmpty()) {
             double avg = lessons.stream().filter(r -> r.getGrade() != null).mapToInt(LessonRecord::getGrade).average().orElse(0.0);
             model.addAttribute("averageGrade", String.format("%.1f", avg));
 
-            long total = lessons.size();
-            long present = lessons.stream().filter(r -> Boolean.TRUE.equals(r.getIsPresent())).count();
-            int attendancePct = (total > 0) ? (int) ((present * 100) / total) : 0;
+            List<LessonRecord> conductedLessons = lessons.stream()
+                    .filter(r -> !isPlannedRecord(r))
+                    .collect(Collectors.toList());
+            long present = conductedLessons.stream().filter(r -> Boolean.TRUE.equals(r.getIsPresent())).count();
+            int attendancePct = !conductedLessons.isEmpty()
+                    ? (int) Math.round((present * 100.0) / conductedLessons.size())
+                    : 0;
+
             model.addAttribute("attendancePct", attendancePct);
-            model.addAttribute("totalLessons", total);
+            model.addAttribute("totalLessons", lessons.size());
 
             String statusColor = "secondary";
             if (avg >= 10) statusColor = "success";
@@ -289,6 +376,17 @@ public class StudentController {
         model.addAttribute("reverseSortDir", dir.equals("asc") ? "desc" : "asc");
 
         return "student-dashboard";
+    }
+
+    private boolean isPlannedRecord(LessonRecord record) {
+        return record != null && record.getSession() != null && record.getSession().isPlanned();
+    }
+
+    private int getStatusSortOrder(LessonRecord record) {
+        if (isPlannedRecord(record)) {
+            return 2; // Заплановано
+        }
+        return Boolean.TRUE.equals(record.getIsPresent()) ? 1 : 3; // 1 = Присутній, 3 = Відсутній
     }
 
     @GetMapping("/notification/read")

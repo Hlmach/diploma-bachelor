@@ -3,6 +3,27 @@
 <body>
 
 <div th:fragment="content">
+    <style>
+        .gb-col-planned {
+            background-color: rgba(13, 202, 240, 0.10) !important;
+            border-left: 1px dashed rgba(13, 202, 240, 0.55) !important;
+            border-right: 1px dashed rgba(13, 202, 240, 0.55) !important;
+        }
+        thead .gb-col-planned {
+            background-color: rgba(13, 202, 240, 0.16) !important;
+        }
+        .gb-row-planned > td {
+            background-color: rgba(13, 202, 240, 0.08) !important;
+        }
+        .gb-legend-swatch {
+            display: inline-block;
+            width: 14px;
+            height: 14px;
+            border-radius: 4px;
+            vertical-align: middle;
+        }
+    </style>
+
     <!-- Зведені картки моніторингу -->
     <div class="row g-3 mb-4">
         <div class="col-md-3">
@@ -133,7 +154,7 @@
                         <th class="ps-4">Клас / Учень</th>
                         <th>Предмет</th>
                         <th>Вчитель</th>
-                        <th class="text-center">КТП / Уроків</th>
+                        <th class="text-center" title="Тем у КТП / Проведено занять / Заплановано колонок">КТП / Уроків</th>
                         <th style="width: 190px;">Заповнення тем</th>
                         <th class="text-center">Оцінок / Підс.</th>
                         <th class="text-center">Останній запис</th>
@@ -168,15 +189,25 @@
                 </div>
 
                 <div class="modal-body px-4 pb-4">
-                    <div class="alert alert-light border small py-2 mb-3">
-                        <i class="fas fa-user-shield text-primary me-1"></i>
-                        Натисніть на будь-яку клітинку оцінки/відвідуваності, щоб виконати адміністративне виправлення із зазначенням офіційної підстави.
+                    <div class="alert alert-light border small py-2 mb-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+                        <div>
+                            <i class="fas fa-user-shield text-primary me-1"></i>
+                            Натисніть на будь-яку клітинку оцінки/відвідуваності, щоб виконати адміністративне виправлення із зазначенням офіційної підстави.
+                        </div>
+                        <div class="d-flex align-items-center gap-3 text-muted">
+                            <span>
+                                <span class="gb-legend-swatch bg-primary bg-opacity-10 border border-primary border-opacity-25 me-1"></span>Підсумкова колонка
+                            </span>
+                            <span>
+                                <span class="gb-legend-swatch gb-col-planned me-1"></span>Заплановане заняття
+                            </span>
+                        </div>
                     </div>
 
                     <h6 class="fw-bold text-dark mb-2">1. Облік відвідуваності та успішності</h6>
                     <div class="table-responsive border rounded-3 mb-4" id="gbModalMatrixContainer"></div>
 
-                    <h6 class="fw-bold text-dark mb-2">2. Зміст проведених занять та домашні завдання</h6>
+                    <h6 class="fw-bold text-dark mb-2">2. Зміст занять та домашні завдання</h6>
                     <div class="table-responsive border rounded-3" id="gbModalSessionsContainer"></div>
                 </div>
             </div>

@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>Табель навчальних досягнень учня</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @page {
+            size: A4 portrait;
+            margin: 14mm 16mm;
+        }
+        body {
+            background: #eef1f5;
+            color: #000;
+            font-family: "Times New Roman", Times, serif;
+            font-size: 12pt;
+        }
+        .no-print-toolbar {
+            background: #fff;
+            border-bottom: 1px solid #dee2e6;
+            padding: 12px 24px;
+            font-family: system-ui, -apple-system, sans-serif;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+        .a4-sheet {
+            width: 210mm;
+            min-height: 285mm;
+            margin: 20px auto;
+            padding: 16mm 18mm;
+            background: #fff;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+        }
+        .report-title {
+            font-size: 16pt;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            text-align: center;
+            margin: 10px 0 6px;
+        }
+        .report-subtitle {
+            text-align: center;
+            font-size: 12pt;
+            margin-bottom: 14px;
+        }
+        .meta-line {
+            margin-bottom: 6px;
+            line-height: 1.4;
+        }
+        .meta-underline {
+            border-bottom: 1px solid #000;
+            display: inline-block;
+            padding: 0 8px;
+            font-weight: 700;
+        }
+        .grades-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 12px;
+            margin-bottom: 14px;
+            font-size: 11pt;
+        }
+        .grades-table th, .grades-table td {
+            border: 1px solid #000;
+            padding: 5px 7px;
+            vertical-align: middle;
+        }
+        .grades-table th {
+            text-align: center;
+            font-weight: 700;
+            background: #f5f5f5;
+        }
+        .col-num {
+            width: 36px;
+            text-align: center;
+        }
+        .col-grade {
+            width: 72px;
+            text-align: center;
+            font-weight: 700;
+        }
+        .summary-block {
+            margin-top: 12px;
+            font-size: 11.5pt;
+            line-height: 1.5;
+        }
+        .signatures-grid {
+            margin-top: 24px;
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 11.5pt;
+        }
+        .signatures-grid td {
+            padding: 8px 4px;
+            vertical-align: bottom;
+        }
+        .sig-line {
+            border-bottom: 1px solid #000;
+            display: inline-block;
+            width: 150px;
+            text-align: center;
+        }
+        @media print {
+            body {
+                background: #fff;
+                margin: 0;
+            }
+            .no-print-toolbar {
+                display: none !important;
+            }
+            .a4-sheet {
+                width: auto;
+                min-height: auto;
+                margin: 0;
+                padding: 0;
+                box-shadow: none;
+                page-break-after: always;
+            }
+            .a4-sheet:last-child {
+                page-break-after: auto;
+            }
+        }
+    </style>
+</head>
+<body>
+
+<div class="no-print-toolbar d-flex justify-content-between align-items-center">
+    <div class="d-flex align-items-center gap-3">
+        <a th:href="${backUrl}" class="btn btn-outline-secondary btn-sm rounded-pill px-3 fw-bold">
+            <i class="fas fa-arrow-left me-1"></i> Назад
+        </a>
+        <span class="fw-bold text-dark">
+            Попередній перегляд табеля (формат А4) — документів: <span th:text="${#lists.size(reportCards)}">1</span>
+        </span>
+    </div>
+    <button type="button" class="btn btn-primary btn-sm rounded-pill px-4 fw-bold" onclick="window.print()">
+        <i class="fas fa-print me-1"></i> Друкувати / Зберегти в PDF
+    </button>
+</div>
+
+<div th:if="${#lists.isEmpty(reportCards)}" class="container py-5 text-center" style="font-family: system-ui, sans-serif;">
+    <div class="alert alert-warning d-inline-block px-4 py-3">
+        Табелі для друку ще не сформовані. Натисніть «Синхронізувати з журналів» у кабінеті класного керівника.
+    </div>
+</div>
+
+<div class="a4-sheet" th:each="card : ${reportCards}"
+     th:with="effSchool=${card.school != null ? card.school : school},
+              effYear=${card.academicYear != null ? card.academicYear : academicYear},
+              effCurator=${curatorName != null && !curatorName.isBlank() ? curatorName : (card.studyGroup != null && card.studyGroup.curator != null ? card.studyGroup.curator.fullName : '')}">
+    <div class="text-center fw-bold" style="font-size: 13pt;"
+         th:text="${effSchool != null ? effSchool.name : 'Заклад загальної середньої освіти'}">
+        Назва закладу освіти
+    </div>
+    <div class="text-center small" th:if="${effSchool != null && effSchool.city != null}" th:text="${effSchool.city}">
+        Населений пункт
+    </div>
+
+    <div class="report-title">ТАБЕЛЬ НАВЧАЛЬНИХ ДОСЯГНЕНЬ УЧНЯ (УЧЕНИЦІ)</div>
+    <div class="report-subtitle">
+        за <span class="fw-bold" th:text="${effYear != null ? effYear.name : ''}">2026-2027</span> навчальний рік
+        (<span th:text="${card.periodDisplayName}">Річний табель</span>)
+    </div>
+
+    <div class="meta-line">
+        Учня (учениці) <span class="meta-underline" th:text="${card.studyGroup != null ? card.studyGroup.name : ''}">5-А</span> класу
+    </div>
+    <div class="meta-line">
+        Прізвище, ім'я, по батькові:
+        <span class="meta-underline" style="min-width: 340px;" th:text="${card.student != null ? card.student.fullName : ''}">ПІБ учня</span>
+    </div>
+
+    <table class="grades-table">
+        <thead>
+            <tr>
+                <th rowspan="2" class="col-num">№ з/п</th>
+                <th rowspan="2">Назва навчального предмета</th>
+                <th colspan="4">Оцінка за період навчання</th>
+                <th rowspan="2" class="col-grade">Підсумкова</th>
+            </tr>
+            <tr>
+                <th class="col-grade">І семестр</th>
+                <th class="col-grade">ІІ семестр</th>
+                <th class="col-grade">Річна</th>
+                <th class="col-grade">Скориг.</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr th:each="item, idx : ${card.items}">
+                <td class="col-num" th:text="${idx.count}">1</td>
+                <td th:text="${item.subjectName}">Математика</td>
+                <td class="col-grade" th:text="${item.term1Grade != null && !item.term1Grade.isBlank() ? item.term1Grade : '—'}">—</td>
+                <td class="col-grade" th:text="${item.term2Grade != null && !item.term2Grade.isBlank() ? item.term2Grade : '—'}">—</td>
+                <td class="col-grade" th:text="${item.annualGrade != null && !item.annualGrade.isBlank() ? item.annualGrade : '—'}">—</td>
+                <td class="col-grade" th:text="${item.adjustedGrade != null && !item.adjustedGrade.isBlank() ? item.adjustedGrade : '—'}">—</td>
+                <td class="col-grade" th:text="${item.getEffectiveDisplayGrade(card.periodType) != null && !item.getEffectiveDisplayGrade(card.periodType).isBlank() ? item.getEffectiveDisplayGrade(card.periodType) : '—'}">—</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <div class="summary-block">
+        <div>
+            Середній бал навчальних досягнень:
+            <strong th:text="${card.numericAverageDisplay}">—</strong>
+        </div>
+        <div>
+            Пропущено навчальних занять (уроків): усього
+            <span class="meta-underline" style="min-width: 48px; text-align: center;" th:text="${card.missedTotal}">0</span>,
+            у тому числі через хворобу
+            <span class="meta-underline" style="min-width: 48px; text-align: center;" th:text="${card.missedIllness}">0</span>.
+        </div>
+        <div class="mt-2">
+            Рішення педагогічної ради:
+            <span class="meta-underline" style="min-width: 340px;"
+                  th:text="${card.councilDecision != null && !card.councilDecision.isBlank() ? card.councilDecision : '—'}">—</span>
+        </div>
+        <div class="mt-1">
+            Протокол засідання педагогічної ради №
+            <span class="meta-underline" style="min-width: 60px; text-align: center;"
+                  th:text="${card.protocolNumber != null && !card.protocolNumber.isBlank() ? card.protocolNumber : '___'}">___</span>
+            від
+            <span class="meta-underline" style="min-width: 110px; text-align: center;"
+                  th:text="${card.protocolDate != null ? #temporals.format(card.protocolDate, 'dd.MM.yyyy') : '___.___.20__'}">___.___.20__</span> р.
+        </div>
+    </div>
+
+    <table class="signatures-grid">
+        <tr>
+            <td style="width: 48%;">Директор закладу освіти</td>
+            <td style="width: 26%;"><span class="sig-line"></span></td>
+            <td style="width: 26%;"><span class="sig-line"></span></td>
+        </tr>
+        <tr>
+            <td class="small text-muted pt-0">М.П.</td>
+            <td class="small text-muted text-center pt-0">(підпис)</td>
+            <td class="small text-muted text-center pt-0">(ініціали, прізвище)</td>
+        </tr>
+        <tr>
+            <td>Класний керівник</td>
+            <td><span class="sig-line"></span></td>
+            <td><span class="sig-line" th:text="${effCurator}"></span></td>
+        </tr>
+        <tr>
+            <td></td>
+            <td class="small text-muted text-center pt-0">(підпис)</td>
+            <td class="small text-muted text-center pt-0">(ініціали, прізвище)</td>
+        </tr>
+        <tr>
+            <td>З табелем ознайомлені (батьки / законні представники)</td>
+            <td><span class="sig-line"></span></td>
+            <td><span class="sig-line"></span></td>
+        </tr>
+    </table>
+</div>
+
+</body>
+</html>

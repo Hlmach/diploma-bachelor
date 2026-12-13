@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<th:block th:fragment="sidebar(activePage, enrollmentId)">
+    <div class="tw-sidebar-backdrop" id="twSidebarBackdrop" onclick="toggleTeacherSidebar()"></div>
+    <aside class="tw-sidebar" id="twSidebar"
+           th:with="curatorLbl=${school != null && school.curatorLabel != null ? school.curatorLabel : 'Куратор'}">
+        <div class="tw-sidebar-brand d-flex align-items-center gap-3">
+            <div class="tw-brand-icon">
+                <i class="fas fa-chalkboard-teacher"></i>
+            </div>
+            <div class="min-w-0">
+                <div class="fw-bold text-white text-truncate" style="font-size: 0.94rem;"
+                     th:text="${school != null ? (school.shortName != null ? school.shortName : school.name) : 'Навчальний заклад'}">Заклад</div>
+                <div class="text-secondary small text-truncate" style="font-size: 0.74rem;">Кабінет викладача</div>
+            </div>
+        </div>
+
+        <nav class="tw-sidebar-nav">
+            <div class="tw-nav-label">Робоче місце</div>
+            <a th:href="@{/teacher/dashboard(enrollmentId=${enrollmentId})}"
+               class="tw-nav-link" th:classappend="${activePage == 'dashboard' ? 'active' : ''}">
+                <span class="tw-nav-link-left">
+                    <i class="fas fa-list-ul"></i>
+                    <span>Журнал занять</span>
+                </span>
+            </a>
+            <a th:href="@{/teacher/gradebook(enrollmentId=${enrollmentId})}"
+               class="tw-nav-link" th:classappend="${activePage == 'gradebook' ? 'active' : ''}">
+                <span class="tw-nav-link-left">
+                    <i class="fas fa-table"></i>
+                    <span>Матриця журналу</span>
+                </span>
+            </a>
+            <a th:if="${enrollmentId != null}"
+               th:href="@{/teacher/curriculum(enrollmentId=${enrollmentId})}"
+               class="tw-nav-link" th:classappend="${activePage == 'curriculum' ? 'active' : ''}">
+                <span class="tw-nav-link-left">
+                    <i class="fas fa-tasks"></i>
+                    <span>КТП / Планування</span>
+                </span>
+            </a>
+            <a th:href="@{/teacher/schedule}"
+               class="tw-nav-link" th:classappend="${activePage == 'schedule' ? 'active' : ''}">
+                <span class="tw-nav-link-left">
+                    <i class="fas fa-calendar-alt"></i>
+                    <span>Мій розклад</span>
+                </span>
+            </a>
+
+            <th:block th:if="${curatedGroups != null && !#lists.isEmpty(curatedGroups)}">
+                <div class="tw-nav-label" th:text="${curatorLbl}">Класне керівництво</div>
+                <a th:href="@{/teacher/curator}"
+                   class="tw-nav-link" th:classappend="${activePage == 'curator' ? 'active' : ''}">
+                    <span class="tw-nav-link-left">
+                        <i class="fas fa-user-tie"></i>
+                        <span class="text-truncate" th:text="'Клас ' + ${#strings.listJoin(curatedGroups.![name], ', ')}">Клас 1-А</span>
+                    </span>
+                </a>
+                <a th:each="cg : ${curatedGroups}"
+                   th:href="@{/teacher/curator(groupId=${cg.id}, tab='cards')}"
+                   class="tw-nav-link">
+                    <span class="tw-nav-link-left">
+                        <i class="fas fa-file-signature"></i>
+                        <span class="text-truncate" th:text="'Табелі ' + ${cg.name}">Табелі 1-А</span>
+                    </span>
+                </a>
+            </th:block>
+        </nav>
+
+        <div class="tw-sidebar-footer">
+            <div class="d-flex align-items-center justify-content-between gap-2">
+                <div class="d-flex align-items-center gap-2 min-w-0">
+                    <div class="tw-avatar"
+                         th:text="${teacherName != null && !#strings.isEmpty(teacherName) ? #strings.substring(teacherName, 0, 1) : 'В'}">В</div>
+                    <div class="min-w-0">
+                        <div class="text-white fw-semibold text-truncate" style="font-size: 0.82rem;" th:text="${teacherName}">ПІБ Вчителя</div>
+                        <div class="text-secondary" style="font-size: 0.7rem;">Викладач</div>
+                    </div>
+                </div>
+                <a th:href="@{/logout}" class="btn btn-sm btn-outline-light border-secondary rounded-3 px-2" title="Вийти із системи">
+                    <i class="fas fa-sign-out-alt"></i>
+                </a>
+            </div>
+        </div>
+    </aside>
+</th:block>
+</body>
+</html>

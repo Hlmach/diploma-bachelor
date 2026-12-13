@@ -3,6 +3,7 @@ package com.musicschool.diary.entity;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 import jakarta.persistence.CascadeType;
@@ -15,11 +16,16 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 
 @Entity
 @Table(name = "lesson_sessions")
 public class LessonSession {
+
+    public static final String STATUS_PLANNED = "PLANNED";
+    public static final String STATUS_CONDUCTED = "CONDUCTED";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -41,6 +47,9 @@ public class LessonSession {
     @Column
     private String homework;
 
+    @Column(name = "status", nullable = false, length = 20)
+    private String status = STATUS_CONDUCTED;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt = LocalDateTime.now();
 
@@ -54,9 +63,25 @@ public class LessonSession {
     public LessonSession() {
     }
 
+    @PrePersist
+    @PreUpdate
+    protected void ensureNormalizedStatus() {
+        if (status == null || status.isBlank()) {
+            status = STATUS_CONDUCTED;
+        } else {
+            String normalized = status.trim().toUpperCase(Locale.ROOT);
+            status = STATUS_PLANNED.equals(normalized) ? STATUS_PLANNED : STATUS_CONDUCTED;
+        }
+    }
+
     public void addRecord(LessonRecord record) {
         records.add(record);
         record.setSession(this);
+    }
+
+    public void removeRecord(LessonRecord record) {
+        records.remove(record);
+        record.setSession(null);
     }
 
     public Integer getId() {
@@ -105,6 +130,35 @@ public class LessonSession {
 
     public void setHomework(String homework) {
         this.homework = homework;
+    }
+
+    public String getStatus() {
+        return (status != null && !status.isBlank()) ? status : STATUS_CONDUCTED;
+    }
+
+    public void setStatus(String status) {
+        if (status == null || status.isBlank()) {
+            this.status = STATUS_CONDUCTED;
+        } else {
+            String normalized = status.trim().toUpperCase(Locale.ROOT);
+            this.status = STATUS_PLANNED.equals(normalized) ? STATUS_PLANNED : STATUS_CONDUCTED;
+        }
+    }
+
+    public boolean isPlanned() {
+        return STATUS_PLANNED.equalsIgnoreCase(getStatus());
+    }
+
+    public boolean isConducted() {
+        return !isPlanned();
+    }
+
+    public void markConducted() {
+        this.status = STATUS_CONDUCTED;
+    }
+
+    public void markPlanned() {
+        this.status = STATUS_PLANNED;
     }
 
     public LocalDateTime getCreatedAt() {

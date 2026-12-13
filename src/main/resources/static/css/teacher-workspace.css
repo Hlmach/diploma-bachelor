@@ -1,0 +1,380 @@
+:root {
+    --tw-sidebar-width: 264px;
+    --tw-sidebar-bg: #0f172a;
+    --tw-sidebar-hover: #1e293b;
+    --tw-sidebar-active: #4f46e5;
+    --tw-surface-bg: #f8fafc;
+    --tw-card-bg: #ffffff;
+    --tw-border: #e2e8f0;
+    --tw-text-main: #0f172a;
+    --tw-text-muted: #64748b;
+    --tw-accent: #4f46e5;
+    --tw-accent-soft: #eef2ff;
+}
+
+body.teacher-workspace-body {
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: var(--tw-surface-bg);
+    color: var(--tw-text-main);
+    margin: 0;
+    overflow-x: hidden;
+}
+
+.tabular-nums {
+    font-variant-numeric: tabular-nums;
+}
+
+/* App Shell */
+.tw-shell {
+    display: flex;
+    min-height: 100vh;
+}
+
+.tw-sidebar {
+    width: var(--tw-sidebar-width);
+    background-color: var(--tw-sidebar-bg);
+    color: #e2e8f0;
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 1040;
+    display: flex;
+    flex-direction: column;
+    transition: transform 0.25s ease;
+    border-right: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.tw-sidebar-brand {
+    padding: 1.25rem 1.2rem;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.tw-brand-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #4f46e5, #6366f1);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #ffffff;
+    font-size: 1rem;
+    flex-shrink: 0;
+}
+
+.tw-sidebar-nav {
+    flex: 1;
+    overflow-y: auto;
+    padding: 0.9rem 0.8rem;
+}
+
+.tw-nav-label {
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #64748b;
+    padding: 0.75rem 0.75rem 0.35rem;
+}
+
+.tw-nav-link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.62rem 0.85rem;
+    margin-bottom: 0.2rem;
+    border-radius: 10px;
+    color: #cbd5e1;
+    text-decoration: none;
+    font-size: 0.875rem;
+    font-weight: 500;
+    transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.tw-nav-link:hover {
+    background-color: var(--tw-sidebar-hover);
+    color: #ffffff;
+}
+
+.tw-nav-link.active {
+    background-color: var(--tw-sidebar-active);
+    color: #ffffff;
+    font-weight: 600;
+    box-shadow: 0 4px 12px rgba(79, 70, 229, 0.35);
+}
+
+.tw-nav-link-left {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    min-width: 0;
+}
+
+.tw-nav-link-left i {
+    width: 18px;
+    text-align: center;
+    font-size: 0.92rem;
+    opacity: 0.9;
+}
+
+.tw-nav-badge {
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 0.15rem 0.5rem;
+    border-radius: 999px;
+    background-color: rgba(255, 255, 255, 0.12);
+    color: #e2e8f0;
+}
+
+.tw-sidebar-footer {
+    padding: 0.95rem 1.1rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    background-color: rgba(15, 23, 42, 0.65);
+}
+
+.tw-avatar {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background-color: rgba(99, 102, 241, 0.25);
+    color: #ffffff;
+    font-weight: 700;
+    font-size: 0.85rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.tw-main {
+    flex: 1;
+    margin-left: var(--tw-sidebar-width);
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.tw-topbar {
+    background-color: rgba(255, 255, 255, 0.92);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--tw-border);
+    padding: 0.85rem 1.75rem;
+    position: sticky;
+    top: 0;
+    z-index: 1020;
+}
+
+.tw-content {
+    padding: 1.5rem 1.75rem 3rem;
+    max-width: 1440px;
+    width: 100%;
+    margin: 0 auto;
+}
+
+/* Cards & Workspace Controls */
+.tw-card {
+    background-color: var(--tw-card-bg);
+    border: 1px solid var(--tw-border);
+    border-radius: 16px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
+}
+
+.tw-card-header {
+    padding: 1rem 1.35rem;
+    border-bottom: 1px solid var(--tw-border);
+    background-color: #ffffff;
+    border-radius: 16px 16px 0 0;
+}
+
+.tw-course-select {
+    background-color: #f8fafc;
+    border: 1.5px solid #cbd5e1;
+    border-radius: 12px;
+    font-weight: 700;
+    color: var(--tw-text-main);
+    padding: 0.65rem 2.25rem 0.65rem 0.95rem;
+    font-size: 0.98rem;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    cursor: pointer;
+}
+
+.tw-course-select:focus {
+    border-color: var(--tw-accent);
+    box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.14);
+    background-color: #ffffff;
+}
+
+.tw-kpi-card {
+    background-color: #ffffff;
+    border: 1px solid var(--tw-border);
+    border-radius: 14px;
+    padding: 1rem 1.15rem;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+}
+
+.tw-kpi-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.95rem;
+    flex-shrink: 0;
+}
+
+/* Today Schedule Strip */
+.tw-schedule-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+    gap: 0.75rem;
+}
+
+.tw-slot-link {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 0.85rem 1rem;
+    border-radius: 12px;
+    border: 1px solid var(--tw-border);
+    background-color: #f8fafc;
+    text-decoration: none;
+    color: inherit;
+    transition: all 0.16s ease;
+    height: 100%;
+}
+
+.tw-slot-link:hover {
+    background-color: #ffffff;
+    border-color: #94a3b8;
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
+}
+
+.tw-slot-link.is-active {
+    background-color: var(--tw-accent-soft);
+    border-color: var(--tw-accent);
+    box-shadow: inset 3px 0 0 var(--tw-accent);
+}
+
+.tw-slot-link.is-substitute {
+    background-color: #fffbeb;
+    border-color: #fcd34d;
+    box-shadow: inset 3px 0 0 #d97706;
+}
+
+.tw-slot-link.is-replaced {
+    opacity: 0.72;
+    background-color: #f1f5f9;
+}
+
+/* Filter Bar & Tables */
+.tw-filter-bar {
+    background-color: #f8fafc;
+    border-bottom: 1px solid var(--tw-border);
+    padding: 0.85rem 1.35rem;
+}
+
+.tw-input-sm {
+    background-color: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    font-size: 0.85rem;
+    height: 38px;
+}
+
+.tw-input-sm:focus {
+    border-color: var(--tw-accent);
+    box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12);
+}
+
+.tw-table thead th {
+    background-color: #f8fafc;
+    color: var(--tw-text-muted);
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    padding: 0.8rem 1rem;
+    border-bottom: 1px solid var(--tw-border);
+    white-space: nowrap;
+}
+
+.tw-table tbody td {
+    padding: 0.85rem 1rem;
+    border-bottom: 1px solid #f1f5f9;
+    font-size: 0.88rem;
+    vertical-align: middle;
+}
+
+.tw-table tbody tr:last-child td {
+    border-bottom: none;
+}
+
+.tw-table tbody tr:hover {
+    background-color: #f8fafc;
+}
+
+.tw-grade-pill {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: 0.88rem;
+}
+
+.tw-action-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+}
+
+/* Alerts & Banners */
+.tw-banner-warning {
+    background-color: #fffbeb;
+    border: 1px solid #fde68a;
+    border-left: 4px solid #d97706;
+    border-radius: 12px;
+    padding: 0.8rem 1.1rem;
+}
+
+/* Mobile Sidebar */
+.tw-sidebar-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.45);
+    z-index: 1035;
+}
+
+@media (max-width: 991.98px) {
+    .tw-sidebar {
+        transform: translateX(-100%);
+    }
+    .tw-sidebar.open {
+        transform: translateX(0);
+    }
+    .tw-sidebar-backdrop.show {
+        display: block;
+    }
+    .tw-main {
+        margin-left: 0;
+    }
+    .tw-topbar {
+        padding: 0.75rem 1rem;
+    }
+    .tw-content {
+        padding: 1rem 1rem 2.5rem;
+    }
+}

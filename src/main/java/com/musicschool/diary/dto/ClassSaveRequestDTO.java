@@ -71,4 +71,14 @@ public class ClassSaveRequestDTO {
     public void setStudents(List<ClassStudentItemDTO> students) {
         this.students = students != null ? students : new ArrayList<>();
     }
+
+    private Integer shiftId;
+
+    public Integer getShiftId() {
+        return shiftId;
+    }
+
+    public void setShiftId(Integer shiftId) {
+        this.shiftId = shiftId;
+    }
 }

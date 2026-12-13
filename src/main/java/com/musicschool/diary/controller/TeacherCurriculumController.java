@@ -38,6 +38,7 @@ import com.musicschool.diary.entity.Enrollment;
 import com.musicschool.diary.entity.LessonSession;
 import com.musicschool.diary.entity.School;
 import com.musicschool.diary.entity.SchoolLessonType;
+import com.musicschool.diary.entity.StudyGroup;
 import com.musicschool.diary.entity.User;
 import com.musicschool.diary.repository.AcademicYearRepository;
 import com.musicschool.diary.repository.CurriculumPlanItemRepository;
@@ -58,6 +59,9 @@ public class TeacherCurriculumController {
             .thenComparing(en -> en.getSubject() != null && en.getSubject().getName() != null
                     ? en.getSubject().getName()
                     : "", String.CASE_INSENSITIVE_ORDER);
+
+    private static final Comparator<StudyGroup> GROUP_COMPARATOR = Comparator
+            .comparing(StudyGroup::getName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER));
 
     private final EnrollmentRepository enrollmentRepo;
     private final AcademicYearRepository academicYearRepo;
@@ -88,6 +92,15 @@ public class TeacherCurriculumController {
                 && enrollment.getTeacher() != null
                 && teacher != null
                 && Objects.equals(enrollment.getTeacher().getId(), teacher.getId());
+    }
+
+    private List<StudyGroup> getCuratedGroups(User teacher) {
+        if (teacher == null || teacher.getId() == null) {
+            return Collections.emptyList();
+        }
+        List<StudyGroup> groups = new ArrayList<>(groupRepo.findByCuratorIdAndIsActiveTrue(teacher.getId()));
+        groups.sort(GROUP_COMPARATOR);
+        return groups;
     }
 
     private List<SchoolLessonType> getSchoolLessonTypes(School school) {
@@ -149,8 +162,9 @@ public class TeacherCurriculumController {
             return "redirect:/login";
         }
 
+        List<StudyGroup> curatedGroups = getCuratedGroups(user);
         model.addAttribute("teacherName", user.getFullName());
-        model.addAttribute("curatedGroups", groupRepo.findByCuratorIdAndIsActiveTrue(user.getId()));
+        model.addAttribute("curatedGroups", curatedGroups);
 
         List<Enrollment> ownEnrollments = new ArrayList<>(enrollmentRepo.findByTeacherId(user.getId()));
         ownEnrollments.sort(ENROLLMENT_COMPARATOR);
@@ -169,7 +183,11 @@ public class TeacherCurriculumController {
 
         School school = (selectedEnrollment != null && selectedEnrollment.getSchool() != null)
                 ? selectedEnrollment.getSchool()
-                : (!ownEnrollments.isEmpty() ? ownEnrollments.get(0).getSchool() : user.getSchool());
+                : (!ownEnrollments.isEmpty() && ownEnrollments.get(0).getSchool() != null
+                        ? ownEnrollments.get(0).getSchool()
+                        : (!curatedGroups.isEmpty() && curatedGroups.get(0).getSchool() != null
+                                ? curatedGroups.get(0).getSchool()
+                                : user.getSchool()));
 
         AcademicYear activeYear = (school != null && school.getId() != null)
                 ? academicYearRepo.findActiveWithTerms(school.getId()).orElse(null)

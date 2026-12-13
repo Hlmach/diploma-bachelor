@@ -20,6 +20,7 @@ import com.musicschool.diary.dto.ClassSubjectItemDTO;
 import com.musicschool.diary.dto.SubgroupSplitRequestDTO;
 import com.musicschool.diary.entity.Enrollment;
 import com.musicschool.diary.entity.School;
+import com.musicschool.diary.entity.SchoolShift;
 import com.musicschool.diary.entity.StudyGroup;
 import com.musicschool.diary.entity.StudyGroupStudent;
 import com.musicschool.diary.entity.StudyMode;
@@ -27,6 +28,7 @@ import com.musicschool.diary.entity.Subject;
 import com.musicschool.diary.entity.User;
 import com.musicschool.diary.repository.EnrollmentRepository;
 import com.musicschool.diary.repository.LessonSessionRepository;
+import com.musicschool.diary.repository.SchoolShiftRepository;
 import com.musicschool.diary.repository.StudyGroupRepository;
 import com.musicschool.diary.repository.StudyGroupStudentRepository;
 import com.musicschool.diary.repository.SubjectRepository;
@@ -41,19 +43,25 @@ public class ClassManagementService {
     private final LessonSessionRepository lessonSessionRepository;
     private final SubjectRepository subjectRepository;
     private final UserRepository userRepository;
+    private final SchoolShiftRepository shiftRepository;
+    private final SchoolSettingsService settingsService;
 
     public ClassManagementService(StudyGroupRepository studyGroupRepository,
                                   StudyGroupStudentRepository groupStudentRepository,
                                   EnrollmentRepository enrollmentRepository,
                                   LessonSessionRepository lessonSessionRepository,
                                   SubjectRepository subjectRepository,
-                                  UserRepository userRepository) {
+                                  UserRepository userRepository,
+                                  SchoolShiftRepository shiftRepository,
+                                  SchoolSettingsService settingsService) {
         this.studyGroupRepository = studyGroupRepository;
         this.groupStudentRepository = groupStudentRepository;
         this.enrollmentRepository = enrollmentRepository;
         this.lessonSessionRepository = lessonSessionRepository;
         this.subjectRepository = subjectRepository;
         this.userRepository = userRepository;
+        this.shiftRepository = shiftRepository;
+        this.settingsService = settingsService;
     }
 
     @Transactional
@@ -94,7 +102,24 @@ public class ClassManagementService {
             group.setCurator(null);
         }
 
+        SchoolShift targetShift;
+        if (request.getShiftId() != null) {
+            targetShift = shiftRepository.findByIdAndSchoolId(request.getShiftId(), school.getId())
+                    .orElseThrow(() -> new IllegalArgumentException("Обрану навчальну зміну не знайдено."));
+        } else {
+            targetShift = settingsService.getOrCreateDefaultShift(school);
+        }
+        group.setShift(targetShift);
+
         group = studyGroupRepository.save(group);
+
+        if (group.getId() != null) {
+            List<StudyGroup> childSubgroups = studyGroupRepository.findByParentGroupIdOrderByNameAsc(group.getId());
+            for (StudyGroup sub : childSubgroups) {
+                sub.setShift(targetShift);
+                studyGroupRepository.save(sub);
+            }
+        }
 
         Set<Integer> onsiteStudentIds = updateGroupStudents(group, request.getStudents());
 
@@ -350,14 +375,12 @@ public class ClassManagementService {
         Map<Integer, User> onsiteUserMap = parentGroup.getOnsiteStudents().stream()
                 .collect(Collectors.toMap(User::getId, u -> u));
 
-        // Визначаємо порядковий номер у журналі
         int journalOrder = (request.getJournalOrder() != null && request.getJournalOrder() > 0)
                 ? request.getJournalOrder()
                 : enrollmentRepository.findByStudyGroupIdAndSubjectId(parentGroup.getId(), subject.getId())
                         .map(Enrollment::getJournalOrder)
                         .orElse(100);
 
-        // Якщо існує загальнокласне призначення без проведених уроків — замінюємо його підгрупами
         enrollmentRepository.findByStudyGroupIdAndSubjectId(parentGroup.getId(), subject.getId())
                 .ifPresent(wholeClassEnrollment -> {
                     if (lessonSessionRepository.existsByEnrollmentId(wholeClassEnrollment.getId())) {
@@ -392,6 +415,8 @@ public class ClassManagementService {
                 subgroup.setAcademicYear(parentGroup.getAcademicYear());
                 subgroup.setIsActive(true);
             }
+
+            subgroup.setShift(parentGroup.getShift());
 
             String defaultSubName = parentGroup.getName() + " — " + subject.getName() + " (Підгрупа " + subNumber + ")";
             subgroup.setName((item.getName() == null || item.getName().isBlank())
@@ -439,7 +464,6 @@ public class ClassManagementService {
             enrollmentRepository.save(subEnrollment);
         }
 
-        // Видаляємо зайві підгрупи, якщо кількість підгруп зменшилася
         for (Enrollment oldSubEn : existingSubgroupEnrollments) {
             StudyGroup oldSub = oldSubEn.getStudyGroup();
             if (oldSub != null && !keptSubgroupIds.contains(oldSub.getId())) {
@@ -507,8 +531,9 @@ public class ClassManagementService {
         dto.setGroupType(group.getGroupType());
         dto.setAcademicYear(group.getAcademicYear());
         dto.setCuratorId(group.getCurator() != null ? group.getCurator().getId() : null);
+        dto.setShiftId(group.getShift() != null ? group.getShift().getId() : null);
+        dto.setShiftName(group.getShift() != null ? group.getShift().getName() : null);
 
-        // Учні класу з формою навчання
         List<StudyGroupStudent> links = groupStudentRepository
                 .findByStudyGroupIdOrderByJournalIndexAscIdAsc(group.getId());
         for (StudyGroupStudent link : links) {
@@ -520,7 +545,6 @@ public class ClassManagementService {
             dto.getStudents().add(stDto);
         }
 
-        // Підгрупи за предметами
         Map<Integer, List<Enrollment>> subgroupEnrollments = getSubgroupEnrollmentsBySubject(group.getId());
         for (Map.Entry<Integer, List<Enrollment>> entry : subgroupEnrollments.entrySet()) {
             List<SubgroupSplitRequestDTO.SubgroupItemDTO> subDtos = new ArrayList<>();
@@ -536,7 +560,6 @@ public class ClassManagementService {
             dto.getSubgroupsBySubject().put(entry.getKey(), subDtos);
         }
 
-        // Дисципліни класу (загальнокласні + поділені на підгрупи), відсортовані за journalOrder
         Map<Integer, ClassSubjectItemDTO> subjectMap = new LinkedHashMap<>();
 
         List<Enrollment> wholeClassEnrollments = enrollmentRepository

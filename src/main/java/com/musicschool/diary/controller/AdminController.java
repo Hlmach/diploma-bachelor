@@ -50,6 +50,7 @@ import com.musicschool.diary.entity.ScheduleSlot;
 import com.musicschool.diary.entity.School;
 import com.musicschool.diary.entity.SchoolGroupType;
 import com.musicschool.diary.entity.SchoolLessonType;
+import com.musicschool.diary.entity.SchoolShift;
 import com.musicschool.diary.entity.SchoolType;
 import com.musicschool.diary.entity.StudyGroup;
 import com.musicschool.diary.entity.Subject;
@@ -67,6 +68,7 @@ import com.musicschool.diary.repository.SchoolBellRepository;
 import com.musicschool.diary.repository.SchoolGroupTypeRepository;
 import com.musicschool.diary.repository.SchoolLessonTypeRepository;
 import com.musicschool.diary.repository.SchoolRepository;
+import com.musicschool.diary.repository.SchoolShiftRepository;
 import com.musicschool.diary.repository.StudyGroupRepository;
 import com.musicschool.diary.repository.SubjectRepository;
 import com.musicschool.diary.repository.TeacherSubstitutionRepository;
@@ -102,6 +104,7 @@ public class AdminController {
     private final SchoolLessonTypeRepository lessonTypeRepository;
     private final SchoolGroupTypeRepository groupTypeRepository;
     private final SchoolBellRepository schoolBellRepository;
+    private final SchoolShiftRepository schoolShiftRepository;
     private final SchoolSettingsService settingsService;
     private final ClassManagementService classManagementService;
     private final AcademicCalendarService academicCalendarService;
@@ -123,6 +126,7 @@ public class AdminController {
                            SchoolLessonTypeRepository lessonTypeRepository,
                            SchoolGroupTypeRepository groupTypeRepository,
                            SchoolBellRepository schoolBellRepository,
+                           SchoolShiftRepository schoolShiftRepository,
                            SchoolSettingsService settingsService,
                            ClassManagementService classManagementService,
                            AcademicCalendarService academicCalendarService,
@@ -143,6 +147,7 @@ public class AdminController {
         this.lessonTypeRepository = lessonTypeRepository;
         this.groupTypeRepository = groupTypeRepository;
         this.schoolBellRepository = schoolBellRepository;
+        this.schoolShiftRepository = schoolShiftRepository;
         this.settingsService = settingsService;
         this.classManagementService = classManagementService;
         this.academicCalendarService = academicCalendarService;
@@ -374,6 +379,15 @@ public class AdminController {
         } else {
             rabbitTemplate.convertAndSend("admin-audit-queue", message);
         }
+    }
+
+    private List<SchoolShift> getOrInitSchoolShifts(School school) {
+        List<SchoolShift> shifts = schoolShiftRepository.findBySchoolIdOrderBySortOrderAscIdAsc(school.getId());
+        if (shifts.isEmpty()) {
+            settingsService.getOrCreateDefaultShift(school);
+            shifts = schoolShiftRepository.findBySchoolIdOrderBySortOrderAscIdAsc(school.getId());
+        }
+        return shifts;
     }
 
     private boolean hasTimeOverlap(LocalTime startA, LocalTime endA, LocalTime startB, LocalTime endB) {
@@ -660,7 +674,7 @@ public class AdminController {
             case "performance" -> loadPerformanceTab(school, perfSearch, perfSort, perfDir, model);
             case "gradebooks" -> loadGradebooksTab(school, gbSearch, gbGroupId, gbTeacherId, gbSubjectId, gbTermId, model);
             case "users" -> loadUsersTab(school.getId(), roleFilter, userSearch, sort, dir, model);
-            case "groups" -> loadGroupsTab(school.getId(), model);
+            case "groups" -> loadGroupsTab(school, model);
             case "enrollments" -> loadEnrollmentsTab(school.getId(), enSearch, enStudentId, enGroupId, enTeacherId, enSubjectId, enSort, enDir, model);
             case "schedule" -> loadScheduleTab(school, today, scheduleDate, model);
             case "substitutions" -> loadSubstitutionsTab(school.getId(), model);
@@ -1393,7 +1407,8 @@ public class AdminController {
         model.addAttribute("allTeachers", userRepository.findBySchoolIdAndRole(schoolId, "TEACHER"));
     }
 
-    private void loadGroupsTab(Integer schoolId, Model model) {
+    private void loadGroupsTab(School school, Model model) {
+        Integer schoolId = school.getId();
         List<SchoolGroupType> allGroupTypes = getSortedGroupTypes(schoolId);
         Map<String, SchoolGroupType> groupTypeMap = allGroupTypes.stream()
                 .collect(Collectors.toMap(SchoolGroupType::getCode, gt -> gt, (a, b) -> a));
@@ -1404,6 +1419,7 @@ public class AdminController {
         model.addAttribute("allTeachers", userRepository.findBySchoolIdAndRole(schoolId, "TEACHER"));
         model.addAttribute("allStudents", userRepository.findBySchoolIdAndRole(schoolId, "STUDENT"));
         model.addAttribute("subjects", subjectRepository.findBySchoolIdOrderByNameAsc(schoolId));
+        model.addAttribute("schoolShifts", getOrInitSchoolShifts(school));
     }
 
     private void loadEnrollmentsTab(Integer schoolId, String enSearch, Integer enStudentId, Integer enGroupId,
@@ -1489,6 +1505,7 @@ public class AdminController {
         model.addAttribute("enrollments", allEnrollments);
         model.addAttribute("allEnrollmentsList", allEnrollments);
         model.addAttribute("enrollmentSlotCountMap", enrollmentSlotCountMap);
+        model.addAttribute("schoolShifts", getOrInitSchoolShifts(school));
         model.addAttribute("schoolBells", schoolBellRepository.findBySchoolIdOrderByLessonNumberAsc(schoolId));
 
         model.addAttribute("selectedScheduleDate", targetDate);
@@ -1549,6 +1566,7 @@ public class AdminController {
         }
 
         model.addAttribute("schoolTypes", SchoolType.values());
+        model.addAttribute("schoolShifts", getOrInitSchoolShifts(school));
         model.addAttribute("schoolBells", schoolBellRepository.findBySchoolIdOrderByLessonNumberAsc(schoolId));
         model.addAttribute("allLessonTypes", getSortedLessonTypes(schoolId));
         model.addAttribute("allGroupTypes", getSortedGroupTypes(schoolId));
@@ -1772,9 +1790,56 @@ public class AdminController {
         return "redirect:/admin/dashboard?activeTab=settings&saved=semester_sync";
     }
 
+    // ==================== ЗМІНИ НАВЧАННЯ ТА РОЗКЛАД ДЗВІНКІВ ====================
+
+    @PostMapping("/settings/shifts/save")
+    @Transactional
+    public String saveSchoolShift(@RequestParam(required = false) Integer id,
+                                  @RequestParam String name,
+                                  @RequestParam(required = false) Integer sortOrder,
+                                  @RequestParam(value = "isDefault", defaultValue = "false") Boolean isDefault,
+                                  HttpSession session) {
+        User admin = (User) session.getAttribute("user");
+        if (admin == null || !"ADMIN".equals(admin.getRole())) return "redirect:/login";
+
+        School school = resolveSchool(session);
+        if (school == null) return "redirect:/login";
+
+        SchoolShift saved = settingsService.saveOrUpdateShift(school, id, name, sortOrder, Boolean.TRUE.equals(isDefault));
+        if (saved == null) {
+            return "redirect:/admin/dashboard?activeTab=settings&error=invalid_shift";
+        }
+
+        sendAudit(school, (id == null ? "Створено зміну навчання: " : "Оновлено зміну навчання: ") + saved.getName() + ".");
+        return "redirect:/admin/dashboard?activeTab=settings&saved=shift";
+    }
+
+    @PostMapping("/settings/shifts/delete")
+    @Transactional
+    public String deleteSchoolShift(@RequestParam Integer id, HttpSession session) {
+        User admin = (User) session.getAttribute("user");
+        if (admin == null || !"ADMIN".equals(admin.getRole())) return "redirect:/login";
+
+        School school = resolveSchool(session);
+        if (school == null) return "redirect:/login";
+
+        String shiftName = schoolShiftRepository.findByIdAndSchoolId(id, school.getId())
+                .map(SchoolShift::getName)
+                .orElse("");
+
+        String errorCode = settingsService.deleteShift(school, id);
+        if (errorCode != null) {
+            return "redirect:/admin/dashboard?activeTab=settings&error=" + errorCode;
+        }
+
+        sendAudit(school, "Видалено зміну навчання: " + shiftName + ".");
+        return "redirect:/admin/dashboard?activeTab=settings&saved=shift_deleted";
+    }
+
     @PostMapping("/settings/bells/save")
     @Transactional
     public String saveSchoolBell(@RequestParam(required = false) Integer id,
+                                 @RequestParam(required = false) Integer shiftId,
                                  @RequestParam Integer lessonNumber,
                                  @RequestParam LocalTime startTime,
                                  @RequestParam LocalTime endTime,
@@ -1786,13 +1851,17 @@ public class AdminController {
         School school = resolveSchool(session);
         if (school == null) return "redirect:/login";
 
-        boolean ok = settingsService.saveOrUpdateBell(school, id, lessonNumber, startTime, endTime, shiftName);
+        boolean ok = settingsService.saveOrUpdateBell(school, shiftId, id, lessonNumber, startTime, endTime, shiftName);
         if (!ok) {
             return "redirect:/admin/dashboard?activeTab=settings&error=invalid_bell";
         }
 
+        String resolvedShiftLabel = (shiftId != null)
+                ? schoolShiftRepository.findByIdAndSchoolId(shiftId, school.getId()).map(s -> " [" + s.getName() + "]").orElse("")
+                : "";
+
         sendAudit(school, (id == null ? "Додано дзвінок уроку №" : "Оновлено дзвінок уроку №")
-                + lessonNumber + " (" + startTime + " – " + endTime + ").");
+                + lessonNumber + " (" + startTime + " – " + endTime + ")" + resolvedShiftLabel + ".");
 
         return "redirect:/admin/dashboard?activeTab=settings&saved=bell";
     }
@@ -1821,6 +1890,7 @@ public class AdminController {
     @Transactional
     public String saveScheduleSlot(@RequestParam(required = false) Integer id,
                                    @RequestParam Integer enrollmentId,
+                                   @RequestParam(required = false) Integer shiftId,
                                    @RequestParam DayOfWeek dayOfWeek,
                                    @RequestParam LocalTime startTime,
                                    @RequestParam LocalTime endTime,
@@ -2489,6 +2559,7 @@ public class AdminController {
                                  @RequestParam String academicYear,
                                  @RequestParam(required = false) Integer gradeLevel,
                                  @RequestParam(required = false) Integer curatorId,
+                                 @RequestParam(required = false) Integer shiftId,
                                  @RequestParam(required = false) List<Integer> studentIds,
                                  @RequestParam(value = "isActive", defaultValue = "true") Boolean isActive,
                                  HttpSession session) {
@@ -2520,6 +2591,16 @@ public class AdminController {
             group.setCurator(curator);
         } else {
             group.setCurator(null);
+        }
+
+        if (school != null) {
+            SchoolShift targetShift = (shiftId != null)
+                    ? schoolShiftRepository.findByIdAndSchoolId(shiftId, school.getId()).orElse(null)
+                    : group.getShift();
+            if (targetShift == null) {
+                targetShift = settingsService.getOrCreateDefaultShift(school);
+            }
+            group.setShift(targetShift);
         }
 
         Set<User> members = new HashSet<>();
@@ -2605,6 +2686,7 @@ public class AdminController {
         sub1.setAcademicYear(source.getAcademicYear());
         sub1.setGradeLevel(source.getGradeLevel());
         sub1.setCurator(source.getCurator());
+        sub1.setShift(source.getShift());
         sub1.setStudents(new HashSet<>(sortedStudents.subList(0, mid)));
         studyGroupRepository.save(sub1);
 
@@ -2616,6 +2698,7 @@ public class AdminController {
         sub2.setAcademicYear(source.getAcademicYear());
         sub2.setGradeLevel(source.getGradeLevel());
         sub2.setCurator(source.getCurator());
+        sub2.setShift(source.getShift());
         sub2.setStudents(new HashSet<>(sortedStudents.subList(mid, sortedStudents.size())));
         studyGroupRepository.save(sub2);
 

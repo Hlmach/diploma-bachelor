@@ -15,7 +15,8 @@
                 <th:block th:with="dayStatus=${slotDate != null && weekSummary != null && weekSummary.days() != null ? weekSummary.days().get(slotDate) : null},
                                    isDayHoliday=${dayStatus != null && !dayStatus.isWorking()},
                                    isFirstGradeOnBreak=${slotItem.enrollment != null && slotItem.enrollment.studyGroup != null && slotItem.enrollment.studyGroup.firstGrade && firstGradeBreakByDay != null && slotItem.dayOfWeek != null && firstGradeBreakByDay.containsKey(slotItem.dayOfWeek)},
-                                   isOutsideSlotDates=${slotDate != null && ((slotItem.validFrom != null && slotDate.isBefore(slotItem.validFrom)) || (slotItem.validTo != null && slotDate.isAfter(slotItem.validTo)))}">
+                                   isOutsideSlotDates=${slotDate != null && ((slotItem.validFrom != null && slotDate.isBefore(slotItem.validFrom)) || (slotItem.validTo != null && slotDate.isAfter(slotItem.validTo)))},
+                                   slotShift=${slotItem.enrollment != null && slotItem.enrollment.studyGroup != null ? slotItem.enrollment.studyGroup.shift : null}">
                     <div th:if="${!isDayHoliday && !isFirstGradeOnBreak && !isOutsideSlotDates}"
                          class="js-slot-item"
                          th:data-id="${slotItem.id}"
@@ -27,6 +28,8 @@
                          th:data-subject-name="${slotItem.enrollment != null && slotItem.enrollment.subject != null ? slotItem.enrollment.subject.name : ''}"
                          th:data-teacher-id="${slotItem.enrollment != null && slotItem.enrollment.teacher != null ? slotItem.enrollment.teacher.id : ''}"
                          th:data-teacher-name="${slotItem.enrollment != null && slotItem.enrollment.teacher != null ? slotItem.enrollment.teacher.fullName : ''}"
+                         th:data-shift-id="${slotShift != null ? slotShift.id : ''}"
+                         th:data-shift-name="${slotShift != null ? slotShift.name : ''}"
                          th:data-day="${slotItem.dayOfWeek != null ? slotItem.dayOfWeek.name() : ''}"
                          th:data-start="${slotItem.startTime}"
                          th:data-end="${slotItem.endTime}"
@@ -46,11 +49,13 @@
              th:data-number="${bellItem.lessonNumber}"
              th:data-start="${bellItem.startTime}"
              th:data-end="${bellItem.endTime}"
-             th:data-shift="${bellItem.shiftName != null ? bellItem.shiftName : ''}"></div>
+             th:data-shift-id="${bellItem.shift != null ? bellItem.shift.id : ''}"
+             th:data-shift="${bellItem.shift != null ? bellItem.shift.name : (bellItem.shiftName != null ? bellItem.shiftName : '')}"></div>
     </div>
 
     <div id="scheduleEnrollmentsStore" class="d-none">
         <div th:each="enItem : ${enrollments}"
+             th:with="enShift=${enItem.studyGroup != null ? enItem.studyGroup.shift : null}"
              class="js-enrollment-item"
              th:data-id="${enItem.id}"
              th:data-target-name="${enItem.targetDisplayName}"
@@ -60,7 +65,16 @@
              th:data-subject-name="${enItem.subject != null ? enItem.subject.name : ''}"
              th:data-teacher-id="${enItem.teacher != null ? enItem.teacher.id : ''}"
              th:data-teacher-name="${enItem.teacher != null ? enItem.teacher.fullName : ''}"
+             th:data-shift-id="${enShift != null ? enShift.id : ''}"
+             th:data-shift-name="${enShift != null ? enShift.name : ''}"
              th:data-slot-count="${enrollmentSlotCountMap != null && enrollmentSlotCountMap.get(enItem.id) != null ? enrollmentSlotCountMap.get(enItem.id) : 0}"></div>
+    </div>
+
+    <div id="scheduleShiftsStore" class="d-none">
+        <div th:each="shiftItem : ${schoolShifts}"
+             class="js-shift-item"
+             th:data-id="${shiftItem.id}"
+             th:data-name="${shiftItem.name}"></div>
     </div>
 
     <!-- Банер сповіщень / конфліктів із URL -->
@@ -146,7 +160,7 @@
             </div>
         </div>
 
-        <!-- Другий рядок тулбару: Пошук + Фільтр парності + Вигляд Сітка/Список -->
+        <!-- Другий рядок тулбару: Пошук + Фільтр парності + Фільтр змін + Вигляд Сітка/Список -->
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pt-2 border-top">
             <div class="d-flex flex-wrap align-items-center gap-2 flex-grow-1">
                 <div class="input-group input-group-sm sch-search-group">
@@ -162,6 +176,17 @@
                     <button type="button" class="btn-seg active" data-parity="ALL" onclick="ScheduleWorkspace.setParityFilter('ALL')">Усі тижні</button>
                     <button type="button" class="btn-seg" data-parity="NUMERATOR" onclick="ScheduleWorkspace.setParityFilter('NUMERATOR')">Чисельник</button>
                     <button type="button" class="btn-seg" data-parity="DENOMINATOR" onclick="ScheduleWorkspace.setParityFilter('DENOMINATOR')">Знаменник</button>
+                </div>
+
+                <div th:if="${schoolShifts != null && !#lists.isEmpty(schoolShifts)}"
+                     class="sch-segmented" id="schShiftFilterGroup">
+                    <button type="button" class="btn-seg active" data-shift="ALL"
+                            onclick="ScheduleWorkspace.setShiftFilter('ALL')">Усі зміни</button>
+                    <button th:each="shiftItem : ${schoolShifts}"
+                            type="button" class="btn-seg"
+                            th:data-shift="${shiftItem.id}"
+                            th:text="${shiftItem.name}"
+                            onclick="ScheduleWorkspace.setShiftFilter(this.getAttribute('data-shift'))">1 зміна</button>
                 </div>
             </div>
 
@@ -280,6 +305,7 @@
                         <input type="hidden" id="slotEnrollmentId" name="enrollmentId" required>
                         <input type="hidden" id="slotDayOfWeek" name="dayOfWeek" value="MONDAY" required>
                         <input type="hidden" id="slotWeekParity" name="weekParity" value="EVERY" required>
+                        <input type="hidden" id="slotShiftId" name="shiftId">
 
                         <!-- 1. РОЗУМНИЙ ВИБІР КУРСУ З НАВЧАЛЬНОГО ПЛАНУ -->
                         <div class="mb-3">
@@ -380,7 +406,7 @@
                             </div>
                         </div>
 
-                        <!-- 3. ОБ'ЄДНАНИЙ БЛОК: НОМЕР УРОКУ ЗА ДЗВІНКАМИ ТА ЧАС -->
+                        <!-- 3. ОБ'ЄДНАНИЙ БЛОК: ЗМІНА, НОМЕР УРОКУ ЗА ДЗВІНКАМИ ТА ЧАС -->
                         <div class="mb-3 p-3 rounded-3 bg-light">
                             <div class="d-flex justify-content-between align-items-center mb-2">
                                 <label class="form-label small fw-bold text-muted text-uppercase mb-0">Урок за розкладом дзвінків</label>
@@ -391,6 +417,16 @@
                                         <i class="fas fa-clock me-1"></i><span id="schManualTimeToggleLabel">Змінити час вручну</span>
                                     </button>
                                 </div>
+                            </div>
+
+                            <div th:if="${schoolShifts != null && !#lists.isEmpty(schoolShifts)}"
+                                 class="sch-pill-group mb-2" id="schModalShiftPills">
+                                <button th:each="shiftItem : ${schoolShifts}"
+                                        type="button"
+                                        class="sch-parity-pill"
+                                        th:data-shift-id="${shiftItem.id}"
+                                        th:text="${shiftItem.name}"
+                                        onclick="ScheduleWorkspace.selectModalShift(this.getAttribute('data-shift-id'))">1 зміна</button>
                             </div>
 
                             <div class="sch-pill-group mb-2" id="schModalBellPills"></div>

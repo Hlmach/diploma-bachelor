@@ -82,4 +82,23 @@ public class ClassDetailsResponseDTO {
     public void setSubgroupsBySubject(Map<Integer, List<SubgroupSplitRequestDTO.SubgroupItemDTO>> subgroupsBySubject) {
         this.subgroupsBySubject = subgroupsBySubject;
     }
+
+    private Integer shiftId;
+    private String shiftName;
+
+    public Integer getShiftId() {
+        return shiftId;
+    }
+
+    public void setShiftId(Integer shiftId) {
+        this.shiftId = shiftId;
+    }
+
+    public String getShiftName() {
+        return shiftName;
+    }
+
+    public void setShiftName(String shiftName) {
+        this.shiftName = shiftName;
+    }
 }

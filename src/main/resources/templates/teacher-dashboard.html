@@ -36,11 +36,14 @@
                 <span>Замін сьогодні:</span>
                 <span class="ms-1 fw-bold" th:text="${#lists.size(activeSubstitutions)}">1</span>
             </span>
-            <span th:if="${!#lists.isEmpty(curatedGroups)}" class="badge bg-info bg-opacity-10 text-info border border-info rounded-pill px-3 py-2 d-none d-md-inline-flex align-items-center">
-                <i class="fas fa-star me-1"></i>
+            <a th:if="${curatedGroups != null && !#lists.isEmpty(curatedGroups)}"
+               th:href="@{/teacher/curator}"
+               class="btn btn-outline-info btn-sm rounded-pill px-3 fw-bold d-inline-flex align-items-center"
+               title="Відкрити кабінет класного керівника">
+                <i class="fas fa-user-tie me-1"></i>
                 <span th:text="${curatorLbl} + ':'">Куратор:</span>
-                <span class="ms-1 fw-bold" th:text="${#strings.listJoin(curatedGroups.![name], ', ')}">1-А</span>
-            </span>
+                <span class="ms-1" th:text="${#strings.listJoin(curatedGroups.![name], ', ')}">1-А</span>
+            </a>
             <a th:href="@{/teacher/schedule}" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-bold">
                 <i class="fas fa-calendar-alt me-1"></i> Мій розклад
             </a>

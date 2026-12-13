@@ -24,6 +24,10 @@ public class SchoolBell {
     @JoinColumn(name = "school_id", nullable = false)
     private School school;
 
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "shift_id", nullable = false)
+    private SchoolShift shift;
+
     @Column(name = "lesson_number", nullable = false)
     private Integer lessonNumber;
 
@@ -39,12 +43,13 @@ public class SchoolBell {
     public SchoolBell() {
     }
 
-    public SchoolBell(School school, Integer lessonNumber, LocalTime startTime, LocalTime endTime, String shiftName) {
+    public SchoolBell(School school, SchoolShift shift, Integer lessonNumber, LocalTime startTime, LocalTime endTime) {
         this.school = school;
+        this.shift = shift;
         this.lessonNumber = lessonNumber;
         this.startTime = startTime;
         this.endTime = endTime;
-        this.shiftName = shiftName;
+        this.shiftName = (shift != null) ? shift.getName() : null;
     }
 
     public Integer getId() {
@@ -61,6 +66,17 @@ public class SchoolBell {
 
     public void setSchool(School school) {
         this.school = school;
+    }
+
+    public SchoolShift getShift() {
+        return shift;
+    }
+
+    public void setShift(SchoolShift shift) {
+        this.shift = shift;
+        if (shift != null && (this.shiftName == null || this.shiftName.isBlank())) {
+            this.shiftName = shift.getName();
+        }
     }
 
     public Integer getLessonNumber() {
@@ -88,6 +104,9 @@ public class SchoolBell {
     }
 
     public String getShiftName() {
+        if (this.shift != null && this.shift.getName() != null) {
+            return this.shift.getName();
+        }
         return shiftName;
     }
 

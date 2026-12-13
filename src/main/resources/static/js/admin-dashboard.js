@@ -381,7 +381,16 @@ function editBell(btn) {
     document.getElementById('bellLessonNumber').value = btn.getAttribute('data-lesson-number') || '';
     document.getElementById('bellStartTime').value = (btn.getAttribute('data-start') || '').substring(0, 5);
     document.getElementById('bellEndTime').value = (btn.getAttribute('data-end') || '').substring(0, 5);
-    document.getElementById('bellShiftName').value = btn.getAttribute('data-shift') || '';
+
+    const shiftIdEl = document.getElementById('bellShiftId');
+    if (shiftIdEl) {
+        shiftIdEl.value = btn.getAttribute('data-shift-id') || '';
+    }
+    const shiftNameEl = document.getElementById('bellShiftName');
+    if (shiftNameEl) {
+        shiftNameEl.value = btn.getAttribute('data-shift') || '';
+    }
+
     getModal('bellModal')?.show();
 }
 
@@ -405,9 +414,11 @@ function editBell(btn) {
         slots: [],
         bells: [],
         enrollments: [],
+        shifts: [],
         perspective: 'target', // 'target' | 'teacher' | 'room'
         selectedEntity: 'ALL',
         parityFilter: 'ALL',   // 'ALL' | 'NUMERATOR' | 'DENOMINATOR'
+        shiftFilter: 'ALL',    // 'ALL' | '<shiftId>'
         searchQuery: '',
         viewMode: 'matrix',    // 'matrix' | 'list'
         semesterStart: '',
@@ -415,7 +426,8 @@ function editBell(btn) {
         hasQuickAdded: false,
         courseListFilter: 'ALL', // 'CONTEXT' | 'ALL' | 'UNSCHEDULED' | 'GROUP' | 'INDIVIDUAL'
         courseHighlightIndex: -1,
-        previousEnrollmentId: ''
+        previousEnrollmentId: '',
+        modalShiftId: ''
     };
 
     function escapeHtml(str) {
@@ -457,6 +469,8 @@ function editBell(btn) {
             subjectName: el.getAttribute('data-subject-name') || '',
             teacherId: el.getAttribute('data-teacher-id') || '',
             teacherName: el.getAttribute('data-teacher-name') || '',
+            shiftId: el.getAttribute('data-shift-id') || '',
+            shiftName: el.getAttribute('data-shift-name') || '',
             dayOfWeek: el.getAttribute('data-day') || 'MONDAY',
             startTime: formatTime(el.getAttribute('data-start')),
             endTime: formatTime(el.getAttribute('data-end')),
@@ -471,6 +485,7 @@ function editBell(btn) {
             lessonNumber: parseInt(el.getAttribute('data-number'), 10),
             startTime: formatTime(el.getAttribute('data-start')),
             endTime: formatTime(el.getAttribute('data-end')),
+            shiftId: el.getAttribute('data-shift-id') || '',
             shiftName: el.getAttribute('data-shift') || ''
         })).sort((a, b) => a.lessonNumber - b.lessonNumber);
 
@@ -483,7 +498,14 @@ function editBell(btn) {
             subjectName: el.getAttribute('data-subject-name') || '',
             teacherId: el.getAttribute('data-teacher-id') || '',
             teacherName: el.getAttribute('data-teacher-name') || '',
+            shiftId: el.getAttribute('data-shift-id') || '',
+            shiftName: el.getAttribute('data-shift-name') || '',
             slotCount: parseInt(el.getAttribute('data-slot-count') || '0', 10)
+        }));
+
+        state.shifts = Array.from(document.querySelectorAll('#scheduleShiftsStore .js-shift-item')).map(el => ({
+            id: el.getAttribute('data-id') || '',
+            name: el.getAttribute('data-name') || ''
         }));
 
         return true;
@@ -638,6 +660,20 @@ function editBell(btn) {
         state.selectedEntity = select.value;
     }
 
+    function getEffectiveShiftFilter() {
+        if (state.shiftFilter !== 'ALL') {
+            return String(state.shiftFilter);
+        }
+        if (state.perspective === 'target' && state.selectedEntity !== 'ALL') {
+            const matchingEnrollments = state.enrollments.filter(isEnrollmentMatchingCurrentFilter);
+            const shiftIds = new Set(matchingEnrollments.map(e => e.shiftId).filter(Boolean));
+            if (shiftIds.size === 1) {
+                return Array.from(shiftIds)[0];
+            }
+        }
+        return '';
+    }
+
     function getFilteredSlots() {
         const q = state.searchQuery.trim().toLowerCase();
         return state.slots.filter(slot => {
@@ -658,8 +694,14 @@ function editBell(btn) {
                 }
             }
 
+            if (state.shiftFilter !== 'ALL') {
+                if (String(slot.shiftId || '') !== String(state.shiftFilter)) {
+                    return false;
+                }
+            }
+
             if (q) {
-                const hay = (slot.targetName + ' ' + slot.subjectName + ' ' + slot.teacherName + ' ' + slot.room).toLowerCase();
+                const hay = (slot.targetName + ' ' + slot.subjectName + ' ' + slot.teacherName + ' ' + slot.room + ' ' + slot.shiftName).toLowerCase();
                 if (!hay.includes(q)) return false;
             }
 
@@ -717,7 +759,7 @@ function editBell(btn) {
 
         const quickAddActionBtn = opts.fullCell && opts.dayCode
             ? '<button type="button" class="sch-act-btn" title="Додати ще урок у цей час" '
-              + 'onclick="ScheduleWorkspace.openCellCreateModal(\'' + opts.dayCode + '\', ' + (opts.lessonNumber || 'null') + ', \'' + (opts.startTime || '') + '\', \'' + (opts.endTime || '') + '\', \'EVERY\')">'
+              + 'onclick="ScheduleWorkspace.openCellCreateModal(\'' + opts.dayCode + '\', ' + (opts.lessonNumber || 'null') + ', \'' + (opts.startTime || '') + '\', \'' + (opts.endTime || '') + '\', \'EVERY\', \'' + escapeHtml(opts.shiftId || '') + '\')">'
               + '<i class="fas fa-plus"></i></button>'
             : '';
 
@@ -746,6 +788,7 @@ function editBell(btn) {
 
         const filtered = getFilteredSlots();
         const todayJsDay = new Date().getDay();
+        const effectiveShiftId = getEffectiveShiftFilter();
 
         const visibleDays = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY'];
         if (filtered.some(s => s.dayOfWeek === 'SATURDAY')) {
@@ -755,10 +798,18 @@ function editBell(btn) {
             visibleDays.push('SUNDAY');
         }
 
+        const visibleBells = effectiveShiftId
+            ? state.bells.filter(b => String(b.shiftId) === String(effectiveShiftId))
+            : state.bells;
+
         const rowMap = new Map();
-        if (state.bells.length > 0) {
-            state.bells.forEach(b => {
-                rowMap.set(b.lessonNumber, {
+        if (visibleBells.length > 0) {
+            visibleBells.forEach(b => {
+                const rowKey = (b.shiftId || '0') + ':' + b.lessonNumber;
+                rowMap.set(rowKey, {
+                    key: rowKey,
+                    shiftId: b.shiftId || '',
+                    shiftName: b.shiftName || '',
                     lessonNumber: b.lessonNumber,
                     startTime: b.startTime,
                     endTime: b.endTime,
@@ -767,7 +818,10 @@ function editBell(btn) {
             });
         } else {
             for (let i = 1; i <= 7; i++) {
-                rowMap.set(i, {
+                rowMap.set('0:' + i, {
+                    key: '0:' + i,
+                    shiftId: effectiveShiftId || '',
+                    shiftName: '',
                     lessonNumber: i,
                     startTime: '',
                     endTime: '',
@@ -779,8 +833,13 @@ function editBell(btn) {
         let hasUnnumberedSlots = false;
         filtered.forEach(s => {
             if (s.lessonNumber != null && !Number.isNaN(s.lessonNumber)) {
-                if (!rowMap.has(s.lessonNumber)) {
-                    rowMap.set(s.lessonNumber, {
+                const slotShiftKey = s.shiftId || effectiveShiftId || '0';
+                const rowKey = slotShiftKey + ':' + s.lessonNumber;
+                if (!rowMap.has(rowKey)) {
+                    rowMap.set(rowKey, {
+                        key: rowKey,
+                        shiftId: s.shiftId || '',
+                        shiftName: s.shiftName || '',
                         lessonNumber: s.lessonNumber,
                         startTime: s.startTime,
                         endTime: s.endTime,
@@ -792,9 +851,20 @@ function editBell(btn) {
             }
         });
 
-        const rows = Array.from(rowMap.values()).sort((a, b) => a.lessonNumber - b.lessonNumber);
+        const shiftOrderMap = new Map(state.shifts.map((sh, idx) => [String(sh.id), idx]));
+        const rows = Array.from(rowMap.values()).sort((a, b) => {
+            const sa = shiftOrderMap.has(String(a.shiftId)) ? shiftOrderMap.get(String(a.shiftId)) : 999;
+            const sb = shiftOrderMap.has(String(b.shiftId)) ? shiftOrderMap.get(String(b.shiftId)) : 999;
+            if (sa !== sb) return sa - sb;
+            if (a.lessonNumber !== b.lessonNumber) return a.lessonNumber - b.lessonNumber;
+            return (a.startTime || '').localeCompare(b.startTime || '');
+        });
+
         if (hasUnnumberedSlots) {
             rows.push({
+                key: 'unnumbered',
+                shiftId: effectiveShiftId || '',
+                shiftName: '',
                 lessonNumber: null,
                 startTime: '',
                 endTime: '',
@@ -816,9 +886,14 @@ function editBell(btn) {
         html += '</tr></thead><tbody>';
 
         rows.forEach(row => {
+            const showShiftBadge = state.shifts.length > 1 && !effectiveShiftId && row.shiftName;
             html += '<tr>';
             html += '<td class="sch-bell-cell">'
                 + '<div class="sch-bell-num">' + escapeHtml(row.label) + '</div>'
+                + (showShiftBadge
+                    ? '<div class="mb-1"><span class="badge bg-secondary bg-opacity-10 text-secondary border" style="font-size: 0.65rem;">'
+                      + escapeHtml(row.shiftName) + '</span></div>'
+                    : '')
                 + (row.startTime && row.endTime
                     ? '<div class="sch-bell-time">' + escapeHtml(row.startTime + ' – ' + row.endTime) + '</div>'
                     : '<div class="sch-bell-time">Індивід. час</div>')
@@ -827,16 +902,21 @@ function editBell(btn) {
             visibleDays.forEach(dayCode => {
                 const info = DAY_LABELS[dayCode];
                 const isToday = info.jsDay === todayJsDay;
-                const cellSlots = filtered.filter(s =>
-                    s.dayOfWeek === dayCode &&
-                    (row.lessonNumber === null ? s.lessonNumber == null : s.lessonNumber === row.lessonNumber)
-                ).sort((a, b) => a.startTime.localeCompare(b.startTime));
+                const cellSlots = filtered.filter(s => {
+                    if (s.dayOfWeek !== dayCode) return false;
+                    if (row.lessonNumber === null) return s.lessonNumber == null;
+                    if (s.lessonNumber !== row.lessonNumber) return false;
+                    if (row.shiftId && s.shiftId) {
+                        return String(s.shiftId) === String(row.shiftId);
+                    }
+                    return true;
+                }).sort((a, b) => a.startTime.localeCompare(b.startTime));
 
                 html += '<td class="' + (isToday ? 'sch-today-cell' : '') + '"><div class="sch-cell-inner">';
 
                 if (cellSlots.length === 0) {
                     html += '<button type="button" class="sch-empty-cell-btn" '
-                        + 'onclick="ScheduleWorkspace.openCellCreateModal(\'' + dayCode + '\', ' + (row.lessonNumber || 'null') + ', \'' + (row.startTime || '') + '\', \'' + (row.endTime || '') + '\', \'EVERY\')">'
+                        + 'onclick="ScheduleWorkspace.openCellCreateModal(\'' + dayCode + '\', ' + (row.lessonNumber || 'null') + ', \'' + (row.startTime || '') + '\', \'' + (row.endTime || '') + '\', \'EVERY\', \'' + escapeHtml(row.shiftId || '') + '\')">'
                         + '<i class="fas fa-plus fa-sm"></i><span>Додати</span></button>';
                 } else if (cellSlots.length === 1 && cellSlots[0].parity === 'EVERY') {
                     html += buildSlotCardHtml(cellSlots[0], {
@@ -844,7 +924,8 @@ function editBell(btn) {
                         dayCode: dayCode,
                         lessonNumber: row.lessonNumber,
                         startTime: row.startTime,
-                        endTime: row.endTime
+                        endTime: row.endTime,
+                        shiftId: row.shiftId || ''
                     });
                 } else {
                     const numSlots = cellSlots.filter(s => s.parity === 'NUMERATOR');
@@ -856,7 +937,7 @@ function editBell(btn) {
                             numSlots.forEach(s => { html += buildSlotCardHtml(s, { halfCell: numSlots.length === 1 }); });
                         } else {
                             html += '<button type="button" class="sch-half-add-btn" '
-                                + 'onclick="ScheduleWorkspace.openCellCreateModal(\'' + dayCode + '\', ' + (row.lessonNumber || 'null') + ', \'' + (row.startTime || '') + '\', \'' + (row.endTime || '') + '\', \'NUMERATOR\')">'
+                                + 'onclick="ScheduleWorkspace.openCellCreateModal(\'' + dayCode + '\', ' + (row.lessonNumber || 'null') + ', \'' + (row.startTime || '') + '\', \'' + (row.endTime || '') + '\', \'NUMERATOR\', \'' + escapeHtml(row.shiftId || '') + '\')">'
                                 + '+ Додати на Чисельник</button>';
                         }
 
@@ -866,7 +947,7 @@ function editBell(btn) {
                             denSlots.forEach(s => { html += buildSlotCardHtml(s, { halfCell: denSlots.length === 1 }); });
                         } else {
                             html += '<button type="button" class="sch-half-add-btn" '
-                                + 'onclick="ScheduleWorkspace.openCellCreateModal(\'' + dayCode + '\', ' + (row.lessonNumber || 'null') + ', \'' + (row.startTime || '') + '\', \'' + (row.endTime || '') + '\', \'DENOMINATOR\')">'
+                                + 'onclick="ScheduleWorkspace.openCellCreateModal(\'' + dayCode + '\', ' + (row.lessonNumber || 'null') + ', \'' + (row.startTime || '') + '\', \'' + (row.endTime || '') + '\', \'DENOMINATOR\', \'' + escapeHtml(row.shiftId || '') + '\')">'
                                 + '+ Додати на Знаменник</button>';
                         }
                     } else {
@@ -874,7 +955,7 @@ function editBell(btn) {
                             html += buildSlotCardHtml(s);
                         });
                         html += '<button type="button" class="sch-cell-quick-add" '
-                            + 'onclick="ScheduleWorkspace.openCellCreateModal(\'' + dayCode + '\', ' + (row.lessonNumber || 'null') + ', \'' + (row.startTime || '') + '\', \'' + (row.endTime || '') + '\', \'EVERY\')">'
+                            + 'onclick="ScheduleWorkspace.openCellCreateModal(\'' + dayCode + '\', ' + (row.lessonNumber || 'null') + ', \'' + (row.startTime || '') + '\', \'' + (row.endTime || '') + '\', \'EVERY\', \'' + escapeHtml(row.shiftId || '') + '\')">'
                             + '+ Додати ще</button>';
                     }
                 }
@@ -958,10 +1039,16 @@ function editBell(btn) {
             return;
         }
 
-        container.innerHTML = state.bells.map(b =>
+        const activeShift = state.modalShiftId || (state.shifts[0]?.id || '');
+        const bellsToShow = activeShift
+            ? state.bells.filter(b => !b.shiftId || String(b.shiftId) === String(activeShift))
+            : state.bells;
+
+        container.innerHTML = bellsToShow.map(b =>
             '<button type="button" class="sch-bell-pill" data-lesson="' + b.lessonNumber + '" '
+            + 'data-shift-id="' + escapeHtml(b.shiftId || '') + '" '
             + 'data-start="' + escapeHtml(b.startTime) + '" data-end="' + escapeHtml(b.endTime) + '" '
-            + 'onclick="ScheduleWorkspace.selectModalBell(' + b.lessonNumber + ', \'' + escapeHtml(b.startTime) + '\', \'' + escapeHtml(b.endTime) + '\')">'
+            + 'onclick="ScheduleWorkspace.selectModalBell(' + b.lessonNumber + ', \'' + escapeHtml(b.startTime) + '\', \'' + escapeHtml(b.endTime) + '\', \'' + escapeHtml(b.shiftId || '') + '\')">'
             + '<span class="b-num">' + b.lessonNumber + ' урок</span>'
             + '<span class="b-time">' + escapeHtml(b.startTime) + '</span>'
             + '</button>'
@@ -974,7 +1061,10 @@ function editBell(btn) {
         const currentEnd = document.getElementById('slotEndTime')?.value || '';
 
         document.querySelectorAll('#schModalBellPills .sch-bell-pill').forEach(btn => {
-            const match = btn.getAttribute('data-lesson') === String(currentNum)
+            const btnShift = btn.getAttribute('data-shift-id') || '';
+            const shiftMatch = !btnShift || !state.modalShiftId || btnShift === String(state.modalShiftId);
+            const match = shiftMatch
+                && btn.getAttribute('data-lesson') === String(currentNum)
                 && btn.getAttribute('data-start') === currentStart
                 && btn.getAttribute('data-end') === currentEnd;
             btn.classList.toggle('active', match);
@@ -1191,6 +1281,7 @@ function editBell(btn) {
                 + '    </div>'
                 + '    <div class="text-muted sch-course-option-meta text-truncate">'
                 + '      Викладач: <span class="fw-semibold text-secondary">' + escapeHtml(en.teacherName) + '</span>'
+                +        (en.shiftName ? ' &middot; <span class="text-muted">' + escapeHtml(en.shiftName) + '</span>' : '')
                 +        (av.detail ? ' &middot; <span class="text-warning-emphasis">' + escapeHtml(av.detail) + '</span>' : '')
                 + '    </div>'
                 + '  </div>'
@@ -1232,7 +1323,8 @@ function editBell(btn) {
         }
 
         if (badge) {
-            badge.textContent = en.isGroup ? 'Груповий курс' : 'Індивідуальний';
+            const typeText = en.isGroup ? 'Груповий курс' : 'Індивідуальний';
+            badge.textContent = en.shiftName ? (typeText + ' · ' + en.shiftName) : typeText;
         }
 
         card.classList.remove('d-none');
@@ -1390,8 +1482,15 @@ function editBell(btn) {
             document.getElementById('slotRoom').value = state.selectedEntity;
         }
 
-        if (state.bells.length > 0) {
-            window.ScheduleWorkspace.selectModalBell(state.bells[0].lessonNumber, state.bells[0].startTime, state.bells[0].endTime);
+        const defaultShiftId = getEffectiveShiftFilter() || (state.shifts[0]?.id || '');
+        window.ScheduleWorkspace.selectModalShift(defaultShiftId, true);
+
+        const shiftBells = defaultShiftId
+            ? state.bells.filter(b => !b.shiftId || String(b.shiftId) === String(defaultShiftId))
+            : state.bells;
+
+        if (shiftBells.length > 0) {
+            window.ScheduleWorkspace.selectModalBell(shiftBells[0].lessonNumber, shiftBells[0].startTime, shiftBells[0].endTime, shiftBells[0].shiftId);
             document.getElementById('schManualTimeFields').classList.add('d-none');
             document.getElementById('schManualTimeToggleLabel').textContent = 'Змінити час вручну';
         } else {
@@ -1455,6 +1554,14 @@ function editBell(btn) {
             render();
         },
 
+        setShiftFilter: function (shiftId) {
+            state.shiftFilter = String(shiftId || 'ALL');
+            document.querySelectorAll('#schShiftFilterGroup .btn-seg').forEach(btn => {
+                btn.classList.toggle('active', btn.getAttribute('data-shift') === state.shiftFilter);
+            });
+            render();
+        },
+
         onSearchInput: function (val) {
             state.searchQuery = val || '';
             render();
@@ -1479,21 +1586,28 @@ function editBell(btn) {
             getModalInstance()?.show();
         },
 
-        openCellCreateModal: function (dayCode, lessonNumber, startTime, endTime, parity) {
+        openCellCreateModal: function (dayCode, lessonNumber, startTime, endTime, parity, shiftId) {
             resetModalForm();
             document.getElementById('schModalTitle').textContent = 'Новий слот розкладу';
             document.getElementById('schModalSubtitle').textContent = 'Параметри клітинки підставлено автоматично';
             document.getElementById('schSaveAndAddBtn')?.classList.remove('d-none');
 
+            if (shiftId) {
+                this.selectModalShift(shiftId, true);
+            }
+
             this.selectModalDay(dayCode || 'MONDAY');
             this.selectModalParity(parity || 'EVERY');
 
             if (lessonNumber && startTime && endTime) {
-                this.selectModalBell(lessonNumber, startTime, endTime);
+                this.selectModalBell(lessonNumber, startTime, endTime, shiftId || state.modalShiftId);
             } else if (lessonNumber) {
-                const bell = state.bells.find(b => b.lessonNumber === lessonNumber);
+                const activeShift = shiftId || state.modalShiftId;
+                const bell = state.bells.find(b =>
+                    b.lessonNumber === lessonNumber && (!activeShift || !b.shiftId || String(b.shiftId) === String(activeShift))
+                );
                 if (bell) {
-                    this.selectModalBell(bell.lessonNumber, bell.startTime, bell.endTime);
+                    this.selectModalBell(bell.lessonNumber, bell.startTime, bell.endTime, bell.shiftId);
                 } else {
                     document.getElementById('slotLessonNumber').value = lessonNumber;
                     syncBellPillHighlight();
@@ -1516,6 +1630,7 @@ function editBell(btn) {
 
             document.getElementById('slotId').value = slot.id;
             this.selectCourse(slot.enrollmentId, true);
+            this.selectModalShift(slot.shiftId || state.modalShiftId, true);
             this.selectModalDay(slot.dayOfWeek);
             this.selectModalParity(slot.parity);
 
@@ -1549,6 +1664,7 @@ function editBell(btn) {
 
             document.getElementById('slotId').value = '';
             this.selectCourse(slot.enrollmentId, true);
+            this.selectModalShift(slot.shiftId || state.modalShiftId, true);
             this.selectModalDay(slot.dayOfWeek);
             this.selectModalParity(slot.parity);
 
@@ -1696,6 +1812,11 @@ function editBell(btn) {
             updateSelectedCourseCard(en);
             document.getElementById('schCourseDropdown')?.classList.remove('show');
 
+            if (en.shiftId) {
+                const isEditing = Boolean(document.getElementById('slotId')?.value);
+                this.selectModalShift(en.shiftId, isEditing);
+            }
+
             if (!silent) {
                 evaluateConflicts();
             }
@@ -1707,6 +1828,31 @@ function editBell(btn) {
             }
         },
 
+        selectModalShift: function (shiftId, keepCurrentTime) {
+            state.modalShiftId = String(shiftId || '');
+            const hiddenShift = document.getElementById('slotShiftId');
+            if (hiddenShift) hiddenShift.value = state.modalShiftId;
+
+            document.querySelectorAll('#schModalShiftPills .sch-parity-pill').forEach(btn => {
+                btn.classList.toggle('active', btn.getAttribute('data-shift-id') === state.modalShiftId);
+            });
+
+            renderModalBellPills();
+
+            if (!keepCurrentTime && state.modalShiftId) {
+                const currentNum = parseInt(document.getElementById('slotLessonNumber')?.value || '1', 10);
+                const matchingBell = state.bells.find(b =>
+                    String(b.shiftId) === state.modalShiftId && b.lessonNumber === currentNum
+                ) || state.bells.find(b => String(b.shiftId) === state.modalShiftId);
+
+                if (matchingBell) {
+                    this.selectModalBell(matchingBell.lessonNumber, matchingBell.startTime, matchingBell.endTime, matchingBell.shiftId);
+                }
+            } else {
+                syncBellPillHighlight();
+            }
+        },
+
         selectModalDay: function (dayCode) {
             document.getElementById('slotDayOfWeek').value = dayCode;
             document.querySelectorAll('#schModalDayPills .sch-day-pill').forEach(btn => {
@@ -1715,10 +1861,18 @@ function editBell(btn) {
             evaluateConflicts();
         },
 
-        selectModalBell: function (lessonNum, startTime, endTime) {
+        selectModalBell: function (lessonNum, startTime, endTime, shiftId) {
             document.getElementById('slotLessonNumber').value = lessonNum;
             document.getElementById('slotStartTime').value = formatTime(startTime);
             document.getElementById('slotEndTime').value = formatTime(endTime);
+            if (shiftId && String(shiftId) !== state.modalShiftId) {
+                state.modalShiftId = String(shiftId);
+                const hiddenShift = document.getElementById('slotShiftId');
+                if (hiddenShift) hiddenShift.value = state.modalShiftId;
+                document.querySelectorAll('#schModalShiftPills .sch-parity-pill').forEach(btn => {
+                    btn.classList.toggle('active', btn.getAttribute('data-shift-id') === state.modalShiftId);
+                });
+            }
             syncBellPillHighlight();
             evaluateConflicts();
         },
@@ -1799,6 +1953,7 @@ function editBell(btn) {
                 } else {
                     const en = state.enrollments.find(item => String(item.id) === String(enrollmentId));
                     if (en) {
+                        const activeShiftObj = state.shifts.find(sh => String(sh.id) === String(state.modalShiftId));
                         state.slots.push({
                             id: Date.now(),
                             enrollmentId: en.id,
@@ -1809,6 +1964,8 @@ function editBell(btn) {
                             subjectName: en.subjectName,
                             teacherId: en.teacherId,
                             teacherName: en.teacherName,
+                            shiftId: state.modalShiftId || en.shiftId || '',
+                            shiftName: activeShiftObj ? activeShiftObj.name : (en.shiftName || ''),
                             dayOfWeek: document.getElementById('slotDayOfWeek').value,
                             startTime: document.getElementById('slotStartTime').value,
                             endTime: document.getElementById('slotEndTime').value,

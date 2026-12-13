@@ -9,7 +9,9 @@
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     <link href="/css/style.css" rel="stylesheet">
 </head>
-<body th:with="ltList=${lessonTypes}, ltMap=${lessonTypeByCode}">
+<body th:with="ltList=${lessonTypes},
+               ltMap=${lessonTypeByCode},
+               curatorLbl=${school != null && school.curatorLabel != null ? school.curatorLabel : 'Куратор'}">
 
 <nav class="navbar navbar-expand-lg mb-4 sticky-top">
     <div class="container-fluid px-4">
@@ -25,6 +27,14 @@
             </span>
         </span>
         <div class="d-flex gap-2 ms-auto align-items-center flex-wrap">
+            <a th:if="${curatedGroups != null && !#lists.isEmpty(curatedGroups)}"
+               th:href="@{/teacher/curator}"
+               class="btn btn-outline-info btn-sm rounded-pill px-3 fw-bold d-inline-flex align-items-center"
+               title="Відкрити кабінет класного керівника">
+                <i class="fas fa-user-tie me-1"></i>
+                <span th:text="${curatorLbl} + ':'">Куратор:</span>
+                <span class="ms-1" th:text="${#strings.listJoin(curatedGroups.![name], ', ')}">1-А</span>
+            </a>
             <a th:href="@{/teacher/gradebook(enrollmentId=${selectedEnrollmentId}, termId=${selectedTermId})}"
                class="btn btn-primary btn-sm rounded-pill px-3 fw-bold shadow-sm">
                 <i class="fas fa-book-open me-1"></i> Повернутися до журналу

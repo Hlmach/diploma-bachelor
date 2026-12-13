@@ -111,7 +111,7 @@
         </div>
 
         <!-- Форма створення / редагування меж навчального року та 2 семестрів -->
-        <form th:action="@{/admin/settings/academic-year/save}" method="post" class="mb-4">
+        <form th:action="@{/admin/settings/academic-year/save}" method="post" id="academicYearForm" class="mb-4">
             <input type="hidden" name="yearId" id="calendarYearId"
                    th:value="${activeAcademicYear != null ? activeAcademicYear.id : ''}">
 
@@ -305,62 +305,135 @@
         </div>
     </div>
 
-    <!-- 3. РОЗКЛАД ДЗВІНКІВ -->
+    <!-- 3. ЗМІНИ НАВЧАННЯ ТА РОЗКЛАД ДЗВІНКІВ -->
     <div class="modern-card p-4 mb-4">
         <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 pb-3 border-bottom">
             <div>
-                <h5 class="fw-bold mb-1"><i class="fas fa-bell me-2 text-warning"></i>Розклад дзвінків закладу</h5>
-                <p class="text-muted small mb-0">Використовується для швидкого заповнення часу уроків при складанні розкладу</p>
+                <h5 class="fw-bold mb-1"><i class="fas fa-bell me-2 text-warning"></i>Зміни навчання та розклад дзвінків</h5>
+                <p class="text-muted small mb-0">Налаштуйте навчальні зміни закладу та окремий розклад дзвінків для кожної зміни</p>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-semibold" onclick="openNewShiftModal()">
+                <i class="fas fa-plus me-1"></i> Нова зміна
+            </button>
+        </div>
+
+        <!-- Список змін навчання -->
+        <div class="mb-4" id="shiftsList">
+            <label class="form-label small fw-bold text-muted text-uppercase mb-2">Зміни навчання закладу</label>
+            <div class="d-flex flex-wrap gap-2">
+                <div th:each="sh : ${schoolShifts}"
+                     class="shift-item d-inline-flex align-items-center gap-2 px-3 py-2 rounded-3 bg-light border">
+                    <i class="fas fa-clock text-primary small"></i>
+                    <span class="fw-semibold" th:text="${sh.name}">І зміна</span>
+                    <span th:if="${sh.isDefault == true}"
+                          class="badge bg-success bg-opacity-10 text-success border border-success rounded-pill small">
+                        За замовчуванням
+                    </span>
+                    <div class="d-inline-flex gap-1 ms-1">
+                        <button type="button" class="btn btn-sm btn-outline-primary rounded-circle btn-edit"
+                                th:data-id="${sh.id}"
+                                th:data-name="${sh.name}"
+                                th:data-sort-order="${sh.sortOrder}"
+                                th:data-is-default="${sh.isDefault == true}"
+                                onclick="editShift(this)"
+                                title="Редагувати зміну">
+                            <i class="fas fa-pen fa-xs"></i>
+                        </button>
+                        <form th:if="${schoolShifts != null && #lists.size(schoolShifts) > 1}"
+                              th:action="@{/admin/settings/shifts/delete}" method="post" class="d-inline">
+                            <input type="hidden" name="id" th:value="${sh.id}">
+                            <button type="submit" class="btn btn-sm btn-outline-danger rounded-circle btn-edit"
+                                    onclick="return confirm('Видалити зміну навчання?')"
+                                    title="Видалити зміну">
+                                <i class="fas fa-times fa-xs"></i>
+                            </button>
+                        </form>
+                    </div>
+                </div>
             </div>
         </div>
 
-        <form th:action="@{/admin/settings/bells/save}" method="post" class="row g-2 align-items-end mb-4 p-3 rounded-3 bg-light">
+        <!-- Форма додавання дзвінка з вибором зміни -->
+        <form th:action="@{/admin/settings/bells/save}" method="post" id="addBellForm" class="row g-2 align-items-end mb-4 p-3 rounded-3 bg-light">
+            <div class="col-md-3">
+                <label class="form-label small fw-bold text-muted">Зміна навчання</label>
+                <select name="shiftId" id="addBellShiftId" class="form-select border-0 fw-semibold" onchange="onAddBellShiftChange()" required>
+                    <option th:each="sh : ${schoolShifts}"
+                            th:value="${sh.id}"
+                            th:selected="${sh.isDefault == true}"
+                            th:text="${sh.name}">І зміна</option>
+                </select>
+            </div>
             <div class="col-md-2">
                 <label class="form-label small fw-bold text-muted">№ уроку</label>
-                <input type="number" name="lessonNumber" class="form-control border-0 tabular-nums"
-                       min="1" max="15"
-                       th:value="${schoolBells != null ? #lists.size(schoolBells) + 1 : 1}" required>
+                <input type="number" name="lessonNumber" id="addBellLessonNumber" class="form-control border-0 tabular-nums"
+                       min="1" max="15" value="1" required>
             </div>
             <div class="col-md-2">
                 <label class="form-label small fw-bold text-muted">Початок</label>
-                <input type="time" name="startTime" class="form-control border-0" required>
+                <input type="time" name="startTime" id="addBellStartTime" class="form-control border-0" required>
             </div>
             <div class="col-md-2">
                 <label class="form-label small fw-bold text-muted">Завершення</label>
-                <input type="time" name="endTime" class="form-control border-0" required>
+                <input type="time" name="endTime" id="addBellEndTime" class="form-control border-0" required>
             </div>
-            <div class="col-md-4">
-                <label class="form-label small fw-bold text-muted">Зміна / Примітка (необов'язково)</label>
-                <input type="text" name="shiftName" class="form-control border-0" placeholder="Напр: Основна зміна">
-            </div>
-            <div class="col-md-2">
+            <div class="col-md-3 d-flex gap-2">
                 <button type="submit" class="btn btn-primary rounded-pill w-100 fw-semibold">
-                    <i class="fas fa-plus me-1"></i> Додати
+                    <i class="fas fa-plus me-1"></i> Додати дзвінок
                 </button>
             </div>
         </form>
+
+        <!-- Вкладки фільтрації дзвінків по змінах -->
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-3" id="bellShiftFilterTabs">
+            <span class="small fw-bold text-muted text-uppercase me-1">Фільтр дзвінків:</span>
+            <button type="button" class="btn btn-sm rounded-pill px-3 fw-semibold btn-outline-secondary bell-shift-tab"
+                    data-shift-id="ALL" onclick="filterBellsByShift('ALL')">
+                Усі зміни
+            </button>
+            <button type="button" th:each="sh : ${schoolShifts}"
+                    class="btn btn-sm rounded-pill px-3 fw-semibold bell-shift-tab"
+                    th:classappend="${sh.isDefault == true ? 'btn-primary' : 'btn-outline-secondary'}"
+                    th:data-shift-id="${sh.id}"
+                    th:data-is-default="${sh.isDefault == true}"
+                    th:text="${sh.name}"
+                    onclick="filterBellsByShift(this.dataset.shiftId)">
+                І зміна
+            </button>
+        </div>
 
         <div class="table-responsive">
             <table class="table table-sm table-hover align-middle mb-0">
                 <thead class="bg-light">
                     <tr>
-                        <th class="ps-3">№ уроку</th>
+                        <th class="ps-3">Зміна</th>
+                        <th>№ уроку</th>
                         <th>Початок</th>
                         <th>Завершення</th>
-                        <th>Зміна / Примітка</th>
                         <th class="text-end pe-3">Дії</th>
                     </tr>
                 </thead>
-                <tbody>
-                    <tr th:each="b : ${schoolBells}">
-                        <td class="ps-3 fw-bold tabular-nums" th:text="${b.lessonNumber} + ' урок'">1 урок</td>
+                <tbody id="bellsTableBody">
+                    <tr th:each="b : ${schoolBells}"
+                        class="bell-row"
+                        th:data-shift-id="${b.shift != null ? b.shift.id : ''}"
+                        th:data-lesson-number="${b.lessonNumber}">
+                        <td class="ps-3">
+                            <span th:if="${b.shift != null}"
+                                  class="badge bg-primary bg-opacity-10 text-primary border border-primary rounded-pill"
+                                  th:text="${b.shift.name}">І зміна</span>
+                            <span th:if="${b.shift == null}"
+                                  class="badge bg-secondary bg-opacity-10 text-secondary border rounded-pill"
+                                  th:text="${b.shiftName != null && !#strings.isEmpty(b.shiftName) ? b.shiftName : 'Основна зміна'}">Основна зміна</span>
+                        </td>
+                        <td class="fw-bold tabular-nums" th:text="${b.lessonNumber} + ' урок'">1 урок</td>
                         <td class="tabular-nums" th:text="${b.startTime}">08:30</td>
                         <td class="tabular-nums" th:text="${b.endTime}">09:15</td>
-                        <td class="text-muted small" th:text="${b.shiftName != null && !#strings.isEmpty(b.shiftName) ? b.shiftName : 'Основна зміна'}">Основна зміна</td>
                         <td class="text-end pe-3">
                             <div class="d-inline-flex gap-1">
                                 <button type="button" class="btn btn-sm btn-outline-primary rounded-circle btn-edit"
                                         th:data-id="${b.id}"
+                                        th:data-shift-id="${b.shift != null ? b.shift.id : ''}"
                                         th:data-lesson-number="${b.lessonNumber}"
                                         th:data-start="${b.startTime}"
                                         th:data-end="${b.endTime}"
@@ -378,8 +451,8 @@
                             </div>
                         </td>
                     </tr>
-                    <tr th:if="${schoolBells == null or #lists.isEmpty(schoolBells)}">
-                        <td colspan="5" class="text-center py-3 text-muted small">Розклад дзвінків ще не налаштовано. Додайте перший урок через форму вище.</td>
+                    <tr id="emptyBellsRow" th:classappend="${schoolBells != null and !#lists.isEmpty(schoolBells) ? 'd-none' : ''}">
+                        <td colspan="5" class="text-center py-3 text-muted small">Для обраної зміни дзвінки ще не додано. Додайте перший урок через форму вище.</td>
                     </tr>
                 </tbody>
             </table>
@@ -509,6 +582,43 @@
         </div>
     </div>
 
+    <!-- MODAL: SHIFT (CREATE / EDIT) -->
+    <div class="modal fade" id="shiftModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg rounded-4">
+                <div class="modal-header border-0 pb-0 px-4 pt-4">
+                    <h5 class="modal-title fw-bold" id="shiftModalTitle">Нова зміна навчання</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <form th:action="@{/admin/settings/shifts/save}" method="post" id="shiftForm">
+                        <input type="hidden" id="shiftId" name="id">
+
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-8">
+                                <label class="form-label small fw-bold text-muted text-uppercase">Назва зміни</label>
+                                <input type="text" id="shiftNameInput" name="name" class="form-control bg-light border-0"
+                                       placeholder="Напр: ІІ зміна" required>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold text-muted text-uppercase">Порядок</label>
+                                <input type="number" id="shiftSortOrder" name="sortOrder" min="1" max="20"
+                                       class="form-control bg-light border-0 tabular-nums" value="1">
+                            </div>
+                        </div>
+
+                        <div class="form-check form-switch mb-4">
+                            <input class="form-check-input" type="checkbox" id="shiftIsDefault" name="isDefault" value="true">
+                            <label class="form-check-label ms-2" for="shiftIsDefault">Використовувати як зміну за замовчуванням для нових класів</label>
+                        </div>
+
+                        <button type="submit" class="btn btn-primary w-100 rounded-pill py-3 fw-bold shadow-sm">Зберегти зміну</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- MODAL: EDIT BELL -->
     <div class="modal fade" id="bellModal" tabindex="-1">
         <div class="modal-dialog modal-dialog-centered">
@@ -521,7 +631,16 @@
                     <form th:action="@{/admin/settings/bells/save}" method="post" id="bellForm">
                         <input type="hidden" id="bellId" name="id">
 
-                        <div class="row g-3 mb-3">
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold text-muted text-uppercase">Зміна навчання</label>
+                            <select id="bellShiftId" name="shiftId" class="form-select bg-light border-0" required>
+                                <option th:each="sh : ${schoolShifts}"
+                                        th:value="${sh.id}"
+                                        th:text="${sh.name}">І зміна</option>
+                            </select>
+                        </div>
+
+                        <div class="row g-3 mb-4">
                             <div class="col-md-4">
                                 <label class="form-label small fw-bold text-muted text-uppercase">№ уроку</label>
                                 <input type="number" id="bellLessonNumber" name="lessonNumber" min="1" max="15" class="form-control bg-light border-0 tabular-nums" required>
@@ -534,11 +653,6 @@
                                 <label class="form-label small fw-bold text-muted text-uppercase">Завершення</label>
                                 <input type="time" id="bellEndTime" name="endTime" class="form-control bg-light border-0" required>
                             </div>
-                        </div>
-
-                        <div class="mb-4">
-                            <label class="form-label small fw-bold text-muted text-uppercase">Зміна / Примітка</label>
-                            <input type="text" id="bellShiftName" name="shiftName" class="form-control bg-light border-0" placeholder="Напр: Основна зміна">
                         </div>
 
                         <button type="submit" class="btn btn-primary w-100 rounded-pill py-3 fw-bold shadow-sm">Зберегти зміни</button>
@@ -657,6 +771,17 @@
     </div>
 
     <script>
+        function showBootstrapModal(modalId) {
+            const modalEl = document.getElementById(modalId);
+            if (!modalEl || typeof bootstrap === 'undefined') return;
+            bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        }
+
+        function formatTimeInput(value) {
+            if (!value) return '';
+            return value.length >= 5 ? value.substring(0, 5) : value;
+        }
+
         function resetAcademicYearForm() {
             document.getElementById('calendarYearId').value = '';
             document.getElementById('calendarYearName').value = '';
@@ -695,6 +820,256 @@
             document.getElementById('editBreakFirstGrade').checked = false;
             document.getElementById('saveBreakBtn').innerHTML = '<i class="fas fa-plus me-1"></i> Додати';
             document.getElementById('cancelBreakEditBtn').classList.add('d-none');
+        }
+
+        function openNewShiftModal() {
+            document.getElementById('shiftModalTitle').textContent = 'Нова зміна навчання';
+            document.getElementById('shiftId').value = '';
+            document.getElementById('shiftNameInput').value = '';
+            const count = document.querySelectorAll('#shiftsList .shift-item').length;
+            document.getElementById('shiftSortOrder').value = count + 1;
+            document.getElementById('shiftIsDefault').checked = false;
+            showBootstrapModal('shiftModal');
+        }
+
+        function editShift(btn) {
+            document.getElementById('shiftModalTitle').textContent = 'Редагування зміни навчання';
+            document.getElementById('shiftId').value = btn.dataset.id || '';
+            document.getElementById('shiftNameInput').value = btn.dataset.name || '';
+            document.getElementById('shiftSortOrder').value = btn.dataset.sortOrder || 1;
+            document.getElementById('shiftIsDefault').checked = (btn.dataset.isDefault === 'true');
+            showBootstrapModal('shiftModal');
+        }
+
+        function updateNextLessonNumberForShift(shiftId) {
+            const lessonInput = document.getElementById('addBellLessonNumber');
+            if (!lessonInput) return;
+
+            let maxNum = 0;
+            document.querySelectorAll('#bellsTableBody .bell-row').forEach(function (row) {
+                const rowShift = row.dataset.shiftId || '';
+                if (!shiftId || rowShift === String(shiftId)) {
+                    const num = parseInt(row.dataset.lessonNumber || '0', 10);
+                    if (!isNaN(num) && num > maxNum) {
+                        maxNum = num;
+                    }
+                }
+            });
+            lessonInput.value = maxNum + 1;
+        }
+
+        function onAddBellShiftChange() {
+            const shiftSelect = document.getElementById('addBellShiftId');
+            if (!shiftSelect) return;
+            updateNextLessonNumberForShift(shiftSelect.value);
+            filterBellsByShift(shiftSelect.value);
+        }
+
+        function filterBellsByShift(shiftId) {
+            const tabs = document.querySelectorAll('#bellShiftFilterTabs .bell-shift-tab');
+            tabs.forEach(function (tab) {
+                const isSelected = tab.dataset.shiftId === String(shiftId);
+                tab.classList.toggle('btn-primary', isSelected);
+                tab.classList.toggle('btn-outline-secondary', !isSelected);
+            });
+
+            let visibleCount = 0;
+            document.querySelectorAll('#bellsTableBody .bell-row').forEach(function (row) {
+                const rowShift = row.dataset.shiftId || '';
+                const matches = (shiftId === 'ALL') || (rowShift === String(shiftId));
+                row.classList.toggle('d-none', !matches);
+                if (matches) visibleCount++;
+            });
+
+            const emptyRow = document.getElementById('emptyBellsRow');
+            if (emptyRow) {
+                emptyRow.classList.toggle('d-none', visibleCount > 0);
+            }
+
+            const addShiftSelect = document.getElementById('addBellShiftId');
+            if (addShiftSelect && shiftId !== 'ALL' && addShiftSelect.value !== String(shiftId)) {
+                addShiftSelect.value = String(shiftId);
+                updateNextLessonNumberForShift(shiftId);
+            }
+        }
+
+        function editBell(btn) {
+            document.getElementById('bellId').value = btn.dataset.id || '';
+            const bellShiftSelect = document.getElementById('bellShiftId');
+            if (bellShiftSelect && btn.dataset.shiftId) {
+                bellShiftSelect.value = btn.dataset.shiftId;
+            }
+            document.getElementById('bellLessonNumber').value = btn.dataset.lessonNumber || 1;
+            const startInput = document.getElementById('bellStartTime');
+            const endInput = document.getElementById('bellEndTime');
+            startInput.value = formatTimeInput(btn.dataset.start);
+            endInput.value = formatTimeInput(btn.dataset.end);
+            startInput.setCustomValidity('');
+            endInput.setCustomValidity('');
+            showBootstrapModal('bellModal');
+        }
+
+        function openNewLessonTypeModal() {
+            document.getElementById('lessonTypeModalTitle').textContent = 'Новий вид заняття';
+            document.getElementById('ltId').value = '';
+            document.getElementById('ltName').value = '';
+            document.getElementById('ltShortName').value = '';
+            document.getElementById('ltWeight').value = '1.0';
+            document.getElementById('ltColor').value = 'primary';
+            document.getElementById('ltIcon').value = 'fa-book-open';
+            document.getElementById('ltSummary').checked = false;
+            document.getElementById('ltActive').checked = true;
+            showBootstrapModal('lessonTypeModal');
+        }
+
+        function editLessonType(btn) {
+            document.getElementById('lessonTypeModalTitle').textContent = 'Редагування виду заняття';
+            document.getElementById('ltId').value = btn.dataset.id || '';
+            document.getElementById('ltName').value = btn.dataset.name || '';
+            document.getElementById('ltShortName').value = btn.dataset.shortName || '';
+            document.getElementById('ltWeight').value = btn.dataset.weight || '1.0';
+            document.getElementById('ltColor').value = btn.dataset.color || 'primary';
+            document.getElementById('ltIcon').value = btn.dataset.icon || 'fa-book-open';
+            document.getElementById('ltSummary').checked = (btn.dataset.summary === 'true');
+            document.getElementById('ltActive').checked = (btn.dataset.active === 'true');
+            showBootstrapModal('lessonTypeModal');
+        }
+
+        function openNewGroupTypeModal() {
+            document.getElementById('groupTypeModalTitle').textContent = 'Новий тип навчальної групи';
+            document.getElementById('gtId').value = '';
+            document.getElementById('gtName').value = '';
+            document.getElementById('gtColor').value = 'primary';
+            document.getElementById('gtIcon').value = 'fa-school';
+            document.getElementById('gtActive').checked = true;
+            showBootstrapModal('groupTypeModal');
+        }
+
+        function editGroupType(btn) {
+            document.getElementById('groupTypeModalTitle').textContent = 'Редагування типу навчальної групи';
+            document.getElementById('gtId').value = btn.dataset.id || '';
+            document.getElementById('gtName').value = btn.dataset.name || '';
+            document.getElementById('gtColor').value = btn.dataset.color || 'primary';
+            document.getElementById('gtIcon').value = btn.dataset.icon || 'fa-school';
+            document.getElementById('gtActive').checked = (btn.dataset.active === 'true');
+            showBootstrapModal('groupTypeModal');
+        }
+
+        function initSettingsTab() {
+            // Ініціалізація фільтра дзвінків за замовчуванням та номера уроку для обраної зміни
+            const addShiftSelect = document.getElementById('addBellShiftId');
+            if (addShiftSelect && addShiftSelect.value) {
+                updateNextLessonNumberForShift(addShiftSelect.value);
+                filterBellsByShift(addShiftSelect.value);
+            }
+
+            // Хелпер перевірки інтервалів (дати та часу)
+            function bindIntervalValidation(formId, rules) {
+                const form = document.getElementById(formId);
+                if (!form || form.dataset.validationBound === 'true') return;
+                form.dataset.validationBound = 'true';
+
+                rules.forEach(function (rule) {
+                    const startEl = document.getElementById(rule.startId);
+                    const endEl = document.getElementById(rule.endId);
+                    if (!startEl || !endEl) return;
+
+                    const clearError = function () {
+                        endEl.setCustomValidity('');
+                    };
+
+                    startEl.addEventListener('change', function () {
+                        clearError();
+                        if (rule.autoFillEnd && startEl.value && !endEl.value) {
+                            endEl.value = startEl.value;
+                        }
+                    });
+                    endEl.addEventListener('change', clearError);
+                    endEl.addEventListener('input', clearError);
+                });
+
+                form.addEventListener('submit', function (event) {
+                    for (let i = 0; i < rules.length; i++) {
+                        const rule = rules[i];
+                        const startEl = document.getElementById(rule.startId);
+                        const endEl = document.getElementById(rule.endId);
+                        if (!startEl || !endEl || !startEl.value || !endEl.value) continue;
+
+                        const invalid = rule.strict
+                            ? (endEl.value <= startEl.value)
+                            : (endEl.value < startEl.value);
+
+                        if (invalid) {
+                            event.preventDefault();
+                            endEl.setCustomValidity(rule.message);
+                            endEl.reportValidity();
+                            return;
+                        }
+                        endEl.setCustomValidity('');
+                    }
+                });
+            }
+
+            bindIntervalValidation('academicYearForm', [
+                {
+                    startId: 'calendarYearStart',
+                    endId: 'calendarYearEnd',
+                    strict: false,
+                    message: 'Дата закінчення навчального року не може бути раніше дати його початку.'
+                },
+                {
+                    startId: 'term1Start',
+                    endId: 'term1End',
+                    strict: false,
+                    message: 'Дата завершення I семестру не може бути раніше дати його початку.'
+                },
+                {
+                    startId: 'term1End',
+                    endId: 'term2Start',
+                    strict: true,
+                    message: 'Початок II семестру має бути пізніше за завершення I семестру.'
+                },
+                {
+                    startId: 'term2Start',
+                    endId: 'term2End',
+                    strict: false,
+                    message: 'Дата завершення II семестру не може бути раніше дати його початку.'
+                }
+            ]);
+
+            bindIntervalValidation('academicBreakForm', [
+                {
+                    startId: 'editBreakStart',
+                    endId: 'editBreakEnd',
+                    strict: false,
+                    autoFillEnd: true,
+                    message: 'Дата завершення періоду не може бути раніше дати початку.'
+                }
+            ]);
+
+            bindIntervalValidation('addBellForm', [
+                {
+                    startId: 'addBellStartTime',
+                    endId: 'addBellEndTime',
+                    strict: true,
+                    message: 'Час завершення уроку має бути пізніше за час початку.'
+                }
+            ]);
+
+            bindIntervalValidation('bellForm', [
+                {
+                    startId: 'bellStartTime',
+                    endId: 'bellEndTime',
+                    strict: true,
+                    message: 'Час завершення уроку має бути пізніше за час початку.'
+                }
+            ]);
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initSettingsTab);
+        } else {
+            initSettingsTab();
         }
     </script>
 </div>

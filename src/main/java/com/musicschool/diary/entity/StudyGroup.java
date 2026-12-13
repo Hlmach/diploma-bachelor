@@ -181,6 +181,28 @@ public class StudyGroup {
                 .orElse(StudyMode.ONSITE);
     }
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "shift_id")
+    private SchoolShift shift;
+
+    public SchoolShift getEffectiveShift() {
+        if (this.shift != null) {
+            return this.shift;
+        }
+        if (this.parentGroup != null) {
+            return this.parentGroup.getEffectiveShift();
+        }
+        return null;
+    }
+
+    public SchoolShift getShift() {
+        return shift;
+    }
+
+    public void setShift(SchoolShift shift) {
+        this.shift = shift;
+    }
+
     public Integer getId() {
         return id;
     }

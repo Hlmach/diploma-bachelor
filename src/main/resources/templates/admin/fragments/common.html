@@ -14,7 +14,10 @@
             <span th:if="${param.error[0] == 'conflict_group'}">Для цієї групи вже заплановано інше заняття у цей час.</span>
             <span th:if="${param.error[0] == 'conflict_student'}">У одного або кількох учнів виявлено накладку в розкладі.</span>
             <span th:if="${param.error[0] == 'invalid_slot'}">Некоректний часовий інтервал або не обрано курс.</span>
-            <span th:if="${param.error[0] == 'invalid_bell'}">Час завершення уроку має бути пізнішим за час початку.</span>
+            <span th:if="${param.error[0] == 'invalid_bell'}">Час завершення уроку має бути пізнішим за час початку або дзвінок із таким номером у цій зміні вже існує.</span>
+            <span th:if="${param.error[0] == 'invalid_shift'}">Не вдалося зберегти зміну: перевірте унікальність назви зміни.</span>
+            <span th:if="${param.error[0] == 'last_shift'}">Неможливо видалити єдину зміну закладу.</span>
+            <span th:if="${param.error[0] == 'shift_in_use'}">Неможливо видалити зміну, оскільки за нею закріплені навчальні класи.</span>
             <span th:if="${param.error[0] == 'not_found'}">Запис не знайдено або доступ заборонено.</span>
         </div>
         <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert"></button>
@@ -28,6 +31,8 @@
             <span th:if="${param.saved[0] == 'semester'}">Межі навчального семестру та правила парності тижнів оновлено.</span>
             <span th:if="${param.saved[0] == 'semester_sync'}">Дати дії всіх активних слотів синхронізовано з межами семестру.</span>
             <span th:if="${param.saved[0] == 'parity'}">Порядок чергування тижнів (Чисельник / Знаменник) змінено.</span>
+            <span th:if="${param.saved[0] == 'shift'}">Зміну навчання збережено.</span>
+            <span th:if="${param.saved[0] == 'shift_deleted'}">Зміну навчання видалено.</span>
             <span th:if="${param.saved[0] == 'bells_generated'}">Розклад дзвінків закладу успішно згенеровано.</span>
             <span th:if="${param.saved[0] == 'bell'}">Дзвінок уроку збережено.</span>
             <span th:if="${param.saved[0] == 'bell_deleted'}">Дзвінок уроку видалено.</span>

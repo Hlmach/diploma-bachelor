@@ -142,7 +142,8 @@
 </head>
 <body th:with="maxG=${school != null && school.maxGrade != null ? school.maxGrade : 12},
                ltList=${gradebookLessonTypes},
-               ltMap=${lessonTypeByCode}">
+               ltMap=${lessonTypeByCode},
+               curatorLbl=${school != null && school.curatorLabel != null ? school.curatorLabel : 'Куратор'}">
 
 <nav class="navbar navbar-expand-lg mb-4 sticky-top">
     <div class="container-fluid px-4">
@@ -161,6 +162,14 @@
             <span id="ajaxSaveIndicator" class="badge bg-success bg-opacity-10 text-success border border-success rounded-pill px-3 py-2 d-none">
                 <i class="fas fa-check-circle me-1"></i><span>Збережено</span>
             </span>
+            <a th:if="${curatedGroups != null && !#lists.isEmpty(curatedGroups)}"
+               th:href="@{/teacher/curator}"
+               class="btn btn-outline-info btn-sm rounded-pill px-3 fw-bold d-inline-flex align-items-center"
+               title="Відкрити кабінет класного керівника">
+                <i class="fas fa-user-tie me-1"></i>
+                <span th:text="${curatorLbl} + ':'">Куратор:</span>
+                <span class="ms-1" th:text="${#strings.listJoin(curatedGroups.![name], ', ')}">1-А</span>
+            </a>
             <a th:href="@{/teacher/schedule}" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-bold">
                 <i class="fas fa-calendar-alt me-1"></i> Мій розклад
             </a>

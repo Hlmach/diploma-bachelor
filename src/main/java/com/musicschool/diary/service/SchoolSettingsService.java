@@ -16,12 +16,15 @@ import com.musicschool.diary.entity.School;
 import com.musicschool.diary.entity.SchoolBell;
 import com.musicschool.diary.entity.SchoolGroupType;
 import com.musicschool.diary.entity.SchoolLessonType;
+import com.musicschool.diary.entity.SchoolShift;
 import com.musicschool.diary.entity.SchoolType;
 import com.musicschool.diary.repository.ScheduleSlotRepository;
 import com.musicschool.diary.repository.SchoolBellRepository;
 import com.musicschool.diary.repository.SchoolGroupTypeRepository;
 import com.musicschool.diary.repository.SchoolLessonTypeRepository;
 import com.musicschool.diary.repository.SchoolRepository;
+import com.musicschool.diary.repository.SchoolShiftRepository;
+import com.musicschool.diary.repository.StudyGroupRepository;
 
 @Service
 public class SchoolSettingsService {
@@ -30,7 +33,9 @@ public class SchoolSettingsService {
     private final SchoolLessonTypeRepository lessonTypeRepo;
     private final SchoolGroupTypeRepository groupTypeRepo;
     private final SchoolBellRepository bellRepo;
+    private final SchoolShiftRepository shiftRepo;
     private final ScheduleSlotRepository scheduleSlotRepo;
+    private final StudyGroupRepository studyGroupRepository;
 
     @Value("${app.deployment-mode:MULTI_TENANT}")
     private String deploymentMode;
@@ -39,12 +44,16 @@ public class SchoolSettingsService {
                                  SchoolLessonTypeRepository lessonTypeRepo,
                                  SchoolGroupTypeRepository groupTypeRepo,
                                  SchoolBellRepository bellRepo,
-                                 ScheduleSlotRepository scheduleSlotRepo) {
+                                 SchoolShiftRepository shiftRepo,
+                                 ScheduleSlotRepository scheduleSlotRepo,
+                                 StudyGroupRepository studyGroupRepository) {
         this.schoolRepo = schoolRepo;
         this.lessonTypeRepo = lessonTypeRepo;
         this.groupTypeRepo = groupTypeRepo;
         this.bellRepo = bellRepo;
+        this.shiftRepo = shiftRepo;
         this.scheduleSlotRepo = scheduleSlotRepo;
+        this.studyGroupRepository = studyGroupRepository;
     }
 
     public boolean isMultiTenantMode() {
@@ -90,45 +99,10 @@ public class SchoolSettingsService {
     }
 
     @Transactional
-    public List<SchoolBell> generateStandardBells(School school,
-                                                  LocalTime firstLessonStart,
-                                                  int lessonDurationMinutes,
-                                                  int shortBreakMinutes,
-                                                  int longBreakAfterLesson,
-                                                  int longBreakMinutes,
-                                                  int lessonsCount,
-                                                  String shiftName) {
-        int safeDuration = Math.max(15, Math.min(180, lessonDurationMinutes));
-        int safeShortBreak = Math.max(0, Math.min(60, shortBreakMinutes));
-        int safeLongBreak = Math.max(safeShortBreak, Math.min(90, longBreakMinutes));
-        int safeCount = Math.max(1, Math.min(16, lessonsCount));
-
-        bellRepo.deleteBySchoolId(school.getId());
-        bellRepo.flush();
-
-        String normalizedShift = (shiftName != null && !shiftName.isBlank()) ? shiftName.trim() : null;
-        List<SchoolBell> created = new ArrayList<>();
-        LocalTime cursor = firstLessonStart;
-
-        for (int num = 1; num <= safeCount; num++) {
-            LocalTime lessonEnd = cursor.plusMinutes(safeDuration);
-            if (!lessonEnd.isAfter(cursor)) {
-                break;
-            }
-            SchoolBell bell = new SchoolBell(school, num, cursor, lessonEnd, normalizedShift);
-            created.add(bellRepo.save(bell));
-
-            int breakToAdd = (longBreakAfterLesson > 0 && num == longBreakAfterLesson)
-                    ? safeLongBreak
-                    : safeShortBreak;
-            LocalTime nextStart = lessonEnd.plusMinutes(breakToAdd);
-            if (!nextStart.isAfter(lessonEnd)) {
-                break;
-            }
-            cursor = nextStart;
-        }
-
-        return created;
+    public SchoolShift getOrCreateDefaultShift(School school) {
+        return shiftRepo.findFirstBySchoolIdAndIsDefaultTrueOrderByIdAsc(school.getId())
+                .or(() -> shiftRepo.findFirstBySchoolIdOrderBySortOrderAscIdAsc(school.getId()))
+                .orElseGet(() -> shiftRepo.save(new SchoolShift(school, "1-ша зміна (основна)", true, 1)));
     }
 
     @Transactional
@@ -138,12 +112,18 @@ public class SchoolSettingsService {
                                     LocalTime startTime,
                                     LocalTime endTime,
                                     String shiftName) {
-        if (lessonNumber == null || lessonNumber < 1 || startTime == null || endTime == null || !endTime.isAfter(startTime)) {
-            return false;
-        }
+        return saveOrUpdateBell(school, null, id, lessonNumber, startTime, endTime, shiftName);
+    }
 
-        Optional<SchoolBell> duplicate = bellRepo.findBySchoolIdAndLessonNumber(school.getId(), lessonNumber);
-        if (duplicate.isPresent() && (id == null || !duplicate.get().getId().equals(id))) {
+    @Transactional
+    public boolean saveOrUpdateBell(School school,
+                                    Integer shiftId,
+                                    Integer id,
+                                    Integer lessonNumber,
+                                    LocalTime startTime,
+                                    LocalTime endTime,
+                                    String shiftName) {
+        if (lessonNumber == null || lessonNumber < 1 || startTime == null || endTime == null || !endTime.isAfter(startTime)) {
             return false;
         }
 
@@ -155,11 +135,29 @@ public class SchoolSettingsService {
             return false;
         }
 
+        SchoolShift targetShift;
+        if (shiftId != null) {
+            targetShift = shiftRepo.findByIdAndSchoolId(shiftId, school.getId()).orElse(null);
+            if (targetShift == null) {
+                return false;
+            }
+        } else if (bell.getShift() != null) {
+            targetShift = bell.getShift();
+        } else {
+            targetShift = getOrCreateDefaultShift(school);
+        }
+
+        Optional<SchoolBell> duplicate = bellRepo.findByShiftIdAndLessonNumber(targetShift.getId(), lessonNumber);
+        if (duplicate.isPresent() && (id == null || !duplicate.get().getId().equals(id))) {
+            return false;
+        }
+
         bell.setSchool(school);
+        bell.setShift(targetShift);
         bell.setLessonNumber(lessonNumber);
         bell.setStartTime(startTime);
         bell.setEndTime(endTime);
-        bell.setShiftName(shiftName != null && !shiftName.isBlank() ? shiftName.trim() : null);
+        bell.setShiftName(shiftName != null && !shiftName.isBlank() ? shiftName.trim() : targetShift.getName());
 
         bellRepo.save(bell);
         return true;
@@ -352,5 +350,98 @@ public class SchoolSettingsService {
                 groupTypeRepo.save(gt);
             }
         }
+
+        getOrCreateDefaultShift(school);
+    }
+
+    @Transactional
+    public SchoolShift saveOrUpdateShift(School school,
+                                         Integer shiftId,
+                                         String name,
+                                         Integer sortOrder,
+                                         boolean makeDefault) {
+        if (school == null || name == null || name.isBlank()) {
+            return null;
+        }
+
+        String trimmedName = name.trim();
+        if (trimmedName.length() > 80) {
+            trimmedName = trimmedName.substring(0, 80);
+        }
+
+        Optional<SchoolShift> existingByName = shiftRepo.findBySchoolIdAndNameIgnoreCase(school.getId(), trimmedName);
+        if (existingByName.isPresent() && (shiftId == null || !existingByName.get().getId().equals(shiftId))) {
+            return null;
+        }
+
+        SchoolShift shift = (shiftId != null)
+                ? shiftRepo.findByIdAndSchoolId(shiftId, school.getId()).orElse(null)
+                : new SchoolShift();
+
+        if (shift == null) {
+            return null;
+        }
+
+        long totalShifts = shiftRepo.countBySchoolId(school.getId());
+        boolean shouldBeDefault = makeDefault || totalShifts == 0 || (shiftId == null && shiftRepo.findFirstBySchoolIdAndIsDefaultTrueOrderByIdAsc(school.getId()).isEmpty());
+
+        if (shouldBeDefault) {
+            List<SchoolShift> allShifts = shiftRepo.findBySchoolIdOrderBySortOrderAscIdAsc(school.getId());
+            for (SchoolShift other : allShifts) {
+                if (other.getId() != null && !other.getId().equals(shiftId) && Boolean.TRUE.equals(other.getIsDefault())) {
+                    other.setIsDefault(false);
+                    shiftRepo.save(other);
+                }
+            }
+        }
+
+        shift.setSchool(school);
+        shift.setName(trimmedName);
+        shift.setSortOrder(sortOrder != null && sortOrder > 0 ? sortOrder : (int) totalShifts + 1);
+        shift.setIsDefault(shouldBeDefault);
+
+        SchoolShift saved = shiftRepo.save(shift);
+
+        List<SchoolBell> shiftBells = bellRepo.findByShiftIdOrderByLessonNumberAsc(saved.getId());
+        for (SchoolBell bell : shiftBells) {
+            bell.setShiftName(saved.getName());
+            bellRepo.save(bell);
+        }
+
+        return saved;
+    }
+
+    @Transactional
+    public String deleteShift(School school, Integer shiftId) {
+        if (school == null || shiftId == null) {
+            return "not_found";
+        }
+
+        SchoolShift target = shiftRepo.findByIdAndSchoolId(shiftId, school.getId()).orElse(null);
+        if (target == null) {
+            return "not_found";
+        }
+
+        if (shiftRepo.countBySchoolId(school.getId()) <= 1) {
+            return "last_shift";
+        }
+
+        if (studyGroupRepository.countByShiftId(shiftId) > 0) {
+            return "shift_in_use";
+        }
+
+        boolean wasDefault = Boolean.TRUE.equals(target.getIsDefault());
+        bellRepo.deleteByShiftId(shiftId);
+        shiftRepo.delete(target);
+        shiftRepo.flush();
+
+        if (wasDefault) {
+            shiftRepo.findFirstBySchoolIdOrderBySortOrderAscIdAsc(school.getId()).ifPresent(first -> {
+                first.setIsDefault(true);
+                shiftRepo.save(first);
+            });
+        }
+
+        return null;
     }
 }

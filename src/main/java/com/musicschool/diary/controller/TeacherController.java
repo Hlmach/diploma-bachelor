@@ -45,6 +45,7 @@ import com.musicschool.diary.entity.ScheduleSlot;
 import com.musicschool.diary.entity.School;
 import com.musicschool.diary.entity.SchoolLessonType;
 import com.musicschool.diary.entity.StudyGroup;
+import com.musicschool.diary.entity.Subject;
 import com.musicschool.diary.entity.TeacherSubstitution;
 import com.musicschool.diary.entity.User;
 import com.musicschool.diary.repository.AcademicYearRepository;
@@ -193,6 +194,793 @@ public class TeacherController {
                 .anyMatch(lt -> lessonTypeCode.equalsIgnoreCase(lt.getCode())
                         && Boolean.TRUE.equals(lt.getIsSummary()));
     }
+
+    private List<StudyGroup> getCuratedGroupsSorted(Integer teacherId) {
+        if (teacherId == null) {
+            return Collections.emptyList();
+        }
+        List<StudyGroup> groups = new ArrayList<>(groupRepo.findByCuratorIdAndIsActiveTrue(teacherId));
+        groups.sort(Comparator.comparing(StudyGroup::getName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)));
+        return groups;
+    }
+
+    // =========================================================================
+    // КАБІНЕТ КЛАСНОГО КЕРІВНИКА (СКЛАД, РОЗКЛАД, ЖУРНАЛИ, ВІДВІДУВАНІСТЬ)
+    // =========================================================================
+
+    @GetMapping("/curator")
+    public String curatorDashboard(
+            @RequestParam(required = false) Integer groupId,
+            @RequestParam(defaultValue = "roster") String tab,
+            @RequestParam(required = false) Integer termId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate weekDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate attFrom,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate attTo,
+            @RequestParam(required = false) Integer attStudentId,
+            HttpSession session,
+            Model model) {
+
+        User user = (User) session.getAttribute("user");
+        if (user == null || !"TEACHER".equals(user.getRole())) {
+            return "redirect:/login";
+        }
+
+        LocalDate today = LocalDate.now();
+        List<Enrollment> ownEnrollments = new ArrayList<>(enrollmentRepo.findByTeacherId(user.getId()));
+        ownEnrollments.sort(ENROLLMENT_JOURNAL_COMPARATOR);
+
+        List<TeacherSubstitution> todaySubstitutions =
+                substitutionRepo.findActiveForSubstituteTeacher(user.getId(), today);
+
+        List<StudyGroup> curatedGroups = getCuratedGroupsSorted(user.getId());
+
+        model.addAttribute("teacherName", user.getFullName());
+        model.addAttribute("currentTeacherId", user.getId());
+        model.addAttribute("curatedGroups", curatedGroups);
+        model.addAttribute("activeSubstitutions", todaySubstitutions);
+        model.addAttribute("activeTab", tab);
+
+        if (curatedGroups.isEmpty()) {
+            model.addAttribute("school", resolveTeacherSchool(user, ownEnrollments, Collections.emptyList(), null));
+            model.addAttribute("selectedGroup", null);
+            return "teacher-curator";
+        }
+
+        StudyGroup selectedGroup = null;
+        if (groupId != null) {
+            selectedGroup = curatedGroups.stream()
+                    .filter(g -> Objects.equals(g.getId(), groupId))
+                    .findFirst()
+                    .orElse(null);
+            if (selectedGroup == null) {
+                return "redirect:/teacher/curator?error=access_denied";
+            }
+        } else {
+            selectedGroup = curatedGroups.get(0);
+        }
+
+        StudyGroup loadedGroup = groupRepo.findByIdWithStudents(selectedGroup.getId())
+                .orElse(selectedGroup);
+
+        School school = resolveTeacherSchool(user, ownEnrollments, Collections.emptyList(), null);
+        model.addAttribute("school", school);
+        model.addAttribute("selectedGroup", loadedGroup);
+        model.addAttribute("selectedGroupId", loadedGroup.getId());
+
+        // Підгрупи закріпленого класу
+        List<StudyGroup> rawSubgroups = groupRepo.findAll().stream()
+                .filter(g -> Boolean.TRUE.equals(g.getIsActive()))
+                .filter(g -> g.getParentGroup() != null && Objects.equals(g.getParentGroup().getId(), loadedGroup.getId()))
+                .sorted(Comparator.comparing(StudyGroup::getName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)))
+                .collect(Collectors.toList());
+
+        List<StudyGroup> loadedSubgroups = new ArrayList<>();
+        Map<Integer, List<String>> studentSubgroupNamesMap = new HashMap<>();
+        for (StudyGroup sg : rawSubgroups) {
+            StudyGroup loadedSg = groupRepo.findByIdWithStudents(sg.getId()).orElse(sg);
+            loadedSubgroups.add(loadedSg);
+            for (User st : loadedSg.getOnsiteStudents()) {
+                if (st.getId() != null) {
+                    studentSubgroupNamesMap
+                            .computeIfAbsent(st.getId(), k -> new ArrayList<>())
+                            .add(loadedSg.getName());
+                }
+            }
+        }
+        model.addAttribute("classSubgroups", loadedSubgroups);
+
+        // Учні класу: очні та індивідуальні
+        List<User> onsiteStudents = new ArrayList<>(loadedGroup.getOnsiteStudents());
+        onsiteStudents.sort(Comparator.comparing(User::getFullName, String.CASE_INSENSITIVE_ORDER));
+
+        List<User> individualStudents = new ArrayList<>(loadedGroup.getIndividualStudents());
+        individualStudents.sort(Comparator.comparing(User::getFullName, String.CASE_INSENSITIVE_ORDER));
+
+        Set<Integer> onsiteIds = onsiteStudents.stream()
+                .map(User::getId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Set<Integer> individualIds = individualStudents.stream()
+                .map(User::getId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+
+        List<User> allClassStudents = new ArrayList<>();
+        allClassStudents.addAll(onsiteStudents);
+        for (User ind : individualStudents) {
+            if (ind.getId() != null && !onsiteIds.contains(ind.getId())) {
+                allClassStudents.add(ind);
+            }
+        }
+        allClassStudents.sort(Comparator.comparing(User::getFullName, String.CASE_INSENSITIVE_ORDER));
+
+        model.addAttribute("onsiteStudents", onsiteStudents);
+        model.addAttribute("individualStudents", individualStudents);
+        model.addAttribute("allClassStudents", allClassStudents);
+        model.addAttribute("totalStudentsCount", allClassStudents.size());
+        model.addAttribute("onsiteCount", onsiteStudents.size());
+        model.addAttribute("individualCount", individualStudents.size());
+
+        // Навчальний рік і семестри
+        AcademicYear activeYear = (school != null && school.getId() != null)
+                ? academicYearRepo.findActiveWithTerms(school.getId()).orElse(null)
+                : null;
+        List<AcademicTerm> terms = (activeYear != null && activeYear.getTerms() != null)
+                ? activeYear.getTerms().stream()
+                    .sorted(Comparator.comparing(AcademicTerm::getTermNumber, Comparator.nullsLast(Comparator.naturalOrder())))
+                    .collect(Collectors.toList())
+                : Collections.emptyList();
+
+        AcademicTerm selectedTerm = null;
+        if (!terms.isEmpty()) {
+            if (termId != null) {
+                selectedTerm = terms.stream()
+                        .filter(t -> Objects.equals(t.getId(), termId))
+                        .findFirst()
+                        .orElse(terms.get(0));
+            } else {
+                selectedTerm = terms.stream()
+                        .filter(t -> t.getStartDate() != null && t.getEndDate() != null
+                                && !today.isBefore(t.getStartDate()) && !today.isAfter(t.getEndDate()))
+                        .findFirst()
+                        .orElse(terms.get(0));
+            }
+        }
+        model.addAttribute("terms", terms);
+        model.addAttribute("selectedTerm", selectedTerm);
+        model.addAttribute("selectedTermId", selectedTerm != null ? selectedTerm.getId() : null);
+
+        List<SchoolLessonType> schoolLessonTypes = getSchoolLessonTypes(school);
+        Map<String, SchoolLessonType> lessonTypeByCode = new LinkedHashMap<>();
+        for (SchoolLessonType lt : schoolLessonTypes) {
+            if (lt.getCode() != null) {
+                lessonTypeByCode.put(lt.getCode(), lt);
+            }
+        }
+        model.addAttribute("lessonTypeByCode", lessonTypeByCode);
+
+        // Усі курси (enrollments) класу, його підгруп та індивідуальних учнів класу
+        Set<Integer> classAndSubgroupIds = new LinkedHashSet<>();
+        classAndSubgroupIds.add(loadedGroup.getId());
+        for (StudyGroup sg : loadedSubgroups) {
+            if (sg.getId() != null) {
+                classAndSubgroupIds.add(sg.getId());
+            }
+        }
+
+        List<Enrollment> allSchoolEnrollments = enrollmentRepo.findAll().stream()
+                .filter(en -> school == null || (en.getSchool() != null && Objects.equals(en.getSchool().getId(), school.getId())))
+                .collect(Collectors.toList());
+
+        List<Enrollment> classEnrollments = allSchoolEnrollments.stream()
+                .filter(en -> en.isGroupEnrollment()
+                        && en.getStudyGroup() != null
+                        && classAndSubgroupIds.contains(en.getStudyGroup().getId()))
+                .sorted(ENROLLMENT_JOURNAL_COMPARATOR)
+                .collect(Collectors.toList());
+
+        List<Enrollment> individualEnrollments = allSchoolEnrollments.stream()
+                .filter(en -> !en.isGroupEnrollment()
+                        && en.getStudent() != null
+                        && individualIds.contains(en.getStudent().getId()))
+                .sorted(ENROLLMENT_JOURNAL_COMPARATOR)
+                .collect(Collectors.toList());
+
+        List<Enrollment> combinedTrackedEnrollments = new ArrayList<>();
+        combinedTrackedEnrollments.addAll(classEnrollments);
+        combinedTrackedEnrollments.addAll(individualEnrollments);
+
+        // =====================================================================
+        // 2. РОЗКЛАД КЛАСУ (НА ТИЖДЕНЬ)
+        // =====================================================================
+        LocalDate refWeekDate = (weekDate != null) ? weekDate : today;
+        LocalDate classWeekStart = refWeekDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        LocalDate classWeekEnd = classWeekStart.plusDays(6);
+
+        List<Integer> classEnrollmentIds = classEnrollments.stream()
+                .map(Enrollment::getId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toList());
+
+        List<ScheduleSlot> classSlots = classEnrollmentIds.isEmpty()
+                ? Collections.emptyList()
+                : scheduleSlotRepo.findActiveByEnrollmentIdsWithDetails(classEnrollmentIds);
+
+        List<TeacherSubstitution> classWeekSubstitutions = classEnrollmentIds.isEmpty()
+                ? Collections.emptyList()
+                : substitutionRepo.findActiveForEnrollmentsInRange(classEnrollmentIds, classWeekStart, classWeekEnd);
+
+        List<CuratorScheduleDayView> classWeekDays = new ArrayList<>();
+        for (int i = 0; i < 7; i++) {
+            LocalDate currentDate = classWeekStart.plusDays(i);
+            DayOfWeek dow = currentDate.getDayOfWeek();
+            List<CuratorScheduleSlotView> daySlots = new ArrayList<>();
+
+            for (ScheduleSlot slot : classSlots) {
+                if (!slot.isActiveOnDate(currentDate)) {
+                    continue;
+                }
+                Enrollment en = slot.getEnrollment();
+                if (en == null) {
+                    continue;
+                }
+                StudyGroup targetGroup = en.getStudyGroup();
+                if (academicCalendarService.isLessonHiddenOnDate(
+                        school != null ? school.getId() : null, currentDate, targetGroup)) {
+                    continue;
+                }
+
+                TeacherSubstitution activeSub = classWeekSubstitutions.stream()
+                        .filter(ts -> ts.getEnrollment() != null
+                                && Objects.equals(ts.getEnrollment().getId(), en.getId())
+                                && ts.getSubstituteTeacher() != null
+                                && !currentDate.isBefore(ts.getStartDate())
+                                && !currentDate.isAfter(ts.getEndDate()))
+                        .findFirst()
+                        .orElse(null);
+
+                boolean isSubgroupSlot = targetGroup != null
+                        && !Objects.equals(targetGroup.getId(), loadedGroup.getId());
+
+                daySlots.add(new CuratorScheduleSlotView(
+                        slot.getId(),
+                        en.getId(),
+                        slot.getLessonNumber(),
+                        slot.getStartTime(),
+                        slot.getEndTime(),
+                        slot.getRoom(),
+                        slot.getLessonType(),
+                        en.getSubject() != null ? en.getSubject().getName() : "Предмет",
+                        en.getTeacherDisplayName(),
+                        targetGroup != null ? targetGroup.getName() : loadedGroup.getName(),
+                        isSubgroupSlot,
+                        activeSub != null ? activeSub.getSubstituteTeacher().getFullName() : null,
+                        activeSub != null ? activeSub.getReason() : null
+                ));
+            }
+
+            daySlots.sort(Comparator
+                    .comparing(CuratorScheduleSlotView::getStartTime, Comparator.nullsLast(Comparator.naturalOrder()))
+                    .thenComparing(CuratorScheduleSlotView::getLessonNumber, Comparator.nullsLast(Comparator.naturalOrder()))
+                    .thenComparing(CuratorScheduleSlotView::getGroupName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)));
+
+            classWeekDays.add(new CuratorScheduleDayView(
+                    dow,
+                    getUkrainianDayName(dow),
+                    getUkrainianShortDayName(dow),
+                    currentDate,
+                    currentDate.equals(today),
+                    daySlots
+            ));
+        }
+
+        boolean classHasSundayLessons = classWeekDays.stream()
+                .filter(d -> d.getDayOfWeek() == DayOfWeek.SUNDAY)
+                .anyMatch(d -> !d.getSlots().isEmpty());
+
+        model.addAttribute("classWeekStart", classWeekStart);
+        model.addAttribute("classWeekEnd", classWeekEnd);
+        model.addAttribute("classPrevWeekDate", classWeekStart.minusWeeks(1));
+        model.addAttribute("classNextWeekDate", classWeekStart.plusWeeks(1));
+        model.addAttribute("classReferenceDate", refWeekDate);
+        model.addAttribute("isClassCurrentWeek",
+                classWeekStart.equals(today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))));
+        model.addAttribute("classWeekDays", classWeekDays);
+        model.addAttribute("classHasSundayLessons", classHasSundayLessons);
+
+        // =====================================================================
+        // 3. ЖУРНАЛИ КЛАСУ, ЗВЕДЕНИЙ ТАБЕЛЬ ТА 4. ОБЛІК ВІДВІДУВАНОСТІ
+        // =====================================================================
+        LocalDate effectiveAttFrom = attFrom != null
+                ? attFrom
+                : (selectedTerm != null && selectedTerm.getStartDate() != null
+                        ? selectedTerm.getStartDate()
+                        : today.withDayOfMonth(1));
+        LocalDate effectiveAttTo = attTo != null ? attTo : today;
+        if (effectiveAttTo.isBefore(effectiveAttFrom)) {
+            effectiveAttTo = effectiveAttFrom;
+        }
+        model.addAttribute("attFrom", effectiveAttFrom);
+        model.addAttribute("attTo", effectiveAttTo);
+        model.addAttribute("attStudentId", attStudentId);
+
+        Map<Integer, Subject> orderedSubjectsMap = new LinkedHashMap<>();
+        for (Enrollment en : classEnrollments) {
+            if (en.getSubject() != null && en.getSubject().getId() != null) {
+                orderedSubjectsMap.putIfAbsent(en.getSubject().getId(), en.getSubject());
+            }
+        }
+        for (Enrollment en : individualEnrollments) {
+            if (en.getSubject() != null && en.getSubject().getId() != null) {
+                orderedSubjectsMap.putIfAbsent(en.getSubject().getId(), en.getSubject());
+            }
+        }
+        List<Subject> classSubjects = new ArrayList<>(orderedSubjectsMap.values());
+        model.addAttribute("classSubjects", classSubjects);
+
+        // Агрегація оцінок та пропусків по всіх журналах класу
+        Map<Integer, Map<Integer, List<Double>>> studentSubjectWeightedScores = new HashMap<>();
+        Map<Integer, Map<Integer, Integer>> studentSubjectSummaryGrade = new HashMap<>();
+        Map<Integer, Integer> studentTotalMarkedMap = new HashMap<>();
+        Map<Integer, Integer> studentPresentCountMap = new HashMap<>();
+        Map<Integer, Integer> studentAbsNMap = new HashMap<>();
+        Map<Integer, Integer> studentAbsHvMap = new HashMap<>();
+        Map<Integer, Integer> studentAbsPpMap = new HashMap<>();
+
+        // Карта денної відвідуваності: date -> studentId -> List<String> (статуси уроків за день)
+        Map<LocalDate, Map<Integer, List<String>>> dailyStudentStatuses = new TreeMapComparatorHelper().createDateMap();
+        List<CuratorAbsenceItem> absenceItems = new ArrayList<>();
+        List<CuratorJournalSummary> journalSummaries = new ArrayList<>();
+
+        for (Enrollment en : combinedTrackedEnrollments) {
+            List<LessonSession> allEnSessions = sessionRepo.findSessionsWithFilters(
+                    en.getId(), null, null, null, Sort.by(Sort.Direction.ASC, "lessonDate", "id"));
+
+            final AcademicTerm filterTerm = selectedTerm;
+            List<LessonSession> termSessions = allEnSessions.stream()
+                    .filter(s -> {
+                        if (filterTerm == null || s.getLessonDate() == null) {
+                            return true;
+                        }
+                        LocalDate d = s.getLessonDate().toLocalDate();
+                        return !d.isBefore(filterTerm.getStartDate()) && !d.isAfter(filterTerm.getEndDate());
+                    })
+                    .collect(Collectors.toList());
+
+            double enWeightedSum = 0.0;
+            double enTotalWeight = 0.0;
+            int enMarked = 0;
+            int enPresent = 0;
+            LessonSession lastConductedSession = null;
+
+            Integer subjId = en.getSubject() != null ? en.getSubject().getId() : null;
+            String subjName = en.getSubject() != null ? en.getSubject().getName() : "Предмет";
+
+            for (LessonSession ls : termSessions) {
+                if (ls.getTopic() != null && !ls.getTopic().isBlank()) {
+                    lastConductedSession = ls;
+                }
+                SchoolLessonType lt = lessonTypeByCode.get(ls.getLessonType());
+                boolean isSummaryCol = (lt != null && Boolean.TRUE.equals(lt.getIsSummary()));
+                double weight = (lt != null && lt.getWeight() != null && lt.getWeight() > 0) ? lt.getWeight() : 1.0;
+
+                LocalDate sessionDate = ls.getLessonDate() != null ? ls.getLessonDate().toLocalDate() : null;
+                LocalTime sessionTime = ls.getLessonDate() != null ? ls.getLessonDate().toLocalTime() : null;
+
+                if (ls.getRecords() != null) {
+                    for (LessonRecord rec : ls.getRecords()) {
+                        if (rec.getStudent() == null || rec.getStudent().getId() == null) {
+                            continue;
+                        }
+                        Integer stId = rec.getStudent().getId();
+                        if (!onsiteIds.contains(stId) && !individualIds.contains(stId)) {
+                            continue;
+                        }
+
+                        if (!isSummaryCol) {
+                            enMarked++;
+                            studentTotalMarkedMap.merge(stId, 1, Integer::sum);
+
+                            if (Boolean.TRUE.equals(rec.getIsPresent())) {
+                                enPresent++;
+                                studentPresentCountMap.merge(stId, 1, Integer::sum);
+                                if (sessionDate != null
+                                        && !sessionDate.isBefore(effectiveAttFrom)
+                                        && !sessionDate.isAfter(effectiveAttTo)) {
+                                    dailyStudentStatuses
+                                            .computeIfAbsent(sessionDate, k -> new HashMap<>())
+                                            .computeIfAbsent(stId, k -> new ArrayList<>())
+                                            .add("OK");
+                                }
+                            } else {
+                                String rawCode = rec.getTeacherComment() != null
+                                        ? rec.getTeacherComment().trim().toUpperCase(Locale.ROOT)
+                                        : "Н";
+                                String absCode = ABSENCE_CODES.contains(rawCode) ? rawCode : "Н";
+                                if ("ХВ".equals(absCode)) {
+                                    studentAbsHvMap.merge(stId, 1, Integer::sum);
+                                } else if ("ПП".equals(absCode)) {
+                                    studentAbsPpMap.merge(stId, 1, Integer::sum);
+                                } else {
+                                    studentAbsNMap.merge(stId, 1, Integer::sum);
+                                }
+
+                                if (sessionDate != null
+                                        && !sessionDate.isBefore(effectiveAttFrom)
+                                        && !sessionDate.isAfter(effectiveAttTo)) {
+                                    dailyStudentStatuses
+                                            .computeIfAbsent(sessionDate, k -> new HashMap<>())
+                                            .computeIfAbsent(stId, k -> new ArrayList<>())
+                                            .add(absCode);
+
+                                    if (attStudentId == null || Objects.equals(attStudentId, stId)) {
+                                        absenceItems.add(new CuratorAbsenceItem(
+                                                rec.getId(),
+                                                sessionDate,
+                                                sessionTime,
+                                                subjName,
+                                                en.getTargetDisplayName(),
+                                                en.getTeacherDisplayName(),
+                                                stId,
+                                                rec.getStudent().getFullName(),
+                                                individualIds.contains(stId) ? "Індивідуальна" : "Очна",
+                                                absCode,
+                                                getAbsenceReasonLabel(absCode)
+                                        ));
+                                    }
+                                }
+                            }
+
+                            if (rec.getGrade() != null && rec.getGrade() > 0) {
+                                enWeightedSum += rec.getGrade() * weight;
+                                enTotalWeight += weight;
+
+                                if (subjId != null) {
+                                    studentSubjectWeightedScores
+                                            .computeIfAbsent(stId, k -> new HashMap<>())
+                                            .computeIfAbsent(subjId, k -> new ArrayList<>())
+                                            .add(rec.getGrade() * weight);
+                                }
+                            }
+                        } else if (subjId != null && rec.getGrade() != null && rec.getGrade() > 0) {
+                            studentSubjectSummaryGrade
+                                    .computeIfAbsent(stId, k -> new HashMap<>())
+                                    .put(subjId, rec.getGrade());
+                        }
+                    }
+                }
+            }
+
+            boolean isSubgroupEn = en.isGroupEnrollment()
+                    && en.getStudyGroup() != null
+                    && !Objects.equals(en.getStudyGroup().getId(), loadedGroup.getId());
+
+            String journalCategory = !en.isGroupEnrollment()
+                    ? "INDIVIDUAL"
+                    : (isSubgroupEn ? "SUBGROUP" : "CLASS");
+
+            String enAvg = enTotalWeight > 0
+                    ? String.format(Locale.US, "%.1f", enWeightedSum / enTotalWeight)
+                    : "—";
+            int enAttPct = enMarked > 0 ? (int) Math.round((enPresent * 100.0) / enMarked) : 100;
+
+            journalSummaries.add(new CuratorJournalSummary(
+                    en.getId(),
+                    subjName,
+                    en.getTargetDisplayName(),
+                    journalCategory,
+                    en.getTeacherDisplayName(),
+                    termSessions.size(),
+                    enAvg,
+                    enAttPct,
+                    lastConductedSession != null && lastConductedSession.getLessonDate() != null
+                            ? lastConductedSession.getLessonDate().toLocalDate()
+                            : null,
+                    lastConductedSession != null ? lastConductedSession.getTopic() : null
+            ));
+        }
+
+        // Формування зведеного табелю (Учні × Предмети)
+        Map<String, String> studentSubjectGradeMatrix = new HashMap<>();
+        Map<Integer, String> studentOverallAvgMap = new HashMap<>();
+        Map<Integer, List<Double>> subjectGradesCollector = new HashMap<>();
+        List<CuratorStudentRow> curatorStudentRows = new ArrayList<>();
+
+        for (User st : allClassStudents) {
+            Integer stId = st.getId();
+            double allSubjSum = 0.0;
+            int allSubjCount = 0;
+
+            for (Subject subj : classSubjects) {
+                Integer subjId = subj.getId();
+                Integer summaryVal = studentSubjectSummaryGrade
+                        .getOrDefault(stId, Collections.emptyMap())
+                        .get(subjId);
+
+                String cellGradeStr = "—";
+                Double numericForAvg = null;
+
+                if (summaryVal != null && summaryVal > 0) {
+                    cellGradeStr = String.valueOf(summaryVal);
+                    numericForAvg = summaryVal.doubleValue();
+                } else {
+                    List<Double> scores = studentSubjectWeightedScores
+                            .getOrDefault(stId, Collections.emptyMap())
+                            .get(subjId);
+                    if (scores != null && !scores.isEmpty()) {
+                        double avg = scores.stream().mapToDouble(Double::doubleValue).average().orElse(0.0);
+                        cellGradeStr = String.format(Locale.US, "%.1f", avg);
+                        numericForAvg = avg;
+                    }
+                }
+
+                studentSubjectGradeMatrix.put(stId + "_" + subjId, cellGradeStr);
+                if (numericForAvg != null) {
+                    allSubjSum += numericForAvg;
+                    allSubjCount++;
+                    subjectGradesCollector
+                            .computeIfAbsent(subjId, k -> new ArrayList<>())
+                            .add(numericForAvg);
+                }
+            }
+
+            String overallAvg = allSubjCount > 0
+                    ? String.format(Locale.US, "%.1f", allSubjSum / allSubjCount)
+                    : "—";
+            studentOverallAvgMap.put(stId, overallAvg);
+
+            int marked = studentTotalMarkedMap.getOrDefault(stId, 0);
+            int present = studentPresentCountMap.getOrDefault(stId, 0);
+            int attPct = marked > 0 ? (int) Math.round((present * 100.0) / marked) : 100;
+
+            int absN = studentAbsNMap.getOrDefault(stId, 0);
+            int absHv = studentAbsHvMap.getOrDefault(stId, 0);
+            int absPp = studentAbsPpMap.getOrDefault(stId, 0);
+
+            boolean isInd = individualIds.contains(stId) && !onsiteIds.contains(stId);
+            curatorStudentRows.add(new CuratorStudentRow(
+                    st,
+                    isInd ? "INDIVIDUAL" : "ONSITE",
+                    isInd ? "Індивідуальна" : "Очна",
+                    studentSubgroupNamesMap.getOrDefault(stId, Collections.emptyList()),
+                    overallAvg,
+                    attPct,
+                    absN + absHv + absPp,
+                    absN,
+                    absHv,
+                    absPp
+            ));
+        }
+
+        Map<Integer, String> subjectAvgMap = new HashMap<>();
+        for (Subject subj : classSubjects) {
+            List<Double> vals = subjectGradesCollector.get(subj.getId());
+            if (vals != null && !vals.isEmpty()) {
+                double avg = vals.stream().mapToDouble(Double::doubleValue).average().orElse(0.0);
+                subjectAvgMap.put(subj.getId(), String.format(Locale.US, "%.1f", avg));
+            } else {
+                subjectAvgMap.put(subj.getId(), "—");
+            }
+        }
+
+        // Зведення щоденної відвідуваності за обраний період
+        List<LocalDate> attendanceDates = new ArrayList<>(dailyStudentStatuses.keySet());
+        Map<String, String> dailyAttendanceMatrix = new HashMap<>();
+        for (LocalDate d : attendanceDates) {
+            Map<Integer, List<String>> dayMap = dailyStudentStatuses.getOrDefault(d, Collections.emptyMap());
+            for (User st : allClassStudents) {
+                List<String> statuses = dayMap.get(st.getId());
+                if (statuses == null || statuses.isEmpty()) {
+                    dailyAttendanceMatrix.put(st.getId() + "_" + d, "");
+                    continue;
+                }
+                long absCount = statuses.stream().filter(s -> !"OK".equals(s)).count();
+                if (absCount == 0) {
+                    dailyAttendanceMatrix.put(st.getId() + "_" + d, "OK");
+                } else {
+                    String dominantCode = statuses.stream()
+                            .filter(s -> !"OK".equals(s))
+                            .findFirst()
+                            .orElse("Н");
+                    dailyAttendanceMatrix.put(st.getId() + "_" + d, dominantCode);
+                }
+            }
+        }
+
+        absenceItems.sort(Comparator
+                .comparing(CuratorAbsenceItem::getDate, Comparator.reverseOrder())
+                .thenComparing(CuratorAbsenceItem::getStudentName, String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(CuratorAbsenceItem::getTime, Comparator.nullsLast(Comparator.naturalOrder())));
+
+        int totalN = studentAbsNMap.values().stream().mapToInt(Integer::intValue).sum();
+        int totalHv = studentAbsHvMap.values().stream().mapToInt(Integer::intValue).sum();
+        int totalPp = studentAbsPpMap.values().stream().mapToInt(Integer::intValue).sum();
+        int totalClassMarked = studentTotalMarkedMap.values().stream().mapToInt(Integer::intValue).sum();
+        int totalClassPresent = studentPresentCountMap.values().stream().mapToInt(Integer::intValue).sum();
+        int classAttendancePct = totalClassMarked > 0
+                ? (int) Math.round((totalClassPresent * 100.0) / totalClassMarked)
+                : 100;
+
+        model.addAttribute("curatorStudentRows", curatorStudentRows);
+        model.addAttribute("journalSummaries", journalSummaries);
+        model.addAttribute("studentSubjectGradeMatrix", studentSubjectGradeMatrix);
+        model.addAttribute("studentOverallAvgMap", studentOverallAvgMap);
+        model.addAttribute("subjectAvgMap", subjectAvgMap);
+
+        model.addAttribute("attendanceDates", attendanceDates);
+        model.addAttribute("dailyAttendanceMatrix", dailyAttendanceMatrix);
+        model.addAttribute("absenceItems", absenceItems);
+        model.addAttribute("classAttendancePct", classAttendancePct);
+        model.addAttribute("totalAbsenceLessons", totalN + totalHv + totalPp);
+        model.addAttribute("totalAbsenceN", totalN);
+        model.addAttribute("totalAbsenceHv", totalHv);
+        model.addAttribute("totalAbsencePp", totalPp);
+
+        return "teacher-curator";
+    }
+
+    @PostMapping("/curator/attendance/reason")
+    @Transactional
+    public String updateCuratorAbsenceReason(
+            @RequestParam Integer recordId,
+            @RequestParam Integer groupId,
+            @RequestParam(defaultValue = "Н") String reasonCode,
+            @RequestParam(required = false) Integer termId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate attFrom,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate attTo,
+            @RequestParam(required = false) Integer attStudentId,
+            HttpSession session) {
+
+        User user = (User) session.getAttribute("user");
+        if (user == null || !"TEACHER".equals(user.getRole())) {
+            return "redirect:/login";
+        }
+
+        StudyGroup curatedGroup = getCuratedGroupsSorted(user.getId()).stream()
+                .filter(g -> Objects.equals(g.getId(), groupId))
+                .findFirst()
+                .orElse(null);
+        if (curatedGroup == null) {
+            return "redirect:/teacher/curator?error=access_denied";
+        }
+
+        StudyGroup loadedGroup = groupRepo.findByIdWithStudents(curatedGroup.getId()).orElse(curatedGroup);
+        Set<Integer> classStudentIds = new HashSet<>();
+        loadedGroup.getOnsiteStudents().forEach(s -> { if (s.getId() != null) classStudentIds.add(s.getId()); });
+        loadedGroup.getIndividualStudents().forEach(s -> { if (s.getId() != null) classStudentIds.add(s.getId()); });
+
+        LessonRecord record = recordRepo.findById(recordId).orElse(null);
+        if (record != null
+                && Boolean.FALSE.equals(record.getIsPresent())
+                && record.getStudent() != null
+                && classStudentIds.contains(record.getStudent().getId())) {
+
+            String normalizedCode = reasonCode != null ? reasonCode.trim().toUpperCase(Locale.ROOT) : "Н";
+            if (!ABSENCE_CODES.contains(normalizedCode)) {
+                normalizedCode = "Н";
+            }
+
+            String oldCode = record.getTeacherComment() != null ? record.getTeacherComment() : "Н";
+            record.setTeacherComment(normalizedCode);
+            recordRepo.save(record);
+
+            if (!Objects.equals(oldCode, normalizedCode)) {
+                LessonSession ls = record.getSession();
+                String dateStr = (ls != null && ls.getLessonDate() != null)
+                        ? ls.getLessonDate().format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
+                        : "";
+                String subjName = (ls != null && ls.getEnrollment() != null && ls.getEnrollment().getSubject() != null)
+                        ? ls.getEnrollment().getSubject().getName()
+                        : "";
+                String auditMsg = String.format(
+                        "Класний керівник %s (%s) оновив причину пропуску учня %s (%s, %s): «%s» -> «%s».",
+                        user.getFullName(),
+                        loadedGroup.getName(),
+                        record.getStudent().getFullName(),
+                        subjName,
+                        dateStr,
+                        oldCode,
+                        normalizedCode);
+                rabbitTemplate.convertAndSend("admin-audit-queue", auditMsg);
+            }
+        }
+
+        StringBuilder redirectUrl = new StringBuilder("/teacher/curator?groupId=")
+                .append(groupId)
+                .append("&tab=attendance");
+        if (termId != null) redirectUrl.append("&termId=").append(termId);
+        if (attFrom != null) redirectUrl.append("&attFrom=").append(attFrom);
+        if (attTo != null) redirectUrl.append("&attTo=").append(attTo);
+        if (attStudentId != null) redirectUrl.append("&attStudentId=").append(attStudentId);
+
+        return "redirect:" + redirectUrl;
+    }
+
+    @PostMapping("/curator/attendance/reason/ajax")
+    @ResponseBody
+    @Transactional
+    public ResponseEntity<Map<String, Object>> updateCuratorAbsenceReasonAjax(
+            @RequestBody Map<String, Object> payload,
+            HttpSession session) {
+
+        User user = (User) session.getAttribute("user");
+        if (user == null || !"TEACHER".equals(user.getRole())) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("ok", false, "error", "Сесія завершена"));
+        }
+
+        Integer recordId = parseInteger(payload.get("recordId"));
+        Integer groupId = parseInteger(payload.get("groupId"));
+        String rawCode = payload.get("reasonCode") != null
+                ? String.valueOf(payload.get("reasonCode")).trim().toUpperCase(Locale.ROOT)
+                : "Н";
+
+        if (recordId == null || groupId == null || !ABSENCE_CODES.contains(rawCode)) {
+            return ResponseEntity.badRequest().body(Map.of("ok", false, "error", "Некоректні параметри запиту"));
+        }
+
+        StudyGroup curatedGroup = getCuratedGroupsSorted(user.getId()).stream()
+                .filter(g -> Objects.equals(g.getId(), groupId))
+                .findFirst()
+                .orElse(null);
+        if (curatedGroup == null) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("ok", false, "error", "Немає доступу до класу"));
+        }
+
+        StudyGroup loadedGroup = groupRepo.findByIdWithStudents(curatedGroup.getId()).orElse(curatedGroup);
+        Set<Integer> classStudentIds = new HashSet<>();
+        loadedGroup.getOnsiteStudents().forEach(s -> { if (s.getId() != null) classStudentIds.add(s.getId()); });
+        loadedGroup.getIndividualStudents().forEach(s -> { if (s.getId() != null) classStudentIds.add(s.getId()); });
+
+        LessonRecord record = recordRepo.findById(recordId).orElse(null);
+        if (record == null || !Boolean.FALSE.equals(record.getIsPresent())
+                || record.getStudent() == null || !classStudentIds.contains(record.getStudent().getId())) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("ok", false, "error", "Запис пропуску не знайдено"));
+        }
+
+        String oldCode = record.getTeacherComment() != null ? record.getTeacherComment() : "Н";
+        record.setTeacherComment(rawCode);
+        recordRepo.save(record);
+
+        if (!Objects.equals(oldCode, rawCode)) {
+            LessonSession ls = record.getSession();
+            String dateStr = (ls != null && ls.getLessonDate() != null)
+                    ? ls.getLessonDate().format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
+                    : "";
+            String subjName = (ls != null && ls.getEnrollment() != null && ls.getEnrollment().getSubject() != null)
+                    ? ls.getEnrollment().getSubject().getName()
+                    : "";
+            String auditMsg = String.format(
+                    "Класний керівник %s (%s) оновив причину пропуску учня %s (%s, %s): «%s» -> «%s».",
+                    user.getFullName(),
+                    loadedGroup.getName(),
+                    record.getStudent().getFullName(),
+                    subjName,
+                    dateStr,
+                    oldCode,
+                    rawCode);
+            rabbitTemplate.convertAndSend("admin-audit-queue", auditMsg);
+        }
+
+        return ResponseEntity.ok(Map.of(
+                "ok", true,
+                "reasonCode", rawCode,
+                "reasonLabel", getAbsenceReasonLabel(rawCode)
+        ));
+    }
+
+    private String getAbsenceReasonLabel(String code) {
+        if ("ХВ".equals(code)) {
+            return "Хвороба";
+        }
+        if ("ПП".equals(code)) {
+            return "Поважна причина";
+        }
+        return "Без поважної / невідома";
+    }
+
+    // =========================================================================
+    // ВИДАЛЕННЯ ЗАПИСІВ УРОКІВ ТА ЗАНЯТЬ
+    // =========================================================================
 
     @PostMapping("/lesson/delete")
     @Transactional
@@ -355,7 +1143,7 @@ public class TeacherController {
         model.addAttribute("selectedEnrollment", selectedEnrollment);
         model.addAttribute("selectedEnrollmentId", selectedEnrollment != null ? selectedEnrollment.getId() : null);
         model.addAttribute("isSubstituteMode", selectedEnrollment != null && !isOriginal);
-        model.addAttribute("curatedGroups", groupRepo.findByCuratorIdAndIsActiveTrue(user.getId()));
+        model.addAttribute("curatedGroups", getCuratedGroupsSorted(user.getId()));
 
         AcademicYear activeYear = (school != null && school.getId() != null)
                 ? academicYearRepo.findActiveWithTerms(school.getId()).orElse(null)
@@ -1250,7 +2038,7 @@ public class TeacherController {
         model.addAttribute("currentTeacherId", user.getId());
         model.addAttribute("school", resolveTeacherSchool(user, ownEnrollments, todaySubstituteEnrollments, null));
         model.addAttribute("activeSubstitutions", todaySubstitutions);
-        model.addAttribute("curatedGroups", groupRepo.findByCuratorIdAndIsActiveTrue(user.getId()));
+        model.addAttribute("curatedGroups", getCuratedGroupsSorted(user.getId()));
 
         model.addAttribute("today", today);
         model.addAttribute("referenceDate", referenceDate);
@@ -1313,7 +2101,7 @@ public class TeacherController {
         model.addAttribute("substituteEnrollments", substituteEnrollments);
         model.addAttribute("substituteEnrollmentIds", substituteEnrollmentIds);
         model.addAttribute("activeSubstitutions", activeSubstitutions);
-        model.addAttribute("curatedGroups", groupRepo.findByCuratorIdAndIsActiveTrue(user.getId()));
+        model.addAttribute("curatedGroups", getCuratedGroupsSorted(user.getId()));
 
         List<ScheduleDayView> currentWeekDays = buildWeeklySchedule(user, enrollments, today);
         ScheduleDayView todaySchedule = currentWeekDays.stream()
@@ -1841,6 +2629,16 @@ public class TeacherController {
         };
     }
 
+    private static class TreeMapComparatorHelper {
+        Map<LocalDate, Map<Integer, List<String>>> createDateMap() {
+            return new java.util.TreeMap<>();
+        }
+    }
+
+    // =========================================================================
+    // VIEW DTO ДЛЯ РОЗКЛАДУ ВЧИТЕЛЯ ТА КАБІНЕТУ КЛАСНОГО КЕРІВНИКА
+    // =========================================================================
+
     public static class ScheduleDayView {
         private final DayOfWeek dayOfWeek;
         private final String dayName;
@@ -1931,5 +2729,235 @@ public class TeacherController {
         public boolean isReplacedByOther() { return replacedByOther; }
         public String getPartnerTeacherName() { return partnerTeacherName; }
         public String getSubstitutionReason() { return substitutionReason; }
+    }
+
+    public static class CuratorStudentRow {
+        private final User student;
+        private final String studyForm;
+        private final String studyFormLabel;
+        private final List<String> subgroups;
+        private final String overallAverage;
+        private final int attendancePct;
+        private final int totalAbsences;
+        private final int unexcusedAbsences;
+        private final int sickAbsences;
+        private final int excusedAbsences;
+
+        public CuratorStudentRow(User student,
+                                 String studyForm,
+                                 String studyFormLabel,
+                                 List<String> subgroups,
+                                 String overallAverage,
+                                 int attendancePct,
+                                 int totalAbsences,
+                                 int unexcusedAbsences,
+                                 int sickAbsences,
+                                 int excusedAbsences) {
+            this.student = student;
+            this.studyForm = studyForm;
+            this.studyFormLabel = studyFormLabel;
+            this.subgroups = subgroups;
+            this.overallAverage = overallAverage;
+            this.attendancePct = attendancePct;
+            this.totalAbsences = totalAbsences;
+            this.unexcusedAbsences = unexcusedAbsences;
+            this.sickAbsences = sickAbsences;
+            this.excusedAbsences = excusedAbsences;
+        }
+
+        public User getStudent() { return student; }
+        public String getStudyForm() { return studyForm; }
+        public String getStudyFormLabel() { return studyFormLabel; }
+        public List<String> getSubgroups() { return subgroups; }
+        public String getOverallAverage() { return overallAverage; }
+        public int getAttendancePct() { return attendancePct; }
+        public int getTotalAbsences() { return totalAbsences; }
+        public int getUnexcusedAbsences() { return unexcusedAbsences; }
+        public int getSickAbsences() { return sickAbsences; }
+        public int getExcusedAbsences() { return excusedAbsences; }
+    }
+
+    public static class CuratorScheduleDayView {
+        private final DayOfWeek dayOfWeek;
+        private final String dayName;
+        private final String shortDayName;
+        private final LocalDate date;
+        private final boolean today;
+        private final List<CuratorScheduleSlotView> slots;
+
+        public CuratorScheduleDayView(DayOfWeek dayOfWeek,
+                                      String dayName,
+                                      String shortDayName,
+                                      LocalDate date,
+                                      boolean today,
+                                      List<CuratorScheduleSlotView> slots) {
+            this.dayOfWeek = dayOfWeek;
+            this.dayName = dayName;
+            this.shortDayName = shortDayName;
+            this.date = date;
+            this.today = today;
+            this.slots = slots;
+        }
+
+        public DayOfWeek getDayOfWeek() { return dayOfWeek; }
+        public String getDayName() { return dayName; }
+        public String getShortDayName() { return shortDayName; }
+        public LocalDate getDate() { return date; }
+        public boolean isToday() { return today; }
+        public List<CuratorScheduleSlotView> getSlots() { return slots; }
+    }
+
+    public static class CuratorScheduleSlotView {
+        private final Integer slotId;
+        private final Integer enrollmentId;
+        private final Integer lessonNumber;
+        private final LocalTime startTime;
+        private final LocalTime endTime;
+        private final String room;
+        private final String lessonType;
+        private final String subjectName;
+        private final String teacherName;
+        private final String groupName;
+        private final boolean subgroup;
+        private final String substituteTeacherName;
+        private final String substitutionReason;
+
+        public CuratorScheduleSlotView(Integer slotId,
+                                       Integer enrollmentId,
+                                       Integer lessonNumber,
+                                       LocalTime startTime,
+                                       LocalTime endTime,
+                                       String room,
+                                       String lessonType,
+                                       String subjectName,
+                                       String teacherName,
+                                       String groupName,
+                                       boolean subgroup,
+                                       String substituteTeacherName,
+                                       String substitutionReason) {
+            this.slotId = slotId;
+            this.enrollmentId = enrollmentId;
+            this.lessonNumber = lessonNumber;
+            this.startTime = startTime;
+            this.endTime = endTime;
+            this.room = room;
+            this.lessonType = lessonType;
+            this.subjectName = subjectName;
+            this.teacherName = teacherName;
+            this.groupName = groupName;
+            this.subgroup = subgroup;
+            this.substituteTeacherName = substituteTeacherName;
+            this.substitutionReason = substitutionReason;
+        }
+
+        public Integer getSlotId() { return slotId; }
+        public Integer getEnrollmentId() { return enrollmentId; }
+        public Integer getLessonNumber() { return lessonNumber; }
+        public LocalTime getStartTime() { return startTime; }
+        public LocalTime getEndTime() { return endTime; }
+        public String getRoom() { return room; }
+        public String getLessonType() { return lessonType; }
+        public String getSubjectName() { return subjectName; }
+        public String getTeacherName() { return teacherName; }
+        public String getGroupName() { return groupName; }
+        public boolean isSubgroup() { return subgroup; }
+        public String getSubstituteTeacherName() { return substituteTeacherName; }
+        public String getSubstitutionReason() { return substitutionReason; }
+    }
+
+    public static class CuratorJournalSummary {
+        private final Integer enrollmentId;
+        private final String subjectName;
+        private final String targetName;
+        private final String category;
+        private final String teacherName;
+        private final int sessionsCount;
+        private final String averageGrade;
+        private final int attendancePct;
+        private final LocalDate lastLessonDate;
+        private final String lastLessonTopic;
+
+        public CuratorJournalSummary(Integer enrollmentId,
+                                     String subjectName,
+                                     String targetName,
+                                     String category,
+                                     String teacherName,
+                                     int sessionsCount,
+                                     String averageGrade,
+                                     int attendancePct,
+                                     LocalDate lastLessonDate,
+                                     String lastLessonTopic) {
+            this.enrollmentId = enrollmentId;
+            this.subjectName = subjectName;
+            this.targetName = targetName;
+            this.category = category;
+            this.teacherName = teacherName;
+            this.sessionsCount = sessionsCount;
+            this.averageGrade = averageGrade;
+            this.attendancePct = attendancePct;
+            this.lastLessonDate = lastLessonDate;
+            this.lastLessonTopic = lastLessonTopic;
+        }
+
+        public Integer getEnrollmentId() { return enrollmentId; }
+        public String getSubjectName() { return subjectName; }
+        public String getTargetName() { return targetName; }
+        public String getCategory() { return category; }
+        public String getTeacherName() { return teacherName; }
+        public int getSessionsCount() { return sessionsCount; }
+        public String getAverageGrade() { return averageGrade; }
+        public int getAttendancePct() { return attendancePct; }
+        public LocalDate getLastLessonDate() { return lastLessonDate; }
+        public String getLastLessonTopic() { return lastLessonTopic; }
+    }
+
+    public static class CuratorAbsenceItem {
+        private final Integer recordId;
+        private final LocalDate date;
+        private final LocalTime time;
+        private final String subjectName;
+        private final String targetName;
+        private final String teacherName;
+        private final Integer studentId;
+        private final String studentName;
+        private final String studyFormLabel;
+        private final String absenceCode;
+        private final String absenceLabel;
+
+        public CuratorAbsenceItem(Integer recordId,
+                                  LocalDate date,
+                                  LocalTime time,
+                                  String subjectName,
+                                  String targetName,
+                                  String teacherName,
+                                  Integer studentId,
+                                  String studentName,
+                                  String studyFormLabel,
+                                  String absenceCode,
+                                  String absenceLabel) {
+            this.recordId = recordId;
+            this.date = date;
+            this.time = time;
+            this.subjectName = subjectName;
+            this.targetName = targetName;
+            this.teacherName = teacherName;
+            this.studentId = studentId;
+            this.studentName = studentName;
+            this.studyFormLabel = studyFormLabel;
+            this.absenceCode = absenceCode;
+            this.absenceLabel = absenceLabel;
+        }
+
+        public Integer getRecordId() { return recordId; }
+        public LocalDate getDate() { return date; }
+        public LocalTime getTime() { return time; }
+        public String getSubjectName() { return subjectName; }
+        public String getTargetName() { return targetName; }
+        public String getTeacherName() { return teacherName; }
+        public Integer getStudentId() { return studentId; }
+        public String getStudentName() { return studentName; }
+        public String getStudyFormLabel() { return studyFormLabel; }
+        public String getAbsenceCode() { return absenceCode; }
+        public String getAbsenceLabel() { return absenceLabel; }
     }
 }

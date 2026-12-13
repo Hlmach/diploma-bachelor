@@ -27,6 +27,8 @@ public interface StudyGroupRepository extends JpaRepository<StudyGroup, Integer>
 
     long countBySchoolId(Integer schoolId);
 
+    long countByShiftId(Integer shiftId);
+
     List<StudyGroup> findByCuratorIdAndIsActiveTrue(Integer curatorId);
 
     @Query("SELECT DISTINCT g FROM StudyGroup g LEFT JOIN FETCH g.groupStudents gs LEFT JOIN FETCH gs.student WHERE g.id = :id")

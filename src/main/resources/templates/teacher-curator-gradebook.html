@@ -1,0 +1,1037 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title th:text="'Журнали класу ' + ${selectedGroup.name} + ' | Кабінет класного керівника'">Журнали класу</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" th:href="@{/css/style.css}">
+    <link rel="stylesheet" th:href="@{/css/teacher-workspace.css}">
+    <style>
+        :root {
+            --ui-bg: #f5f7fb;
+            --ui-surface: #ffffff;
+            --ui-border: #e2e8f0;
+            --ui-border-soft: #edf2f7;
+            --ui-text: #0f172a;
+            --ui-text-secondary: #475569;
+            --ui-text-muted: #64748b;
+            --ui-primary: #2563eb;
+            --ui-primary-soft: #eff6ff;
+            --ui-shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
+            --ui-shadow-md: 0 6px 18px -4px rgba(15, 23, 42, 0.08);
+        }
+
+        body {
+            background-color: var(--ui-bg);
+            color: var(--ui-text);
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        .tabular-nums {
+            font-variant-numeric: tabular-nums;
+        }
+
+        .surface-card {
+            background: var(--ui-surface);
+            border: 1px solid var(--ui-border);
+            border-radius: 16px;
+            box-shadow: var(--ui-shadow-sm);
+        }
+
+        .surface-card-header {
+            padding: 1.15rem 1.4rem;
+            border-bottom: 1px solid var(--ui-border-soft);
+            background: transparent;
+        }
+
+        .kpi-card {
+            background: var(--ui-surface);
+            border: 1px solid var(--ui-border);
+            border-radius: 16px;
+            padding: 1.15rem 1.3rem;
+            box-shadow: var(--ui-shadow-sm);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            transition: transform 0.18s ease, box-shadow 0.18s ease;
+        }
+
+        .kpi-card:hover {
+            transform: translateY(-2px);
+            box-shadow: var(--ui-shadow-md);
+        }
+
+        .kpi-icon {
+            width: 44px;
+            height: 44px;
+            border-radius: 12px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.15rem;
+            flex-shrink: 0;
+        }
+
+        .field-label {
+            display: block;
+            font-size: 0.72rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: var(--ui-text-muted);
+            margin-bottom: 0.35rem;
+        }
+
+        .modern-select, .modern-input {
+            border-radius: 10px;
+            border: 1px solid var(--ui-border);
+            font-size: 0.88rem;
+            padding: 0.48rem 0.75rem;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease;
+        }
+
+        .modern-select:focus, .modern-input:focus {
+            border-color: var(--ui-primary);
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+        }
+
+        .period-segmented {
+            display: inline-flex;
+            background: #f1f5f9;
+            padding: 3px;
+            border-radius: 11px;
+            border: 1px solid var(--ui-border);
+        }
+
+        .period-segmented .seg-btn {
+            border: none;
+            background: transparent;
+            color: var(--ui-text-secondary);
+            font-size: 0.84rem;
+            font-weight: 600;
+            padding: 0.42rem 0.9rem;
+            border-radius: 8px;
+            text-decoration: none;
+            transition: all 0.16s ease;
+            white-space: nowrap;
+        }
+
+        .period-segmented .seg-btn:hover {
+            color: var(--ui-text);
+        }
+
+        .period-segmented .seg-btn.active {
+            background: #ffffff;
+            color: var(--ui-primary);
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
+        }
+
+        /* Вкладки розділів */
+        .section-tabs {
+            display: inline-flex;
+            flex-wrap: wrap;
+            gap: 0.4rem;
+            background: #e9eef6;
+            padding: 5px;
+            border-radius: 14px;
+        }
+
+        .section-tabs .nav-link {
+            border-radius: 10px;
+            color: var(--ui-text-secondary);
+            font-weight: 600;
+            font-size: 0.86rem;
+            padding: 0.55rem 1.1rem;
+            border: none;
+            transition: all 0.16s ease;
+        }
+
+        .section-tabs .nav-link:hover {
+            color: var(--ui-text);
+            background: rgba(255, 255, 255, 0.55);
+        }
+
+        .section-tabs .nav-link.active {
+            background: #ffffff;
+            color: var(--ui-primary);
+            box-shadow: 0 2px 6px rgba(15, 23, 42, 0.07);
+        }
+
+        /* Стрічка швидкого перемикання предметів */
+        .subject-pills-strip {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.4rem;
+        }
+
+        .subject-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            padding: 0.34rem 0.78rem;
+            border-radius: 999px;
+            font-size: 0.79rem;
+            font-weight: 600;
+            text-decoration: none;
+            color: var(--ui-text-secondary);
+            background: #f1f5f9;
+            border: 1px solid transparent;
+            transition: all 0.14s ease;
+        }
+
+        .subject-pill:hover {
+            background: #e2e8f0;
+            color: var(--ui-text);
+        }
+
+        .subject-pill.active {
+            background: var(--ui-primary);
+            color: #ffffff;
+            box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);
+        }
+
+        .subject-pill .pill-sub {
+            font-size: 0.69rem;
+            opacity: 0.85;
+            font-weight: 500;
+        }
+
+        /* Матриця лівої сторінки журналу */
+        .gb-matrix-wrapper {
+            overflow-x: auto;
+            position: relative;
+            border-radius: 12px;
+            border: 1px solid var(--ui-border);
+            background: #fff;
+        }
+
+        .gb-table {
+            border-collapse: separate;
+            border-spacing: 0;
+            margin-bottom: 0;
+            font-size: 0.85rem;
+        }
+
+        .gb-table th, .gb-table td {
+            border-right: 1px solid var(--ui-border-soft);
+            border-bottom: 1px solid var(--ui-border-soft);
+            vertical-align: middle;
+        }
+
+        .gb-table tbody tr:hover td:not(.gb-summary-col):not(.gb-planned-col) {
+            background-color: #f8fafc;
+        }
+
+        .gb-sticky-num {
+            position: sticky;
+            left: 0;
+            z-index: 3;
+            background: #f8fafc;
+            width: 46px;
+            min-width: 46px;
+            text-align: center;
+            font-weight: 600;
+            color: var(--ui-text-muted);
+        }
+
+        .gb-sticky-name {
+            position: sticky;
+            left: 46px;
+            z-index: 3;
+            background: #ffffff;
+            min-width: 240px;
+            max-width: 270px;
+            box-shadow: 4px 0 10px -4px rgba(15, 23, 42, 0.08);
+        }
+
+        thead .gb-sticky-name {
+            background: #f8fafc;
+            z-index: 4;
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: var(--ui-text-muted);
+        }
+
+        thead .gb-sticky-num {
+            z-index: 4;
+            font-size: 0.75rem;
+            color: var(--ui-text-muted);
+        }
+
+        .gb-sticky-avg {
+            position: sticky;
+            right: 76px;
+            z-index: 3;
+            background: #f8fafc;
+            min-width: 86px;
+            white-space: nowrap;
+            text-align: center;
+            box-shadow: -4px 0 10px -4px rgba(15, 23, 42, 0.07);
+        }
+
+        .gb-sticky-att {
+            position: sticky;
+            right: 0;
+            z-index: 3;
+            background: #f8fafc;
+            min-width: 76px;
+            white-space: nowrap;
+            text-align: center;
+        }
+
+        thead .gb-sticky-avg, thead .gb-sticky-att {
+            z-index: 4;
+            font-size: 0.72rem;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: var(--ui-text-muted);
+        }
+
+        .gb-date-col {
+            min-width: 64px;
+            width: 64px;
+            text-align: center;
+            padding: 6px 4px !important;
+        }
+
+        thead .gb-date-col {
+            background-color: #f8fafc;
+        }
+
+        .gb-summary-col {
+            background-color: rgba(37, 99, 235, 0.05) !important;
+            min-width: 70px;
+            width: 70px;
+        }
+
+        thead .gb-planned-col {
+            background-color: #f1f5f9 !important;
+            border-left: 1px dashed #94a3b8;
+            border-right: 1px dashed #94a3b8;
+        }
+
+        tbody .gb-planned-col {
+            background-color: rgba(241, 245, 249, 0.55);
+            border-left: 1px dashed #cbd5e1;
+            border-right: 1px dashed #cbd5e1;
+        }
+
+        .gb-cell-readonly {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+            height: 34px;
+            border-radius: 8px;
+            font-weight: 700;
+            font-size: 0.86rem;
+            text-transform: uppercase;
+            user-select: all;
+        }
+
+        .gb-val-absent {
+            color: #dc2626 !important;
+            background-color: rgba(220, 38, 38, 0.09) !important;
+        }
+
+        .gb-val-high {
+            color: #15803d !important;
+        }
+
+        .gb-val-good {
+            color: #1d4ed8 !important;
+        }
+
+        .gb-val-mid {
+            color: #b45309 !important;
+        }
+
+        .gb-val-low {
+            color: #dc2626 !important;
+        }
+
+        .gb-val-status {
+            color: #2563eb !important;
+            background-color: rgba(37, 99, 235, 0.08) !important;
+            font-size: 0.76rem;
+        }
+
+        /* Права сторінка журналу */
+        .modern-table thead th {
+            background-color: #f8fafc;
+            color: var(--ui-text-muted);
+            font-size: 0.72rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            border-bottom: 1px solid var(--ui-border);
+            padding-top: 0.85rem;
+            padding-bottom: 0.85rem;
+        }
+
+        .modern-table tbody td {
+            border-bottom: 1px solid var(--ui-border-soft);
+            padding-top: 0.75rem;
+            padding-bottom: 0.75rem;
+        }
+
+        .modern-table tbody tr:hover {
+            background-color: #f8fafc;
+        }
+
+        .modern-table tbody tr.gb-planned-row {
+            background-color: rgba(241, 245, 249, 0.65);
+        }
+
+        /* Сповіщення */
+        .alert-modern {
+            border: 1px solid transparent;
+            border-left-width: 4px;
+            border-radius: 12px;
+            box-shadow: var(--ui-shadow-sm);
+            font-size: 0.9rem;
+        }
+
+        .alert-modern.alert-success {
+            background-color: #f0fdf4;
+            border-color: #bbf7d0;
+            border-left-color: #16a34a;
+            color: #14532d;
+        }
+    </style>
+</head>
+<body class="teacher-workspace-body"
+      th:with="gv=${gradebookView},
+               en=${gv.selectedEnrollment},
+               ltMap=${gv.lessonTypeByCode},
+               groupLbl=${school != null && school.groupLabel != null ? school.groupLabel : 'Клас'},
+               curatorLbl=${school != null && school.curatorLabel != null ? school.curatorLabel : 'Класний керівник'}">
+
+<div class="tw-shell">
+    <!-- БІЧНА ПАНЕЛЬ НАВІГАЦІЇ -->
+    <th:block th:replace="~{teacher/fragments/sidebar :: sidebar('curator', null)}"></th:block>
+
+    <!-- ОСНОВНА РОБОЧА ОБЛАСТЬ -->
+    <div class="tw-main">
+        <header class="tw-topbar d-flex align-items-center justify-content-between gap-3">
+            <div class="d-flex align-items-center gap-3 min-w-0">
+                <button type="button" class="btn btn-light border d-lg-none rounded-3" onclick="toggleTeacherSidebar()">
+                    <i class="fas fa-bars"></i>
+                </button>
+                <div class="min-w-0">
+                    <h1 class="h5 fw-bold mb-0 text-dark text-truncate"
+                        th:text="${curatorLbl} + ': ' + ${teacherName}">Класний керівник</h1>
+                    <div class="small text-muted text-truncate d-none d-sm-block"
+                         th:if="${selectedGroup != null}"
+                         th:text="${groupLbl} + ' ' + ${selectedGroup.name} + ' — Зведена успішність, розклад класу, облік відвідуваності та табелі'">
+                        Зведена успішність, розклад класу, облік відвідуваності та табелі
+                    </div>
+                </div>
+            </div>
+
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <a th:href="@{/teacher/dashboard}"
+                   class="btn btn-light border rounded-3 px-3 fw-semibold btn-sm d-inline-flex align-items-center gap-2"
+                   style="height: 38px;">
+                    <i class="fas fa-list-ul text-primary"></i>
+                    <span class="d-none d-sm-inline">Журнал занять</span>
+                </a>
+                <a th:href="@{/teacher/gradebook}"
+                   class="btn btn-light border rounded-3 px-3 fw-semibold btn-sm d-inline-flex align-items-center gap-2"
+                   style="height: 38px;">
+                    <i class="fas fa-table text-primary"></i>
+                    <span class="d-none d-sm-inline">Матриця журналу</span>
+                </a>
+            </div>
+        </header>
+
+        <main class="tw-content">
+
+            <!-- Сповіщення -->
+            <div th:if="${param.msg != null}" class="alert alert-modern alert-success mb-3 d-flex align-items-center">
+                <i class="fas fa-check-circle me-2 fs-5"></i>
+                <span th:if="${param.msg[0] == 'synced'}">
+                    Дані успішно синхронізовано із предметних журналів. Оновлено табелів: <strong th:text="${param.count != null ? param.count[0] : 0}">0</strong>.
+                </span>
+                <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert"></button>
+            </div>
+
+            <!-- Панель керування класом і періодом (ідентична іншим сторінкам класного керівника) -->
+            <div class="surface-card p-3 px-4 mb-4">
+                <div class="d-flex justify-content-between align-items-end flex-wrap gap-3">
+                    <div class="d-flex align-items-end flex-wrap gap-3">
+                        <div>
+                            <label class="field-label" th:text="${groupLbl}">Клас</label>
+                            <form th:action="@{/teacher/curator/gradebooks}" method="get" class="m-0">
+                                <input type="hidden" name="periodType" th:value="${periodType}">
+                                <select name="groupId" class="form-select modern-select fw-bold text-primary px-3" onchange="this.form.submit()">
+                                    <option th:each="g : ${curatedGroups}"
+                                            th:value="${g.id}"
+                                            th:text="${g.name + (g.academicYear != null ? ' (' + g.academicYear + ')' : '')}"
+                                            th:selected="${g.id == selectedGroup.id}">
+                                        7-А
+                                    </option>
+                                </select>
+                            </form>
+                        </div>
+
+                        <div>
+                            <label class="field-label">Звітний період</label>
+                            <div class="period-segmented" role="group">
+                                <a th:href="@{/teacher/curator/gradebooks(groupId=${selectedGroup.id}, enrollmentId=${gv.selectedEnrollmentId}, periodType='TERM_1')}"
+                                   class="seg-btn"
+                                   th:classappend="${periodType == 'TERM_1' ? 'active' : ''}">
+                                    І семестр
+                                </a>
+                                <a th:href="@{/teacher/curator/gradebooks(groupId=${selectedGroup.id}, enrollmentId=${gv.selectedEnrollmentId}, periodType='TERM_2')}"
+                                   class="seg-btn"
+                                   th:classappend="${periodType == 'TERM_2' ? 'active' : ''}">
+                                    ІІ семестр
+                                </a>
+                                <a th:href="@{/teacher/curator(groupId=${selectedGroup.id}, periodType='ANNUAL', tab='summary')}"
+                                   class="seg-btn"
+                                   th:classappend="${periodType == 'ANNUAL' ? 'active' : ''}">
+                                    Річний табель
+                                </a>
+                            </div>
+                        </div>
+
+                        <div th:if="${activeYear != null}">
+                            <span class="field-label">Навчальний рік</span>
+                            <div class="d-inline-flex align-items-center bg-light border rounded-3 px-3 py-1.5 fw-semibold text-dark" style="height: 38px; font-size: 0.88rem;">
+                                <i class="fas fa-calendar-check text-primary me-2"></i>
+                                <span th:text="${activeYear.name}">2026-2027</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="d-flex align-items-center flex-wrap gap-2" th:if="${activeYear != null}">
+                        <form th:action="@{/teacher/curator/sync}" method="post" class="m-0">
+                            <input type="hidden" name="groupId" th:value="${selectedGroup.id}">
+                            <input type="hidden" name="periodType" th:value="${periodType}">
+                            <input type="hidden" name="tab" value="gradebooks">
+                            <input th:if="${gv.selectedEnrollmentId != null}" type="hidden" name="enrollmentId" th:value="${gv.selectedEnrollmentId}">
+                            <button type="submit" class="btn btn-primary rounded-3 px-3 py-2 fw-semibold shadow-sm" style="font-size: 0.86rem;">
+                                <i class="fas fa-sync-alt me-1"></i> Синхронізувати з журналів
+                            </button>
+                        </form>
+
+                        <a th:href="@{/teacher/curator/print(groupId=${selectedGroup.id}, periodType=${periodType})}"
+                           target="_blank"
+                           class="btn btn-outline-dark rounded-3 px-3 py-2 fw-semibold" style="font-size: 0.86rem;">
+                            <i class="fas fa-print me-1"></i> Друк усіх табелів (А4)
+                        </a>
+                    </div>
+                </div>
+            </div>
+
+            <!-- KPI картки -->
+            <div class="row g-3 mb-4" th:if="${activeYear != null && overview != null}">
+                <div class="col-6 col-xl-3">
+                    <div class="kpi-card">
+                        <div>
+                            <div class="field-label mb-1">Учнів у класі</div>
+                            <div class="h3 fw-bold text-dark mb-0 tabular-nums" th:text="${#lists.size(overview.studentRows)}">0</div>
+                        </div>
+                        <div class="kpi-icon bg-primary bg-opacity-10 text-primary">
+                            <i class="fas fa-users"></i>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 col-xl-3">
+                    <div class="kpi-card">
+                        <div>
+                            <div class="field-label mb-1">Предметів за планом</div>
+                            <div class="h3 fw-bold text-primary mb-0 tabular-nums" th:text="${#lists.size(overview.subjectColumns)}">0</div>
+                        </div>
+                        <div class="kpi-icon bg-info bg-opacity-10 text-info">
+                            <i class="fas fa-book"></i>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 col-xl-3">
+                    <div class="kpi-card">
+                        <div>
+                            <div class="field-label mb-1">Незакритих оцінок</div>
+                            <div class="h3 fw-bold mb-0 tabular-nums"
+                                 th:classappend="${overview.totalMissingGrades > 0 ? 'text-warning' : 'text-success'}"
+                                 th:text="${overview.totalMissingGrades}">0</div>
+                        </div>
+                        <div class="kpi-icon"
+                             th:classappend="${overview.totalMissingGrades > 0 ? 'bg-warning bg-opacity-10 text-warning' : 'bg-success bg-opacity-10 text-success'}">
+                            <i class="fas" th:classappend="${overview.totalMissingGrades > 0 ? 'fa-hourglass-half' : 'fa-check-circle'}"></i>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 col-xl-3">
+                    <div class="kpi-card">
+                        <div>
+                            <div class="field-label mb-1">Опубліковано табелів</div>
+                            <div class="h3 fw-bold text-success mb-0 tabular-nums">
+                                <span th:text="${overview.publishedCardsCount}">0</span>
+                                <span class="fs-6 text-muted fw-normal" th:text="'/ ' + ${#lists.size(overview.studentRows)}">/ 0</span>
+                            </div>
+                        </div>
+                        <div class="kpi-icon bg-success bg-opacity-10 text-success">
+                            <i class="fas fa-file-check"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Вкладки розділів -->
+            <div class="mb-3">
+                <ul class="nav section-tabs">
+                    <li class="nav-item" th:if="${activeYear != null}">
+                        <a class="nav-link"
+                           th:href="@{/teacher/curator(groupId=${selectedGroup.id}, periodType=${periodType}, tab='summary')}">
+                            <i class="fas fa-th me-1"></i> Зведена відомість класу
+                        </a>
+                    </li>
+                    <li class="nav-item" th:if="${activeYear != null}">
+                        <a class="nav-link"
+                           th:href="@{/teacher/curator(groupId=${selectedGroup.id}, periodType=${periodType}, tab='cards')}">
+                            <i class="fas fa-file-signature me-1"></i> Табелі учнів, пропуски та педрада
+                        </a>
+                    </li>
+                    <li class="nav-item" th:if="${activeYear != null}">
+                        <a class="nav-link"
+                           th:href="@{/teacher/curator(groupId=${selectedGroup.id}, periodType=${periodType}, tab='attendance')}">
+                            <i class="fas fa-user-clock me-1"></i> Контроль пропусків
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link"
+                           th:href="@{/teacher/curator(groupId=${selectedGroup.id}, periodType=${periodType}, tab='schedule')}">
+                            <i class="fas fa-calendar-week me-1"></i> Розклад класу
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link active"
+                           th:href="@{/teacher/curator/gradebooks(groupId=${selectedGroup.id}, periodType=${periodType})}">
+                            <i class="fas fa-book-open me-1"></i> Журнали класу
+                        </a>
+                    </li>
+                </ul>
+            </div>
+
+            <!-- ПАНЕЛЬ ВИБОРУ ЖУРНАЛУ ПРЕДМЕТА ТА СЕМЕСТРУ -->
+            <div class="surface-card p-3 px-4 mb-4">
+                <div class="row g-3 align-items-end">
+                    <!-- Перемикач предметів класу + кнопки Попередній / Наступний -->
+                    <div class="col-lg-8 col-md-8">
+                        <label class="field-label">
+                            Предмет / Журнал класу
+                            <span class="text-lowercase fw-normal ms-1" th:text="'(всього: ' + ${#lists.size(gv.allEnrollments)} + ')'"></span>
+                        </label>
+                        <div class="d-flex align-items-center gap-2">
+                            <a th:if="${gv.previousEnrollment != null}"
+                               th:href="@{/teacher/curator/gradebooks(groupId=${selectedGroup.id}, enrollmentId=${gv.previousEnrollment.id}, termId=${gv.selectedTermId})}"
+                               class="btn btn-light border rounded-3 px-2.5 flex-shrink-0"
+                               style="height: 38px; display: inline-flex; align-items: center;"
+                               th:title="'Попередній предмет: ' + ${gv.previousEnrollment.subject.name}">
+                                <i class="fas fa-chevron-left"></i>
+                            </a>
+                            <button th:if="${gv.previousEnrollment == null}"
+                                    type="button"
+                                    class="btn btn-light border rounded-3 px-2.5 flex-shrink-0 disabled"
+                                    style="height: 38px;" disabled>
+                                <i class="fas fa-chevron-left text-muted"></i>
+                            </button>
+
+                            <form th:action="@{/teacher/curator/gradebooks}" method="get" class="flex-grow-1 m-0">
+                                <input type="hidden" name="groupId" th:value="${selectedGroup.id}">
+                                <input type="hidden" name="termId" th:value="${gv.selectedTermId}">
+                                <select name="enrollmentId" class="form-select modern-select fw-bold text-primary"
+                                        onchange="this.form.submit()"
+                                        th:disabled="${!gv.hasAnyEnrollments()}">
+                                    <optgroup th:if="${!#lists.isEmpty(gv.wholeClassEnrollments)}" label="Загальнокласні предмети">
+                                        <option th:each="item : ${gv.wholeClassEnrollments}"
+                                                th:value="${item.id}"
+                                                th:text="${item.subject.name} + ' — ' + ${item.teacherDisplayName}"
+                                                th:selected="${en != null && item.id == en.id}"></option>
+                                    </optgroup>
+                                    <optgroup th:if="${!#lists.isEmpty(gv.subgroupEnrollments)}" label="Підгрупи класу">
+                                        <option th:each="item : ${gv.subgroupEnrollments}"
+                                                th:value="${item.id}"
+                                                th:text="'[' + ${item.studyGroup.name} + '] ' + ${item.subject.name} + ' — ' + ${item.teacherDisplayName}"
+                                                th:selected="${en != null && item.id == en.id}"></option>
+                                    </optgroup>
+                                    <optgroup th:if="${!#lists.isEmpty(gv.individualEnrollments)}" label="Індивідуальне навчання">
+                                        <option th:each="item : ${gv.individualEnrollments}"
+                                                th:value="${item.id}"
+                                                th:text="${item.student.fullName} + ' — ' + ${item.subject.name} + ' (' + ${item.teacherDisplayName} + ')'"
+                                                th:selected="${en != null && item.id == en.id}"></option>
+                                    </optgroup>
+                                    <option th:if="${!gv.hasAnyEnrollments()}" value="">Немає призначених предметів</option>
+                                </select>
+                            </form>
+
+                            <a th:if="${gv.nextEnrollment != null}"
+                               th:href="@{/teacher/curator/gradebooks(groupId=${selectedGroup.id}, enrollmentId=${gv.nextEnrollment.id}, termId=${gv.selectedTermId})}"
+                               class="btn btn-light border rounded-3 px-2.5 flex-shrink-0"
+                               style="height: 38px; display: inline-flex; align-items: center;"
+                               th:title="'Наступний предмет: ' + ${gv.nextEnrollment.subject.name}">
+                                <i class="fas fa-chevron-right"></i>
+                            </a>
+                            <button th:if="${gv.nextEnrollment == null}"
+                                    type="button"
+                                    class="btn btn-light border rounded-3 px-2.5 flex-shrink-0 disabled"
+                                    style="height: 38px;" disabled>
+                                <i class="fas fa-chevron-right text-muted"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Навчальний семестр -->
+                    <div class="col-lg-4 col-md-4" th:if="${!#lists.isEmpty(gv.terms)}">
+                        <label class="field-label">Навчальний семестр</label>
+                        <form th:action="@{/teacher/curator/gradebooks}" method="get" class="m-0">
+                            <input type="hidden" name="groupId" th:value="${selectedGroup.id}">
+                            <input type="hidden" name="enrollmentId" th:value="${gv.selectedEnrollmentId}">
+                            <select name="termId" class="form-select modern-select fw-semibold tabular-nums"
+                                    onchange="this.form.submit()">
+                                <option th:each="t : ${gv.terms}"
+                                        th:value="${t.id}"
+                                        th:text="${t.name} + ' (' + ${#temporals.format(t.startDate, 'dd.MM')} + '–' + ${#temporals.format(t.endDate, 'dd.MM')} + ')'"
+                                        th:selected="${t.id == gv.selectedTermId}"></option>
+                            </select>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- Швидкі кнопки перемикання між предметами класу -->
+                <div th:if="${#lists.size(gv.allEnrollments) > 1}" class="mt-3 pt-3 border-top">
+                    <div class="subject-pills-strip">
+                        <a th:each="item : ${gv.wholeClassEnrollments}"
+                           th:href="@{/teacher/curator/gradebooks(groupId=${selectedGroup.id}, enrollmentId=${item.id}, termId=${gv.selectedTermId})}"
+                           class="subject-pill"
+                           th:classappend="${en != null && item.id == en.id ? 'active' : ''}"
+                           th:title="'Викладач: ' + ${item.teacherDisplayName}">
+                            <span th:text="${item.subject.name}">Предмет</span>
+                        </a>
+                        <a th:each="item : ${gv.subgroupEnrollments}"
+                           th:href="@{/teacher/curator/gradebooks(groupId=${selectedGroup.id}, enrollmentId=${item.id}, termId=${gv.selectedTermId})}"
+                           class="subject-pill"
+                           th:classappend="${en != null && item.id == en.id ? 'active' : ''}"
+                           th:title="'Підгрупа: ' + ${item.studyGroup.name} + ' | Викладач: ' + ${item.teacherDisplayName}">
+                            <span th:text="${item.subject.name}">Предмет</span>
+                            <span class="pill-sub" th:text="'(' + ${item.studyGroup.name} + ')'">(Підгр.)</span>
+                        </a>
+                    </div>
+                </div>
+
+                <!-- Інформаційні бейджі та кнопки дій обраного журналу -->
+                <div th:if="${en != null}" class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-3 pt-3 border-top small">
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <span class="badge bg-light text-dark border rounded-pill px-3 py-1.5 fw-medium">
+                            <i class="fas fa-chalkboard-teacher text-primary me-1"></i>
+                            Викладач: <strong th:text="${en.teacherDisplayName}">ПІБ</strong>
+                        </span>
+                        <span class="badge bg-light text-dark border rounded-pill px-3 py-1.5 fw-medium">
+                            <i class="fas fa-users text-secondary me-1"></i>
+                            Учнів у журналі: <strong th:text="${#lists.size(gv.rosterStudents)}">0</strong>
+                        </span>
+                        <span th:if="${gv.individualStudentsCount > 0}"
+                              class="badge bg-info bg-opacity-10 text-info border border-info border-opacity-25 rounded-pill px-3 py-1.5 fw-medium">
+                            <i class="fas fa-user-shield me-1"></i>
+                            У класі є <strong th:text="${gv.individualStudentsCount}">0</strong> учнів на індивідуальній формі
+                        </span>
+                        <span th:if="${gv.elementaryNus}"
+                              class="badge bg-warning bg-opacity-15 text-dark border border-warning border-opacity-50 rounded-pill px-3 py-1.5 fw-medium">
+                            <i class="fas fa-child me-1 text-warning"></i>
+                            Рівні НУШ (<strong>В, Д, С, П</strong>) та бали
+                        </span>
+                        <span class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25 rounded-pill px-3 py-1.5 fw-medium">
+                            <i class="fas fa-eye me-1"></i>Режим перегляду
+                        </span>
+                    </div>
+
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <a th:href="@{/admin/gradebooks/{id}/print(id=${en.id}, termId=${gv.selectedTermId})}"
+                           target="_blank"
+                           class="btn btn-sm btn-outline-dark rounded-3 px-3 fw-semibold"
+                           title="Відкрити офіційну друковану форму журналу (А4 / PDF)">
+                            <i class="fas fa-print me-1"></i> Друк журналу (А4)
+                        </a>
+                        <a th:if="${gv.ownSubject}"
+                           th:href="@{/teacher/gradebook(enrollmentId=${en.id}, termId=${gv.selectedTermId})}"
+                           class="btn btn-sm btn-primary rounded-3 px-3 fw-semibold shadow-sm"
+                           title="Ви викладаєте цей предмет — відкрити журнал у режимі редагування">
+                            <i class="fas fa-pen me-1"></i> Редагувати свій журнал
+                        </a>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Порожній стан, якщо за класом не закріплено жодного журналу -->
+            <div th:if="${en == null}" class="surface-card p-5 text-center text-muted">
+                <div class="d-inline-flex align-items-center justify-content-center rounded-circle bg-light border mb-3"
+                     style="width: 60px; height: 60px;">
+                    <i class="fas fa-book-open fa-lg text-secondary"></i>
+                </div>
+                <h5 class="fw-bold text-dark">Для класу <span th:text="${selectedGroup.name}">7-А</span> ще не створено журналів</h5>
+                <p class="mb-0 small">Зверніться до адміністратора закладу для призначення предметів та викладачів для цього класу.</p>
+            </div>
+
+            <!-- ДВОСТОРОННІЙ ЖУРНАЛ КЛАСУ (ТІЛЬКИ ПЕРЕГЛЯД) -->
+            <div th:if="${en != null}" class="row g-4">
+
+                <!-- ЛІВА СТОРІНКА: МАТРИЦЯ ОЦІНОК ТА ВІДВІДУВАНОСТІ -->
+                <div class="col-12">
+                    <div class="surface-card">
+                        <div class="surface-card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <div class="d-flex align-items-center gap-2.5">
+                                <span class="d-inline-flex align-items-center justify-content-center rounded-3 bg-primary bg-opacity-10 text-primary"
+                                      style="width: 36px; height: 36px;">
+                                    <i class="fas fa-th"></i>
+                                </span>
+                                <div>
+                                    <h5 class="fw-bold mb-0 text-dark">
+                                        Ліва сторінка журналу — <span th:text="${en.subject.name}">Предмет</span>
+                                    </h5>
+                                    <div class="small text-muted">
+                                        Облік відвідуваності, поточних, тематичних та підсумкових оцінок учнів
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="d-flex align-items-center gap-2 flex-wrap">
+                                <a th:if="${!#lists.isEmpty(gv.journalSessions)}" href="#rightPageSection"
+                                   class="btn btn-sm btn-light border rounded-3 px-3 fw-semibold text-secondary">
+                                    <i class="fas fa-arrow-down me-1"></i> До змісту уроків
+                                </a>
+                                <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 rounded-pill px-3 py-2 tabular-nums">
+                                    <i class="fas fa-check-circle me-1"></i>Проведено: <strong th:text="${gv.conductedSessionsCount}">0</strong>
+                                </span>
+                                <span class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25 rounded-pill px-3 py-2 tabular-nums">
+                                    <i class="fas fa-clock me-1"></i>Заплановано: <strong th:text="${gv.plannedSessionsCount}">0</strong>
+                                </span>
+                            </div>
+                        </div>
+
+                        <div class="p-3 px-4 pb-4">
+                            <div th:if="${#lists.isEmpty(gv.journalSessions)}" class="text-center py-5 bg-light border rounded-4">
+                                <div class="d-inline-flex align-items-center justify-content-center rounded-circle bg-white border mb-3"
+                                     style="width: 54px; height: 54px;">
+                                    <i class="fas fa-calendar-day fa-lg text-primary"></i>
+                                </div>
+                                <p class="fw-semibold text-dark mb-1">У цьому семестрі ще немає записів у журналі</p>
+                                <p class="text-muted small mb-0 mx-auto" style="max-width: 460px;">
+                                    Викладач предмету (<span th:text="${en.teacherDisplayName}">ПІБ</span>) ще не додав колонки занять за обраний семестр.
+                                </p>
+                            </div>
+
+                            <div th:unless="${#lists.isEmpty(gv.journalSessions)}" class="gb-matrix-wrapper">
+                                <table class="table gb-table" id="curatorGradebookMatrix">
+                                    <thead>
+                                        <tr>
+                                            <th class="gb-sticky-num">№</th>
+                                            <th class="gb-sticky-name ps-3">Прізвище та ім'я учня</th>
+
+                                            <th th:each="col : ${gv.journalSessions}"
+                                                th:with="ltInfo=${ltMap != null ? ltMap.get(col.lessonType) : null},
+                                                         isSummary=${ltInfo != null && ltInfo.isSummary == true}"
+                                                class="gb-date-col"
+                                                th:classappend="${(isSummary ? 'gb-summary-col' : '') + (col.isPlanned ? ' gb-planned-col' : '')}"
+                                                th:title="${(col.topic != null && !#strings.isEmpty(col.topic) ? col.topic : 'Без теми') + (ltInfo != null ? ' (' + ltInfo.name + ')' : '') + (col.isPlanned ? ' [Заплановано]' : '')}">
+                                                <div class="fw-bold text-dark tabular-nums" style="font-size: 0.78rem;"
+                                                     th:text="${#temporals.format(col.lessonDate, 'dd.MM')}">01.09</div>
+                                                <div class="mt-1 d-flex align-items-center justify-content-center gap-1">
+                                                    <span th:if="${ltInfo != null}"
+                                                          class="badge rounded-pill px-1.5"
+                                                          style="font-size: 0.62rem;"
+                                                          th:classappend="'bg-' + ${ltInfo.badgeColor} + ' bg-opacity-10 text-' + ${ltInfo.badgeColor}"
+                                                          th:text="${ltInfo.shortName}">УР</span>
+                                                    <span th:if="${ltInfo == null}"
+                                                          class="badge bg-secondary bg-opacity-10 text-secondary rounded-pill px-1.5"
+                                                          style="font-size: 0.62rem;"
+                                                          th:text="${col.lessonType}">УР</span>
+                                                </div>
+                                                <div th:if="${col.isPlanned}" class="mt-1">
+                                                    <span class="badge bg-secondary bg-opacity-15 text-secondary border border-secondary border-opacity-25 rounded-pill px-1.5"
+                                                          style="font-size: 0.58rem;" title="Заплановане заняття">План</span>
+                                                </div>
+                                            </th>
+
+                                            <th class="gb-sticky-avg" title="Середньозважений бал за поточні та тематичні роботи">Сер. бал</th>
+                                            <th class="gb-sticky-att" title="Відсоток відвідуваності">Відвід.</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr th:each="st, stStat : ${gv.rosterStudents}">
+                                            <td class="gb-sticky-num tabular-nums" th:text="${stStat.index + 1}">1</td>
+                                            <td class="gb-sticky-name ps-3 fw-semibold text-dark text-truncate" th:text="${st.fullName}">Учень</td>
+
+                                            <td th:each="col : ${gv.journalSessions}"
+                                                th:with="ltInfo=${ltMap != null ? ltMap.get(col.lessonType) : null},
+                                                         isSummary=${ltInfo != null && ltInfo.isSummary == true},
+                                                         cellKey=${st.id + '_' + col.id},
+                                                         cellVal=${gv.cellDisplayMap.get(cellKey) != null ? gv.cellDisplayMap.get(cellKey) : ''}"
+                                                class="gb-date-col"
+                                                th:classappend="${(isSummary ? 'gb-summary-col' : '') + (col.isPlanned ? ' gb-planned-col' : '')}">
+                                                <span class="gb-cell-readonly tabular-nums js-readonly-cell"
+                                                      th:text="${cellVal}"></span>
+                                            </td>
+
+                                            <td class="gb-sticky-avg fw-bold text-primary tabular-nums"
+                                                th:text="${gv.studentWeightedAvgMap.get(st.id)}">—</td>
+                                            <td class="gb-sticky-att small fw-semibold text-muted tabular-nums"
+                                                th:text="${gv.studentAttendancePctMap.get(st.id)} + '%'">100%</td>
+                                        </tr>
+                                        <tr th:if="${#lists.isEmpty(gv.rosterStudents)}">
+                                            <td th:colspan="${#lists.size(gv.journalSessions) + 4}" class="text-center py-4 text-muted">
+                                                У цьому журналі немає учнів.
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ПРАВА СТОРІНКА: ЗМІСТ УРОКІВ ТА ДОМАШНЄ ЗАВДАННЯ -->
+                <div class="col-12" id="rightPageSection" th:if="${!#lists.isEmpty(gv.journalSessions)}">
+                    <div class="surface-card overflow-hidden">
+                        <div class="surface-card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <div class="d-flex align-items-center gap-2.5">
+                                <span class="d-inline-flex align-items-center justify-content-center rounded-3 bg-success bg-opacity-10 text-success"
+                                      style="width: 36px; height: 36px;">
+                                    <i class="fas fa-list-alt"></i>
+                                </span>
+                                <div>
+                                    <h5 class="fw-bold mb-0 text-dark">Права сторінка журналу — Зміст занять та домашні завдання</h5>
+                                    <div class="small text-muted">Хронологічний перелік проведених і запланованих уроків з предмету</div>
+                                </div>
+                            </div>
+                            <a href="#curatorGradebookMatrix" class="btn btn-sm btn-light border rounded-3 px-3 fw-semibold text-secondary">
+                                <i class="fas fa-arrow-up me-1"></i> До матриці оцінок
+                            </a>
+                        </div>
+
+                        <div class="table-responsive">
+                            <table class="table modern-table align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th class="ps-4" style="width: 56px;">№</th>
+                                        <th style="width: 125px;">Дата</th>
+                                        <th style="width: 140px;">Статус</th>
+                                        <th style="width: 185px;">Вид заняття</th>
+                                        <th>Тема уроку (зміст навчального матеріалу)</th>
+                                        <th class="pe-4" style="width: 28%;">Домашнє завдання</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr th:each="col, iter : ${gv.journalSessions}"
+                                        th:with="ltInfo=${ltMap != null ? ltMap.get(col.lessonType) : null}"
+                                        th:classappend="${col.isPlanned ? 'gb-planned-row' : ''}">
+                                        <td class="ps-4 fw-bold text-muted tabular-nums" th:text="${iter.index + 1}">1</td>
+                                        <td class="fw-semibold text-dark tabular-nums"
+                                            th:text="${#temporals.format(col.lessonDate, 'dd.MM.yyyy')}">01.09.2026</td>
+                                        <td>
+                                            <span th:if="${!col.isPlanned}"
+                                                  class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 rounded-pill px-2.5 py-1">
+                                                Проведено
+                                            </span>
+                                            <span th:if="${col.isPlanned}"
+                                                  class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25 rounded-pill px-2.5 py-1">
+                                                Заплановано
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <span th:if="${ltInfo != null}"
+                                                  class="badge rounded-pill px-2.5 py-1"
+                                                  th:classappend="'bg-' + ${ltInfo.badgeColor} + ' bg-opacity-10 text-' + ${ltInfo.badgeColor}"
+                                                  th:text="${ltInfo.name}">Урок</span>
+                                            <span th:if="${ltInfo == null}"
+                                                  class="badge bg-secondary bg-opacity-10 text-secondary rounded-pill px-2.5 py-1"
+                                                  th:text="${col.lessonType}">Урок</span>
+                                        </td>
+                                        <td>
+                                            <div th:if="${col.topic != null && !#strings.isEmpty(col.topic)}"
+                                                 class="text-dark fw-medium"
+                                                 th:text="${col.topic}">Тема уроку</div>
+                                            <div th:if="${col.topic == null || #strings.isEmpty(col.topic)}"
+                                                 class="text-muted fst-italic small">Тему не вказано</div>
+                                            <div th:if="${col.substitutedLesson}" class="mt-1">
+                                                <span class="badge bg-warning bg-opacity-15 text-dark border border-warning border-opacity-50 rounded-pill px-2 py-0.5"
+                                                      style="font-size: 0.68rem;">
+                                                    <i class="fas fa-user-clock me-1"></i>Заміна: <span th:text="${col.conductedByTeacher.fullName}">ПІБ</span>
+                                                </span>
+                                            </div>
+                                        </td>
+                                        <td class="pe-4">
+                                            <span th:if="${col.homework != null && !#strings.isEmpty(col.homework)}"
+                                                  class="text-secondary small"
+                                                  th:text="${col.homework}">Завдання</span>
+                                            <span th:if="${col.homework == null || #strings.isEmpty(col.homework)}"
+                                                  class="text-muted small">—</span>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+        </main>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+    function toggleTeacherSidebar() {
+        const sidebar = document.getElementById('twSidebar');
+        const backdrop = document.getElementById('twSidebarBackdrop');
+        if (sidebar) sidebar.classList.toggle('open');
+        if (backdrop) backdrop.classList.toggle('show');
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        document.querySelectorAll('.js-readonly-cell').forEach(function (cell) {
+            const val = (cell.textContent || '').trim().toUpperCase();
+            if (!val) return;
+
+            if (val === 'Н' || val === 'ХВ' || val === 'ПП') {
+                cell.classList.add('gb-val-absent');
+                return;
+            }
+            if (val === 'Н/А' || val === 'ЗВ' || val === 'ЗАР') {
+                cell.classList.add('gb-val-status');
+                return;
+            }
+            if (val === 'В') {
+                cell.classList.add('gb-val-high');
+                return;
+            }
+            if (val === 'Д') {
+                cell.classList.add('gb-val-good');
+                return;
+            }
+            if (val === 'С') {
+                cell.classList.add('gb-val-mid');
+                return;
+            }
+            if (val === 'П') {
+                cell.classList.add('gb-val-low');
+                return;
+            }
+
+            const num = parseInt(val, 10);
+            if (!isNaN(num)) {
+                if (num >= 10) cell.classList.add('gb-val-high');
+                else if (num >= 7) cell.classList.add('gb-val-good');
+                else if (num >= 4) cell.classList.add('gb-val-mid');
+                else cell.classList.add('gb-val-low');
+            }
+        });
+    });
+</script>
+</body>
+</html>

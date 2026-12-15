@@ -81,7 +81,9 @@ public class ReportCardService {
         public String getSubjectName() { return subjectName; }
         public int getJournalOrder() { return journalOrder; }
         public String getTeachersLabel() { return teachersLabel; }
+        public String getTeacherName() { return teachersLabel; }
         public Integer getPrimaryEnrollmentId() { return primaryEnrollmentId; }
+        public Integer getEnrollmentId() { return primaryEnrollmentId; }
     }
 
     public static class MatrixCell {
@@ -113,6 +115,7 @@ public class ReportCardService {
         private final Map<Integer, MatrixCell> cellsBySubjectId;
         private final int missingCount;
         private final String averageGrade;
+        private final Double averageScore;
 
         public StudentSummaryRow(
                 User student,
@@ -120,21 +123,63 @@ public class ReportCardService {
                 StudentReportCard reportCard,
                 Map<Integer, MatrixCell> cellsBySubjectId,
                 int missingCount,
-                String averageGrade) {
+                String averageGrade,
+                Double averageScore) {
             this.student = student;
             this.studyMode = studyMode;
             this.reportCard = reportCard;
             this.cellsBySubjectId = cellsBySubjectId;
             this.missingCount = missingCount;
             this.averageGrade = averageGrade;
+            this.averageScore = averageScore;
         }
 
         public User getStudent() { return student; }
+        public Integer getStudentId() { return student != null ? student.getId() : null; }
+        public String getStudentName() { return student != null ? student.getFullName() : ""; }
         public String getStudyMode() { return studyMode; }
+        public boolean isIndividualStudy() { return "INDIVIDUAL".equalsIgnoreCase(studyMode); }
         public StudentReportCard getReportCard() { return reportCard; }
+        public Integer getReportCardId() { return reportCard != null ? reportCard.getId() : null; }
+        public String getReportCardStatus() { return reportCard != null ? reportCard.getStatus() : null; }
+        public int getMissedTotal() { return reportCard != null ? reportCard.getMissedTotal() : 0; }
+        public int getMissedIllness() { return reportCard != null ? reportCard.getMissedIllness() : 0; }
+        public String getCouncilDecision() { return reportCard != null ? reportCard.getCouncilDecision() : null; }
+        public String getProtocolNumber() { return reportCard != null ? reportCard.getProtocolNumber() : null; }
+        public LocalDate getProtocolDate() { return reportCard != null ? reportCard.getProtocolDate() : null; }
         public Map<Integer, MatrixCell> getCellsBySubjectId() { return cellsBySubjectId; }
+
+        public Map<Integer, String> getGradesBySubject() {
+            if (cellsBySubjectId == null || cellsBySubjectId.isEmpty()) {
+                return Collections.emptyMap();
+            }
+            Map<Integer, String> grades = new LinkedHashMap<>();
+            for (Map.Entry<Integer, MatrixCell> entry : cellsBySubjectId.entrySet()) {
+                MatrixCell cell = entry.getValue();
+                if (cell != null && cell.getGrade() != null && !cell.getGrade().isBlank()) {
+                    grades.put(entry.getKey(), cell.getGrade());
+                }
+            }
+            return grades;
+        }
+
+        public Set<Integer> getEnrolledSubjectIds() {
+            if (cellsBySubjectId == null || cellsBySubjectId.isEmpty()) {
+                return Collections.emptySet();
+            }
+            Set<Integer> enrolledIds = new LinkedHashSet<>();
+            for (Map.Entry<Integer, MatrixCell> entry : cellsBySubjectId.entrySet()) {
+                MatrixCell cell = entry.getValue();
+                if (cell != null && cell.isEnrolled()) {
+                    enrolledIds.add(entry.getKey());
+                }
+            }
+            return enrolledIds;
+        }
+
         public int getMissingCount() { return missingCount; }
         public String getAverageGrade() { return averageGrade; }
+        public Double getAverageScore() { return averageScore; }
     }
 
     public static class ClassSummaryOverview {
@@ -396,8 +441,9 @@ public class ReportCardService {
                 ));
             }
 
-            String avgDisplay = numericCount > 0
-                    ? String.format(Locale.US, "%.1f", numericSum / numericCount)
+            Double avgScore = numericCount > 0 ? (numericSum / numericCount) : null;
+            String avgDisplay = avgScore != null
+                    ? String.format(Locale.US, "%.1f", avgScore)
                     : "—";
 
             studentRows.add(new StudentSummaryRow(
@@ -406,7 +452,8 @@ public class ReportCardService {
                     card,
                     cells,
                     studentMissing,
-                    avgDisplay
+                    avgDisplay,
+                    avgScore
             ));
         }
 

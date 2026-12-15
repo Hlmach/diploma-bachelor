@@ -45,6 +45,7 @@ import com.musicschool.diary.repository.LessonSessionRepository;
 import com.musicschool.diary.repository.SchoolLessonTypeRepository;
 import com.musicschool.diary.repository.StudyGroupRepository;
 import com.musicschool.diary.repository.UserRepository;
+import com.musicschool.diary.service.CuratorGradebookService;
 
 import jakarta.servlet.http.HttpSession;
 
@@ -69,6 +70,7 @@ public class AdminGradebookController {
     private final AcademicYearRepository academicYearRepo;
     private final SchoolLessonTypeRepository lessonTypeRepo;
     private final CurriculumPlanItemRepository planRepo;
+    private final CuratorGradebookService curatorGradebookService;
     private final RabbitTemplate rabbitTemplate;
 
     public AdminGradebookController(EnrollmentRepository enrollmentRepo,
@@ -78,6 +80,7 @@ public class AdminGradebookController {
                                     AcademicYearRepository academicYearRepo,
                                     SchoolLessonTypeRepository lessonTypeRepo,
                                     CurriculumPlanItemRepository planRepo,
+                                    CuratorGradebookService curatorGradebookService,
                                     RabbitTemplate rabbitTemplate) {
         this.enrollmentRepo = enrollmentRepo;
         this.sessionRepo = sessionRepo;
@@ -86,6 +89,7 @@ public class AdminGradebookController {
         this.academicYearRepo = academicYearRepo;
         this.lessonTypeRepo = lessonTypeRepo;
         this.planRepo = planRepo;
+        this.curatorGradebookService = curatorGradebookService;
         this.rabbitTemplate = rabbitTemplate;
     }
 
@@ -103,9 +107,13 @@ public class AdminGradebookController {
             }
             return true;
         }
-        return "TEACHER".equals(user.getRole())
-                && enrollment.getTeacher() != null
-                && Objects.equals(enrollment.getTeacher().getId(), user.getId());
+        if ("TEACHER".equals(user.getRole())) {
+            if (enrollment.getTeacher() != null && Objects.equals(enrollment.getTeacher().getId(), user.getId())) {
+                return true;
+            }
+            return curatorGradebookService.canCuratorAccessEnrollment(user, enrollment);
+        }
+        return false;
     }
 
     private School resolveSchool(User user, List<Enrollment> enrollments) {

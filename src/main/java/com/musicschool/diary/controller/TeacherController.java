@@ -7,10 +7,12 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -19,7 +21,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
@@ -44,7 +48,9 @@ import com.musicschool.diary.entity.LessonRecord;
 import com.musicschool.diary.entity.LessonSession;
 import com.musicschool.diary.entity.ScheduleSlot;
 import com.musicschool.diary.entity.School;
+import com.musicschool.diary.entity.SchoolBell;
 import com.musicschool.diary.entity.SchoolLessonType;
+import com.musicschool.diary.entity.SchoolShift;
 import com.musicschool.diary.entity.StudyGroup;
 import com.musicschool.diary.entity.TeacherSubstitution;
 import com.musicschool.diary.entity.User;
@@ -53,7 +59,9 @@ import com.musicschool.diary.repository.EnrollmentRepository;
 import com.musicschool.diary.repository.LessonRecordRepository;
 import com.musicschool.diary.repository.LessonSessionRepository;
 import com.musicschool.diary.repository.ScheduleSlotRepository;
+import com.musicschool.diary.repository.SchoolBellRepository;
 import com.musicschool.diary.repository.SchoolLessonTypeRepository;
+import com.musicschool.diary.repository.SchoolShiftRepository;
 import com.musicschool.diary.repository.StudyGroupRepository;
 import com.musicschool.diary.repository.TeacherSubstitutionRepository;
 import com.musicschool.diary.repository.UserRepository;
@@ -86,6 +94,8 @@ public class TeacherController {
     private final AcademicCalendarService academicCalendarService;
     private final AcademicYearRepository academicYearRepo;
     private final SchoolLessonTypeRepository lessonTypeRepo;
+    private final SchoolBellRepository schoolBellRepo;
+    private final SchoolShiftRepository schoolShiftRepo;
     private final RabbitTemplate rabbitTemplate;
 
     public TeacherController(EnrollmentRepository enrollmentRepo,
@@ -98,6 +108,8 @@ public class TeacherController {
                              AcademicCalendarService academicCalendarService,
                              AcademicYearRepository academicYearRepo,
                              SchoolLessonTypeRepository lessonTypeRepo,
+                             SchoolBellRepository schoolBellRepo,
+                             SchoolShiftRepository schoolShiftRepo,
                              RabbitTemplate rabbitTemplate) {
         this.enrollmentRepo = enrollmentRepo;
         this.sessionRepo = sessionRepo;
@@ -109,6 +121,8 @@ public class TeacherController {
         this.academicCalendarService = academicCalendarService;
         this.academicYearRepo = academicYearRepo;
         this.lessonTypeRepo = lessonTypeRepo;
+        this.schoolBellRepo = schoolBellRepo;
+        this.schoolShiftRepo = schoolShiftRepo;
         this.rabbitTemplate = rabbitTemplate;
     }
 
@@ -1493,6 +1507,7 @@ public class TeacherController {
     // =========================================================================
 
     @GetMapping("/schedule")
+    @Transactional(readOnly = true)
     public String schedule(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             HttpSession session,
@@ -1521,40 +1536,124 @@ public class TeacherController {
                 .sorted(ENROLLMENT_JOURNAL_COMPARATOR)
                 .collect(Collectors.toList());
 
-        List<ScheduleDayView> weekDays = buildWeeklySchedule(user, ownEnrollments, weekStart);
+        School school = resolveTeacherSchool(user, ownEnrollments, todaySubstituteEnrollments, null);
+        Integer schoolId = (school != null) ? school.getId() : null;
 
-        long totalLessonsCount = weekDays.stream()
-                .flatMap(d -> d.getSlots().stream())
+        AcademicCalendarService.WeekScheduleSummary weekSummary = (schoolId != null)
+                ? academicCalendarService.evaluateWeek(schoolId, weekStart, null)
+                : null;
+
+        boolean isNumeratorWeek = resolveIsNumeratorWeek(school, weekStart);
+        String weekParity = isNumeratorWeek ? "NUMERATOR" : "DENOMINATOR";
+        String weekParityLabel = isNumeratorWeek ? "Чисельник" : "Знаменник";
+
+        WeeklyScheduleBuildResult buildResult =
+                buildWeeklyScheduleDetailed(user, ownEnrollments, weekStart, isNumeratorWeek, weekSummary);
+        List<ScheduleDayView> allSevenDays = buildResult.getDays();
+
+        boolean hasSundayLessons = allSevenDays.stream()
+                .filter(d -> d.getDayOfWeek() == DayOfWeek.SUNDAY)
+                .anyMatch(d -> !d.getSlots().isEmpty());
+
+        List<ScheduleDayView> weekDays = allSevenDays.stream()
+                .filter(d -> hasSundayLessons || d.getDayOfWeek() != DayOfWeek.SUNDAY)
+                .collect(Collectors.toList());
+
+        boolean hideEntireGrid = (weekSummary != null && weekSummary.isHideEntireGrid())
+                || weekDays.stream().noneMatch(ScheduleDayView::isWorking);
+
+        String bannerReason = (weekSummary != null && weekSummary.getBannerReason() != null && !weekSummary.getBannerReason().isBlank())
+                ? weekSummary.getBannerReason()
+                : "Канікули";
+
+        List<ScheduleDayView> nonWorkingDaysList = hideEntireGrid
+                ? Collections.emptyList()
+                : weekDays.stream().filter(d -> !d.isWorking()).collect(Collectors.toList());
+
+        List<SchoolShift> schoolShifts = getSchoolShiftsSorted(schoolId);
+        List<SchoolBell> schoolBells = getSchoolBellsSorted(schoolId);
+        List<ScheduleMatrixRow> scheduleMatrix = buildScheduleMatrix(weekDays, schoolShifts, schoolBells);
+
+        Map<Integer, SchoolBell> bellsByLessonNum = new LinkedHashMap<>();
+        for (SchoolBell bell : schoolBells) {
+            if (bell.getLessonNumber() != null && !bellsByLessonNum.containsKey(bell.getLessonNumber())) {
+                bellsByLessonNum.put(bell.getLessonNumber(), bell);
+            }
+        }
+
+        Set<Integer> lessonNumbersSet = new TreeSet<>(bellsByLessonNum.keySet());
+        Map<Integer, Map<DayOfWeek, List<ScheduleSlotView>>> itemsGrid = new LinkedHashMap<>();
+
+        for (ScheduleDayView day : weekDays) {
+            if (!day.isWorking()) {
+                continue;
+            }
+            for (ScheduleSlotView slot : day.getSlots()) {
+                int lessonNum = (slot.getLessonNumber() != null) ? slot.getLessonNumber() : 1;
+                lessonNumbersSet.add(lessonNum);
+                itemsGrid.computeIfAbsent(lessonNum, k -> new EnumMap<>(DayOfWeek.class))
+                        .computeIfAbsent(day.getDayOfWeek(), k -> new ArrayList<>())
+                        .add(slot);
+            }
+        }
+
+        TeacherScheduleView teacherSchedule = new TeacherScheduleView(
+                hideEntireGrid,
+                bannerReason,
+                buildResult.getHiddenFirstGradeSlotsCount(),
+                new ArrayList<>(lessonNumbersSet),
+                bellsByLessonNum,
+                itemsGrid
+        );
+
+        List<ScheduleSlotView> allRenderedSlots = hideEntireGrid
+                ? Collections.emptyList()
+                : weekDays.stream()
+                        .filter(ScheduleDayView::isWorking)
+                        .flatMap(d -> d.getSlots().stream())
+                        .collect(Collectors.toList());
+
+        long totalLessonsCount = allRenderedSlots.stream()
                 .filter(s -> !s.isReplacedByOther())
                 .count();
 
-        long substituteLessonsCount = weekDays.stream()
-                .flatMap(d -> d.getSlots().stream())
+        long ownLessonsCount = allRenderedSlots.stream()
+                .filter(s -> !s.isSubstituteForOther() && !s.isReplacedByOther())
+                .count();
+
+        long substituteLessonsCount = allRenderedSlots.stream()
                 .filter(ScheduleSlotView::isSubstituteForOther)
                 .count();
 
-        long replacedLessonsCount = weekDays.stream()
-                .flatMap(d -> d.getSlots().stream())
+        long replacedLessonsCount = allRenderedSlots.stream()
                 .filter(ScheduleSlotView::isReplacedByOther)
                 .count();
 
-        long totalMinutes = weekDays.stream()
-                .flatMap(d -> d.getSlots().stream())
+        long wholeClassCount = allRenderedSlots.stream()
+                .filter(s -> "WHOLE_CLASS".equals(s.getCategory()))
+                .count();
+
+        long subgroupCount = allRenderedSlots.stream()
+                .filter(s -> "SUBGROUP".equals(s.getCategory()))
+                .count();
+
+        long individualCount = allRenderedSlots.stream()
+                .filter(s -> "INDIVIDUAL".equals(s.getCategory()))
+                .count();
+
+        long totalMinutes = allRenderedSlots.stream()
                 .filter(s -> !s.isReplacedByOther() && s.getStartTime() != null && s.getEndTime() != null)
                 .mapToLong(s -> Math.max(0, Duration.between(s.getStartTime(), s.getEndTime()).toMinutes()))
                 .sum();
 
         String formattedDuration = (totalMinutes / 60) + " год " + (totalMinutes % 60) + " хв";
 
-        boolean hasSundayLessons = weekDays.stream()
-                .filter(d -> d.getDayOfWeek() == DayOfWeek.SUNDAY)
-                .anyMatch(d -> !d.getSlots().isEmpty());
-
         model.addAttribute("teacherName", user.getFullName());
         model.addAttribute("currentTeacherId", user.getId());
-        model.addAttribute("school", resolveTeacherSchool(user, ownEnrollments, todaySubstituteEnrollments, null));
+        model.addAttribute("school", school);
         model.addAttribute("activeSubstitutions", todaySubstitutions);
         model.addAttribute("curatedGroups", getCuratedGroupsSorted(user.getId()));
+        model.addAttribute("isSubstituteMode", false);
 
         model.addAttribute("today", today);
         model.addAttribute("referenceDate", referenceDate);
@@ -1564,11 +1663,27 @@ public class TeacherController {
         model.addAttribute("nextWeekDate", weekStart.plusWeeks(1));
         model.addAttribute("isCurrentWeek", weekStart.equals(today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))));
 
+        model.addAttribute("teacherSchedule", teacherSchedule);
+        model.addAttribute("nonWorkingDaysList", nonWorkingDaysList);
+        model.addAttribute("weekSummary", weekSummary);
+        model.addAttribute("isNumeratorWeek", isNumeratorWeek);
+        model.addAttribute("weekParity", weekParity);
+        model.addAttribute("weekParityLabel", weekParityLabel);
+
         model.addAttribute("weekDays", weekDays);
+        model.addAttribute("scheduleMatrix", scheduleMatrix);
+        model.addAttribute("schoolShifts", schoolShifts);
+        model.addAttribute("schoolBells", schoolBells);
+        model.addAttribute("hasMultiShift", schoolShifts.size() > 1);
         model.addAttribute("hasSundayLessons", hasSundayLessons);
+
         model.addAttribute("totalLessonsCount", totalLessonsCount);
+        model.addAttribute("ownLessonsCount", ownLessonsCount);
         model.addAttribute("substituteLessonsCount", substituteLessonsCount);
         model.addAttribute("replacedLessonsCount", replacedLessonsCount);
+        model.addAttribute("wholeClassCount", wholeClassCount);
+        model.addAttribute("subgroupCount", subgroupCount);
+        model.addAttribute("individualCount", individualCount);
         model.addAttribute("formattedDuration", formattedDuration);
 
         return "teacher-schedule";
@@ -2028,15 +2143,125 @@ public class TeacherController {
         return "redirect:/teacher/dashboard?enrollmentId=" + enrollmentId;
     }
 
+    // =========================================================================
+    // ПОБУДОВА РОЗКЛАДУ, СІТКИ ДЗВІНКІВ ТА МАТРИЦІ [УРОК / ЧАС x ДНІ ТИЖНЯ]
+    // =========================================================================
+
+    private boolean resolveIsNumeratorWeek(School school, LocalDate weekStart) {
+        LocalDate anchorDate = null;
+        if (school != null && school.getId() != null) {
+            AcademicYear activeYear = academicYearRepo.findActiveWithTerms(school.getId()).orElse(null);
+            if (activeYear != null && activeYear.getTerms() != null && !activeYear.getTerms().isEmpty()) {
+                anchorDate = activeYear.getTerms().stream()
+                        .map(AcademicTerm::getStartDate)
+                        .filter(Objects::nonNull)
+                        .min(LocalDate::compareTo)
+                        .orElse(null);
+            }
+            if (anchorDate == null && school.getSemesterStartDate() != null) {
+                anchorDate = school.getSemesterStartDate();
+            }
+        }
+        if (anchorDate == null) {
+            int startYear = (weekStart.getMonthValue() >= 9) ? weekStart.getYear() : weekStart.getYear() - 1;
+            anchorDate = LocalDate.of(startYear, 9, 1);
+        }
+        LocalDate anchorMonday = anchorDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        long weeksBetween = ChronoUnit.WEEKS.between(anchorMonday, weekStart);
+        return Math.floorMod(weeksBetween, 2) == 0;
+    }
+
+    private String resolveLessonCategory(Enrollment en) {
+        if (en == null || !en.isGroupEnrollment() || en.getStudyGroup() == null) {
+            return "INDIVIDUAL";
+        }
+        StudyGroup sg = en.getStudyGroup();
+        if (sg.getParentGroup() != null || "SUBGROUP".equalsIgnoreCase(sg.getGroupType())) {
+            return "SUBGROUP";
+        }
+        return "WHOLE_CLASS";
+    }
+
+    private String getLessonCategoryLabel(String category) {
+        if ("SUBGROUP".equals(category)) {
+            return "Підгрупа";
+        }
+        if ("INDIVIDUAL".equals(category)) {
+            return "Індивідуальне";
+        }
+        return "Весь клас";
+    }
+
+    private List<SchoolShift> getSchoolShiftsSorted(Integer schoolId) {
+        if (schoolId == null) {
+            return Collections.emptyList();
+        }
+        return schoolShiftRepo.findAll().stream()
+                .filter(sh -> sh.getSchool() != null && Objects.equals(sh.getSchool().getId(), schoolId))
+                .sorted(Comparator
+                        .comparing(SchoolShift::getSortOrder, Comparator.nullsLast(Comparator.naturalOrder()))
+                        .thenComparing(SchoolShift::getId, Comparator.nullsLast(Comparator.naturalOrder())))
+                .collect(Collectors.toList());
+    }
+
+    private List<SchoolBell> getSchoolBellsSorted(Integer schoolId) {
+        if (schoolId == null) {
+            return Collections.emptyList();
+        }
+        return schoolBellRepo.findAll().stream()
+                .filter(b -> b.getSchool() != null && Objects.equals(b.getSchool().getId(), schoolId))
+                .sorted(Comparator
+                        .comparing((SchoolBell b) -> b.getShift() != null && b.getShift().getSortOrder() != null
+                                ? b.getShift().getSortOrder()
+                                : 0)
+                        .thenComparing(SchoolBell::getLessonNumber, Comparator.nullsLast(Comparator.naturalOrder()))
+                        .thenComparing(SchoolBell::getStartTime, Comparator.nullsLast(Comparator.naturalOrder())))
+                .collect(Collectors.toList());
+    }
+
     private List<ScheduleDayView> buildWeeklySchedule(User teacher,
                                                       List<Enrollment> ownEnrollments,
                                                       LocalDate anyDateInWeek) {
+        LocalDate weekStart = anyDateInWeek.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        School school = resolveTeacherSchool(teacher, ownEnrollments, Collections.emptyList(), null);
+        boolean isNumeratorWeek = resolveIsNumeratorWeek(school, weekStart);
+        return buildWeeklySchedule(teacher, ownEnrollments, anyDateInWeek, isNumeratorWeek);
+    }
+
+    private List<ScheduleDayView> buildWeeklySchedule(User teacher,
+                                                      List<Enrollment> ownEnrollments,
+                                                      LocalDate anyDateInWeek,
+                                                      boolean isNumeratorWeek) {
+        return buildWeeklyScheduleDetailed(teacher, ownEnrollments, anyDateInWeek, isNumeratorWeek, null).getDays();
+    }
+
+    private WeeklyScheduleBuildResult buildWeeklyScheduleDetailed(
+            User teacher,
+            List<Enrollment> ownEnrollments,
+            LocalDate anyDateInWeek,
+            boolean isNumeratorWeek,
+            AcademicCalendarService.WeekScheduleSummary weekSummary) {
+
         LocalDate weekStart = anyDateInWeek.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
         LocalDate weekEnd = weekStart.plusDays(6);
         LocalDate today = LocalDate.now();
 
         List<TeacherSubstitution> incomingSubstitutions =
                 substitutionRepo.findActiveForSubstitutesInRange(teacher.getId(), weekStart, weekEnd);
+
+        List<Enrollment> incomingEnrollments = incomingSubstitutions.stream()
+                .map(TeacherSubstitution::getEnrollment)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toList());
+
+        School school = resolveTeacherSchool(teacher, ownEnrollments, incomingEnrollments, null);
+        Integer schoolId = (school != null) ? school.getId() : null;
+        List<SchoolBell> schoolBells = getSchoolBellsSorted(schoolId);
+
+        boolean wholeWeekHidden = (weekSummary != null && weekSummary.isHideEntireGrid());
+        String summaryReason = (weekSummary != null && weekSummary.getBannerReason() != null && !weekSummary.getBannerReason().isBlank())
+                ? weekSummary.getBannerReason()
+                : null;
 
         Set<Integer> ownEnrollmentIds = new LinkedHashSet<>();
         if (ownEnrollments != null) {
@@ -2062,10 +2287,18 @@ public class TeacherController {
                 ? Collections.emptyList()
                 : substitutionRepo.findActiveForEnrollmentsInRange(new ArrayList<>(ownEnrollmentIds), weekStart, weekEnd);
 
+        int hiddenFirstGradeSlotsCount = 0;
         List<ScheduleDayView> days = new ArrayList<>();
+
         for (int i = 0; i < 7; i++) {
             LocalDate currentDate = weekStart.plusDays(i);
             DayOfWeek dow = currentDate.getDayOfWeek();
+            boolean isSchoolHoliday = wholeWeekHidden
+                    || ((schoolId != null) && academicCalendarService.isLessonHiddenOnDate(schoolId, currentDate, null));
+            String nonWorkingReason = isSchoolHoliday
+                    ? (summaryReason != null ? summaryReason : "Вихідний / святковий день")
+                    : null;
+
             List<ScheduleSlotView> daySlots = new ArrayList<>();
 
             for (ScheduleSlot slot : allSlots) {
@@ -2077,6 +2310,35 @@ public class TeacherController {
                 if (en == null) {
                     continue;
                 }
+
+                if (schoolId != null
+                        && academicCalendarService.isLessonHiddenOnDate(schoolId, currentDate, en.getStudyGroup())) {
+                    if (!isSchoolHoliday && en.getStudyGroup() != null) {
+                        hiddenFirstGradeSlotsCount++;
+                    }
+                    continue;
+                }
+
+                String slotParity = (slot.getWeekParity() != null && !slot.getWeekParity().isBlank())
+                        ? slot.getWeekParity().trim().toUpperCase(Locale.ROOT)
+                        : "EVERY";
+                String slotParityLabel = switch (slotParity) {
+                    case "NUMERATOR" -> "Чисельник";
+                    case "DENOMINATOR" -> "Знаменник";
+                    default -> "Щотижня";
+                };
+
+                String category = resolveLessonCategory(en);
+                String categoryLabel = getLessonCategoryLabel(category);
+                Optional<SchoolBell> matchedBell = findMatchingBell(slot, schoolBells);
+                Integer shiftNumber = matchedBell
+                        .map(b -> b.getShift() != null
+                                ? (b.getShift().getSortOrder() != null ? b.getShift().getSortOrder() : b.getShift().getId())
+                                : null)
+                        .orElse(null);
+                String shiftName = matchedBell
+                        .map(b -> b.getShift() != null ? b.getShift().getName() : null)
+                        .orElse(null);
 
                 if (isOriginalTeacher(en, teacher)) {
                     TeacherSubstitution coveringSub = outgoingSubstitutions.stream()
@@ -2107,7 +2369,13 @@ public class TeacherController {
                             false,
                             replaced,
                             partnerName,
-                            reason
+                            reason,
+                            category,
+                            categoryLabel,
+                            shiftNumber,
+                            shiftName,
+                            slotParity,
+                            slotParityLabel
                     ));
                 } else {
                     TeacherSubstitution activeIncoming = incomingSubstitutions.stream()
@@ -2137,7 +2405,13 @@ public class TeacherController {
                                 true,
                                 false,
                                 originalName,
-                                activeIncoming.getReason()
+                                activeIncoming.getReason(),
+                                category,
+                                categoryLabel,
+                                shiftNumber,
+                                shiftName,
+                                slotParity,
+                                slotParityLabel
                         ));
                     }
                 }
@@ -2153,11 +2427,159 @@ public class TeacherController {
                     getUkrainianShortDayName(dow),
                     currentDate,
                     currentDate.equals(today),
+                    isSchoolHoliday,
+                    nonWorkingReason,
                     daySlots
             ));
         }
 
-        return days;
+        return new WeeklyScheduleBuildResult(days, hiddenFirstGradeSlotsCount);
+    }
+
+    private Optional<SchoolBell> findMatchingBell(ScheduleSlot slot, List<SchoolBell> bells) {
+        if (slot == null || bells == null || bells.isEmpty()) {
+            return Optional.empty();
+        }
+        LocalTime slotStart = slot.getStartTime() != null ? slot.getStartTime().withSecond(0).withNano(0) : null;
+        Integer lessonNum = slot.getLessonNumber();
+
+        if (lessonNum != null && slotStart != null) {
+            Optional<SchoolBell> exact = bells.stream()
+                    .filter(b -> Objects.equals(b.getLessonNumber(), lessonNum)
+                            && b.getStartTime() != null
+                            && b.getStartTime().withSecond(0).withNano(0).equals(slotStart))
+                    .findFirst();
+            if (exact.isPresent()) {
+                return exact;
+            }
+        }
+        if (slotStart != null) {
+            Optional<SchoolBell> byTime = bells.stream()
+                    .filter(b -> b.getStartTime() != null
+                            && b.getStartTime().withSecond(0).withNano(0).equals(slotStart))
+                    .findFirst();
+            if (byTime.isPresent()) {
+                return byTime;
+            }
+        }
+        if (lessonNum != null) {
+            return bells.stream()
+                    .filter(b -> Objects.equals(b.getLessonNumber(), lessonNum))
+                    .findFirst();
+        }
+        return Optional.empty();
+    }
+
+    private Optional<SchoolBell> findMatchingBellForView(ScheduleSlotView slotView, List<SchoolBell> bells) {
+        if (slotView == null || bells == null || bells.isEmpty()) {
+            return Optional.empty();
+        }
+        LocalTime slotStart = slotView.getStartTime() != null ? slotView.getStartTime().withSecond(0).withNano(0) : null;
+        Integer lessonNum = slotView.getLessonNumber();
+
+        if (lessonNum != null && slotStart != null) {
+            Optional<SchoolBell> exact = bells.stream()
+                    .filter(b -> Objects.equals(b.getLessonNumber(), lessonNum)
+                            && b.getStartTime() != null
+                            && b.getStartTime().withSecond(0).withNano(0).equals(slotStart))
+                    .findFirst();
+            if (exact.isPresent()) {
+                return exact;
+            }
+        }
+        if (slotStart != null) {
+            Optional<SchoolBell> byTime = bells.stream()
+                    .filter(b -> b.getStartTime() != null
+                            && b.getStartTime().withSecond(0).withNano(0).equals(slotStart))
+                    .findFirst();
+            if (byTime.isPresent()) {
+                return byTime;
+            }
+        }
+        if (lessonNum != null) {
+            return bells.stream()
+                    .filter(b -> Objects.equals(b.getLessonNumber(), lessonNum))
+                    .findFirst();
+        }
+        return Optional.empty();
+    }
+
+    private List<ScheduleMatrixRow> buildScheduleMatrix(List<ScheduleDayView> weekDays,
+                                                        List<SchoolShift> schoolShifts,
+                                                        List<SchoolBell> schoolBells) {
+        Map<String, ScheduleMatrixRow> rowsByKey = new LinkedHashMap<>();
+        Set<Integer> usedShiftIds = new LinkedHashSet<>();
+
+        for (ScheduleDayView day : weekDays) {
+            for (ScheduleSlotView slot : day.getSlots()) {
+                Optional<SchoolBell> matched = findMatchingBellForView(slot, schoolBells);
+                if (matched.isPresent() && matched.get().getShift() != null && matched.get().getShift().getId() != null) {
+                    usedShiftIds.add(matched.get().getShift().getId());
+                }
+            }
+        }
+
+        if (usedShiftIds.isEmpty() && !schoolShifts.isEmpty() && schoolShifts.get(0).getId() != null) {
+            usedShiftIds.add(schoolShifts.get(0).getId());
+        }
+
+        for (SchoolBell bell : schoolBells) {
+            SchoolShift shift = bell.getShift();
+            boolean includeBell = (shift == null)
+                    || schoolShifts.size() <= 1
+                    || (shift.getId() != null && usedShiftIds.contains(shift.getId()));
+            if (!includeBell) {
+                continue;
+            }
+            String key = "BELL_" + bell.getId();
+            Integer shiftOrder = shift != null
+                    ? (shift.getSortOrder() != null ? shift.getSortOrder() : shift.getId())
+                    : null;
+            rowsByKey.putIfAbsent(key, new ScheduleMatrixRow(
+                    key,
+                    bell.getLessonNumber(),
+                    bell.getStartTime(),
+                    bell.getEndTime(),
+                    shiftOrder,
+                    shift != null ? shift.getName() : null,
+                    true
+            ));
+        }
+
+        for (ScheduleDayView day : weekDays) {
+            DayOfWeek dow = day.getDayOfWeek();
+            for (ScheduleSlotView slot : day.getSlots()) {
+                Optional<SchoolBell> matched = findMatchingBellForView(slot, schoolBells);
+                String rowKey;
+                if (matched.isPresent() && rowsByKey.containsKey("BELL_" + matched.get().getId())) {
+                    rowKey = "BELL_" + matched.get().getId();
+                } else {
+                    LocalTime st = slot.getStartTime() != null ? slot.getStartTime().withSecond(0).withNano(0) : null;
+                    LocalTime et = slot.getEndTime() != null ? slot.getEndTime().withSecond(0).withNano(0) : null;
+                    rowKey = "CUSTOM_" + (slot.getLessonNumber() != null ? slot.getLessonNumber() : 0)
+                            + "_" + (st != null ? st : "none")
+                            + "_" + (et != null ? et : "none");
+                    rowsByKey.putIfAbsent(rowKey, new ScheduleMatrixRow(
+                            rowKey,
+                            slot.getLessonNumber(),
+                            slot.getStartTime(),
+                            slot.getEndTime(),
+                            slot.getShiftNumber(),
+                            slot.getShiftName(),
+                            false
+                    ));
+                }
+                rowsByKey.get(rowKey).addSlot(dow, slot);
+            }
+        }
+
+        List<ScheduleMatrixRow> rows = new ArrayList<>(rowsByKey.values());
+        rows.sort(Comparator
+                .comparing(ScheduleMatrixRow::getStartTime, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(ScheduleMatrixRow::getShiftNumber, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(ScheduleMatrixRow::getLessonNumber, Comparator.nullsLast(Comparator.naturalOrder())));
+
+        return rows;
     }
 
     private String getUkrainianDayName(DayOfWeek dow) {
@@ -2185,8 +2607,108 @@ public class TeacherController {
     }
 
     // =========================================================================
-    // VIEW DTO ДЛЯ РОЗКЛАДУ ВЧИТЕЛЯ
+    // VIEW DTO ДЛЯ РОЗКЛАДУ ВЧИТЕЛЯ ТА МАТРИЦІ
     // =========================================================================
+
+    public static class WeeklyScheduleBuildResult {
+        private final List<ScheduleDayView> days;
+        private final int hiddenFirstGradeSlotsCount;
+
+        public WeeklyScheduleBuildResult(List<ScheduleDayView> days, int hiddenFirstGradeSlotsCount) {
+            this.days = days;
+            this.hiddenFirstGradeSlotsCount = hiddenFirstGradeSlotsCount;
+        }
+
+        public List<ScheduleDayView> getDays() { return days; }
+        public int getHiddenFirstGradeSlotsCount() { return hiddenFirstGradeSlotsCount; }
+    }
+
+    public static class TeacherScheduleView {
+        private final boolean hideEntireGrid;
+        private final String bannerReason;
+        private final int hiddenFirstGradeSlotsCount;
+        private final List<Integer> lessonNumbers;
+        private final Map<Integer, SchoolBell> bellsByNumber;
+        private final Map<Integer, Map<DayOfWeek, List<ScheduleSlotView>>> itemsGrid;
+
+        public TeacherScheduleView(boolean hideEntireGrid,
+                                   String bannerReason,
+                                   int hiddenFirstGradeSlotsCount,
+                                   List<Integer> lessonNumbers,
+                                   Map<Integer, SchoolBell> bellsByNumber,
+                                   Map<Integer, Map<DayOfWeek, List<ScheduleSlotView>>> itemsGrid) {
+            this.hideEntireGrid = hideEntireGrid;
+            this.bannerReason = bannerReason;
+            this.hiddenFirstGradeSlotsCount = hiddenFirstGradeSlotsCount;
+            this.lessonNumbers = lessonNumbers;
+            this.bellsByNumber = bellsByNumber;
+            this.itemsGrid = itemsGrid;
+        }
+
+        public boolean isHideEntireGrid() { return hideEntireGrid; }
+        public String getBannerReason() { return bannerReason; }
+        public int getHiddenFirstGradeSlotsCount() { return hiddenFirstGradeSlotsCount; }
+        public List<Integer> getLessonNumbers() { return lessonNumbers; }
+        public SchoolBell getBell(Integer lessonNum) { return bellsByNumber.get(lessonNum); }
+        public List<ScheduleSlotView> getItems(Integer lessonNum, DayOfWeek dayOfWeek) {
+            return itemsGrid.getOrDefault(lessonNum, Collections.emptyMap())
+                            .getOrDefault(dayOfWeek, Collections.emptyList());
+        }
+    }
+
+    public static class ScheduleMatrixRow {
+        private final String rowKey;
+        private final Integer lessonNumber;
+        private final LocalTime startTime;
+        private final LocalTime endTime;
+        private final Integer shiftNumber;
+        private final String shiftName;
+        private final boolean fromBellGrid;
+        private final Map<DayOfWeek, List<ScheduleSlotView>> cellsByDay;
+
+        public ScheduleMatrixRow(String rowKey,
+                                 Integer lessonNumber,
+                                 LocalTime startTime,
+                                 LocalTime endTime,
+                                 Integer shiftNumber,
+                                 String shiftName,
+                                 boolean fromBellGrid) {
+            this.rowKey = rowKey;
+            this.lessonNumber = lessonNumber;
+            this.startTime = startTime;
+            this.endTime = endTime;
+            this.shiftNumber = shiftNumber;
+            this.shiftName = shiftName;
+            this.fromBellGrid = fromBellGrid;
+            this.cellsByDay = new EnumMap<>(DayOfWeek.class);
+            for (DayOfWeek dow : DayOfWeek.values()) {
+                this.cellsByDay.put(dow, new ArrayList<>());
+            }
+        }
+
+        public void addSlot(DayOfWeek day, ScheduleSlotView slot) {
+            if (day != null && slot != null) {
+                this.cellsByDay.computeIfAbsent(day, k -> new ArrayList<>()).add(slot);
+            }
+        }
+
+        public List<ScheduleSlotView> getSlotsForDay(DayOfWeek day) {
+            return this.cellsByDay.getOrDefault(day, Collections.emptyList());
+        }
+
+        public boolean isHasAnyLessons() {
+            return this.cellsByDay.values().stream().anyMatch(list -> !list.isEmpty());
+        }
+
+        public String getRowKey() { return rowKey; }
+        public Integer getLessonNumber() { return lessonNumber; }
+        public LocalTime getStartTime() { return startTime; }
+        public LocalTime getEndTime() { return endTime; }
+        public Integer getShiftNumber() { return shiftNumber; }
+        public String getShiftName() { return shiftName; }
+        public boolean isFromBellGrid() { return fromBellGrid; }
+        public Map<DayOfWeek, List<ScheduleSlotView>> getCellsByDay() { return cellsByDay; }
+    }
 
     public static class ScheduleDayView {
         private final DayOfWeek dayOfWeek;
@@ -2194,6 +2716,8 @@ public class TeacherController {
         private final String shortDayName;
         private final LocalDate date;
         private final boolean today;
+        private final boolean holiday;
+        private final String nonWorkingReason;
         private final List<ScheduleSlotView> slots;
 
         public ScheduleDayView(DayOfWeek dayOfWeek,
@@ -2202,11 +2726,34 @@ public class TeacherController {
                                LocalDate date,
                                boolean today,
                                List<ScheduleSlotView> slots) {
+            this(dayOfWeek, dayName, shortDayName, date, today, false, null, slots);
+        }
+
+        public ScheduleDayView(DayOfWeek dayOfWeek,
+                               String dayName,
+                               String shortDayName,
+                               LocalDate date,
+                               boolean today,
+                               boolean holiday,
+                               List<ScheduleSlotView> slots) {
+            this(dayOfWeek, dayName, shortDayName, date, today, holiday, holiday ? "Вихідний / святковий день" : null, slots);
+        }
+
+        public ScheduleDayView(DayOfWeek dayOfWeek,
+                               String dayName,
+                               String shortDayName,
+                               LocalDate date,
+                               boolean today,
+                               boolean holiday,
+                               String nonWorkingReason,
+                               List<ScheduleSlotView> slots) {
             this.dayOfWeek = dayOfWeek;
             this.dayName = dayName;
             this.shortDayName = shortDayName;
             this.date = date;
             this.today = today;
+            this.holiday = holiday;
+            this.nonWorkingReason = nonWorkingReason;
             this.slots = slots;
         }
 
@@ -2215,6 +2762,9 @@ public class TeacherController {
         public String getShortDayName() { return shortDayName; }
         public LocalDate getDate() { return date; }
         public boolean isToday() { return today; }
+        public boolean isHoliday() { return holiday; }
+        public boolean isWorking() { return !holiday; }
+        public String getNonWorkingReason() { return nonWorkingReason; }
         public List<ScheduleSlotView> getSlots() { return slots; }
     }
 
@@ -2233,6 +2783,12 @@ public class TeacherController {
         private final boolean replacedByOther;
         private final String partnerTeacherName;
         private final String substitutionReason;
+        private final String category;
+        private final String categoryLabel;
+        private final Integer shiftNumber;
+        private final String shiftName;
+        private final String weekParity;
+        private final String weekParityLabel;
 
         public ScheduleSlotView(Integer slotId,
                                 Integer enrollmentId,
@@ -2248,6 +2804,34 @@ public class TeacherController {
                                 boolean replacedByOther,
                                 String partnerTeacherName,
                                 String substitutionReason) {
+            this(slotId, enrollmentId, lessonNumber, startTime, endTime, room, lessonType,
+                    subjectName, targetName, groupEnrollment, substituteForOther, replacedByOther,
+                    partnerTeacherName, substitutionReason,
+                    groupEnrollment ? "WHOLE_CLASS" : "INDIVIDUAL",
+                    groupEnrollment ? "Весь клас" : "Індивідуальне",
+                    null, null, "NUMERATOR", "Чисельник");
+        }
+
+        public ScheduleSlotView(Integer slotId,
+                                Integer enrollmentId,
+                                Integer lessonNumber,
+                                LocalTime startTime,
+                                LocalTime endTime,
+                                String room,
+                                String lessonType,
+                                String subjectName,
+                                String targetName,
+                                boolean groupEnrollment,
+                                boolean substituteForOther,
+                                boolean replacedByOther,
+                                String partnerTeacherName,
+                                String substitutionReason,
+                                String category,
+                                String categoryLabel,
+                                Integer shiftNumber,
+                                String shiftName,
+                                String weekParity,
+                                String weekParityLabel) {
             this.slotId = slotId;
             this.enrollmentId = enrollmentId;
             this.lessonNumber = lessonNumber;
@@ -2262,6 +2846,12 @@ public class TeacherController {
             this.replacedByOther = replacedByOther;
             this.partnerTeacherName = partnerTeacherName;
             this.substitutionReason = substitutionReason;
+            this.category = category;
+            this.categoryLabel = categoryLabel;
+            this.shiftNumber = shiftNumber;
+            this.shiftName = shiftName;
+            this.weekParity = weekParity;
+            this.weekParityLabel = weekParityLabel;
         }
 
         public Integer getSlotId() { return slotId; }
@@ -2278,5 +2868,11 @@ public class TeacherController {
         public boolean isReplacedByOther() { return replacedByOther; }
         public String getPartnerTeacherName() { return partnerTeacherName; }
         public String getSubstitutionReason() { return substitutionReason; }
+        public String getCategory() { return category; }
+        public String getCategoryLabel() { return categoryLabel; }
+        public Integer getShiftNumber() { return shiftNumber; }
+        public String getShiftName() { return shiftName; }
+        public String getWeekParity() { return weekParity; }
+        public String getWeekParityLabel() { return weekParityLabel; }
     }
 }

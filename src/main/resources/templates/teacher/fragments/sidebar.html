@@ -4,7 +4,8 @@
 <th:block th:fragment="sidebar(activePage, enrollmentId)">
     <div class="tw-sidebar-backdrop" id="twSidebarBackdrop" onclick="toggleTeacherSidebar()"></div>
     <aside class="tw-sidebar" id="twSidebar"
-           th:with="curatorLbl=${school != null && school.curatorLabel != null ? school.curatorLabel : 'Куратор'}">
+           th:with="curatorLbl=${school != null && school.curatorLabel != null ? school.curatorLabel : 'Куратор'},
+                    targetKtpEnrollmentId=${enrollmentId != null && !(isSubstituteMode ?: false) ? enrollmentId : null}">
         <div class="tw-sidebar-brand d-flex align-items-center gap-3">
             <div class="tw-brand-icon">
                 <i class="fas fa-chalkboard-teacher"></i>
@@ -32,8 +33,7 @@
                     <span>Матриця журналу</span>
                 </span>
             </a>
-            <a th:if="${enrollmentId != null}"
-               th:href="@{/teacher/curriculum(enrollmentId=${enrollmentId})}"
+            <a th:href="@{/teacher/curriculum(enrollmentId=${targetKtpEnrollmentId})}"
                class="tw-nav-link" th:classappend="${activePage == 'curriculum' ? 'active' : ''}">
                 <span class="tw-nav-link-left">
                     <i class="fas fa-tasks"></i>
@@ -46,23 +46,53 @@
                     <i class="fas fa-calendar-alt"></i>
                     <span>Мій розклад</span>
                 </span>
+                <span th:if="${activeSubstitutions != null && !#lists.isEmpty(activeSubstitutions)}"
+                      class="tw-nav-badge bg-warning text-dark tabular-nums"
+                      th:text="${#lists.size(activeSubstitutions)}"
+                      title="Активні заміни сьогодні">0</span>
             </a>
 
-            <th:block th:if="${curatedGroups != null && !#lists.isEmpty(curatedGroups)}">
-                <div class="tw-nav-label" th:text="${curatorLbl}">Класне керівництво</div>
-                <a th:href="@{/teacher/curator}"
-                   class="tw-nav-link" th:classappend="${activePage == 'curator' ? 'active' : ''}">
+            <th:block th:if="${curatedGroups != null && !#lists.isEmpty(curatedGroups)}"
+                      th:with="targetCuratedId=${selectedGroup != null ? selectedGroup.id : curatedGroups[0].id}">
+                <div class="tw-nav-label" th:text="${curatorLbl + ' (' + #strings.listJoin(curatedGroups.![name], ', ') + ')'}">Класне керівництво</div>
+                <a th:href="@{/teacher/curator(groupId=${targetCuratedId}, tab='summary')}"
+                   class="tw-nav-link"
+                   th:classappend="${activePage == 'curator' && (activeTab == null || activeTab == 'summary') ? 'active' : ''}">
                     <span class="tw-nav-link-left">
-                        <i class="fas fa-user-tie"></i>
-                        <span class="text-truncate" th:text="'Клас ' + ${#strings.listJoin(curatedGroups.![name], ', ')}">Клас 1-А</span>
+                        <i class="fas fa-th"></i>
+                        <span class="text-truncate">Зведена відомість класу</span>
                     </span>
                 </a>
-                <a th:each="cg : ${curatedGroups}"
-                   th:href="@{/teacher/curator(groupId=${cg.id}, tab='cards')}"
-                   class="tw-nav-link">
+                <a th:href="@{/teacher/curator(groupId=${targetCuratedId}, tab='cards')}"
+                   class="tw-nav-link"
+                   th:classappend="${activePage == 'curator' && activeTab == 'cards' ? 'active' : ''}">
                     <span class="tw-nav-link-left">
                         <i class="fas fa-file-signature"></i>
-                        <span class="text-truncate" th:text="'Табелі ' + ${cg.name}">Табелі 1-А</span>
+                        <span class="text-truncate">Табелі, пропуски та педрада</span>
+                    </span>
+                </a>
+                <a th:href="@{/teacher/curator(groupId=${targetCuratedId}, tab='attendance')}"
+                   class="tw-nav-link"
+                   th:classappend="${activePage == 'curator' && activeTab == 'attendance' ? 'active' : ''}">
+                    <span class="tw-nav-link-left">
+                        <i class="fas fa-user-clock"></i>
+                        <span class="text-truncate">Контроль пропусків</span>
+                    </span>
+                </a>
+                <a th:href="@{/teacher/curator/schedule(groupId=${targetCuratedId})}"
+                   class="tw-nav-link"
+                   th:classappend="${activePage == 'curator' && activeTab == 'schedule' ? 'active' : ''}">
+                    <span class="tw-nav-link-left">
+                        <i class="fas fa-calendar-week"></i>
+                        <span class="text-truncate">Розклад класу</span>
+                    </span>
+                </a>
+                <a th:href="@{/teacher/curator/gradebooks(groupId=${targetCuratedId})}"
+                   class="tw-nav-link"
+                   th:classappend="${activePage == 'curator' && activeTab == 'gradebooks' ? 'active' : ''}">
+                    <span class="tw-nav-link-left">
+                        <i class="fas fa-book-open"></i>
+                        <span class="text-truncate">Журнали класу</span>
                     </span>
                 </a>
             </th:block>

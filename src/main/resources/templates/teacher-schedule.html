@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
+<html xmlns:th="http://www.thymeleaf.org" lang="uk">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -29,109 +29,382 @@
             background: var(--tw-card-bg);
             border: 1px solid var(--tw-border);
             border-radius: 16px;
-            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
         }
 
-        .modern-input {
-            background-color: #f8fafc;
-            border: 1px solid #cbd5e1;
-            border-radius: 10px;
-            font-size: 0.88rem;
-            color: var(--tw-text-main);
-            transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+        .sch-toolbar-card {
+            background: #ffffff;
+            border: 1px solid var(--tw-border);
+            border-radius: 16px;
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
         }
 
-        .modern-input:focus {
-            background-color: #ffffff;
-            border-color: var(--tw-accent);
-            box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.14);
-        }
-
-        .schedule-filter-bar {
-            background: #f1f5f9;
-            padding: 0.25rem;
-            border-radius: 12px;
+        .sch-segmented {
             display: inline-flex;
             flex-wrap: wrap;
-            gap: 0.25rem;
-            border: 1px solid var(--tw-border);
+            background: #f1f5f9;
+            padding: 3px;
+            border-radius: 999px;
+            gap: 2px;
         }
 
-        .schedule-filter-btn {
-            border: none;
+        .sch-segmented .btn-seg {
+            border: 0;
             background: transparent;
             color: #475569;
             font-size: 0.8rem;
             font-weight: 600;
-            padding: 0.42rem 0.85rem;
-            border-radius: 9px;
-            transition: all 0.16s ease;
-        }
-
-        .schedule-filter-btn:hover {
-            color: var(--tw-text-main);
-            background: rgba(255, 255, 255, 0.6);
-        }
-
-        .schedule-filter-btn.active {
-            background: #ffffff;
-            color: var(--tw-accent);
-            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
-        }
-
-        .day-card {
-            background: var(--tw-card-bg);
-            border: 1px solid var(--tw-border);
-            border-radius: 16px;
-            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
-            overflow: hidden;
-            transition: border-color 0.18s ease, box-shadow 0.18s ease;
-        }
-
-        .day-card.is-today {
-            border: 1.5px solid var(--tw-accent);
-            box-shadow: 0 6px 20px rgba(79, 70, 229, 0.08);
-        }
-
-        .day-card-header {
-            padding: 0.95rem 1.25rem;
-            border-bottom: 1px solid var(--tw-border);
-            background: #ffffff;
-            display: flex;
-            justify-content: space-between;
+            padding: 0.35rem 0.85rem;
+            border-radius: 999px;
+            transition: all 0.15s ease;
+            white-space: nowrap;
+            display: inline-flex;
             align-items: center;
-            gap: 0.75rem;
+            gap: 6px;
         }
 
-        .day-card.is-today .day-card-header {
-            background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
-            color: #ffffff;
-            border-bottom-color: transparent;
+        .sch-segmented .btn-seg:hover {
+            color: #0f172a;
         }
 
-        .schedule-slot-card {
-            border-radius: 12px;
+        .sch-segmented .btn-seg.active {
+            background: #ffffff;
+            color: #2563eb;
+            box-shadow: 0 1px 4px rgba(15, 23, 42, 0.1);
+        }
+
+        .sch-seg-count {
+            font-size: 0.7rem;
+            font-weight: 700;
+            padding: 1px 6px;
+            border-radius: 999px;
+            background: #e2e8f0;
+            color: #334155;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .sch-segmented .btn-seg.active .sch-seg-count {
+            background: #dbeafe;
+            color: #1d4ed8;
+        }
+
+        .sch-matrix-wrap {
+            background: #ffffff;
             border: 1px solid var(--tw-border);
-            background-color: #ffffff;
-            padding: 0.9rem 1rem;
-            transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+            border-radius: 14px;
+            overflow-x: auto;
+            box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
         }
 
-        .schedule-slot-card:hover {
+        .sch-matrix-table {
+            width: 100%;
+            min-width: 960px;
+            border-collapse: separate;
+            border-spacing: 0;
+            table-layout: fixed;
+        }
+
+        .sch-matrix-table thead th {
+            background: #f8fafc;
+            color: #334155;
+            font-size: 0.81rem;
+            font-weight: 700;
+            padding: 0.75rem 0.65rem;
+            border-bottom: 1px solid #e2e8f0;
+            border-right: 1px solid #e2e8f0;
+            text-align: center;
+            position: sticky;
+            top: 0;
+            z-index: 2;
+        }
+
+        .sch-matrix-table thead th:last-child {
+            border-right: 0;
+        }
+
+        .sch-matrix-table thead th.sch-col-bell {
+            width: 114px;
+            text-align: left;
+            padding-left: 0.9rem;
+        }
+
+        .sch-matrix-table thead th.sch-today-col {
+            background: #eff6ff;
+            color: #1d4ed8;
+            box-shadow: inset 0 -2px 0 #2563eb;
+        }
+
+        .sch-matrix-table thead th.sch-holiday-col {
+            background: #fffbeb;
+            color: #92400e;
+            box-shadow: inset 0 -2px 0 #f59e0b;
+        }
+
+        .sch-matrix-table tbody td {
+            border-bottom: 1px solid #e2e8f0;
+            border-right: 1px solid #e2e8f0;
+            padding: 0.45rem;
+            vertical-align: top;
+            height: 1px;
+            background: #ffffff;
+            overflow: hidden;
+        }
+
+        .sch-matrix-table tbody tr:last-child td {
+            border-bottom: 0;
+        }
+
+        .sch-matrix-table tbody td:last-child {
+            border-right: 0;
+        }
+
+        .sch-matrix-table tbody td.sch-today-cell {
+            background: #fafcff;
+        }
+
+        .sch-matrix-table tbody td.sch-holiday-cell {
+            background: #fffdf7;
+        }
+
+        .sch-cell-inner {
+            display: flex;
+            flex-direction: column;
+            gap: 0.35rem;
+            height: 100%;
+            min-height: 86px;
+            min-width: 0;
+            max-width: 100%;
+        }
+
+        .sch-bell-cell {
+            background: #f8fafc !important;
+            padding: 0.65rem 0.8rem !important;
+            vertical-align: middle !important;
+        }
+
+        .sch-bell-num {
+            font-size: 0.86rem;
+            font-weight: 700;
+            color: #0f172a;
+            line-height: 1.2;
+        }
+
+        .sch-bell-time {
+            font-size: 0.74rem;
+            color: #64748b;
+            font-variant-numeric: tabular-nums;
+            margin-top: 2px;
+        }
+
+        .sch-empty-readonly {
+            flex: 1 1 auto;
+            min-height: 76px;
+            border-radius: 0.6rem;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            color: #cbd5e1;
+            font-size: 0.8rem;
+            user-select: none;
+            text-align: center;
+            padding: 0.35rem;
+        }
+
+        .sch-holiday-cell .sch-empty-readonly {
+            color: #b45309;
+            background: rgba(254, 243, 199, 0.35);
+            border: 1px dashed #fcd34d;
+            font-size: 0.72rem;
+            font-weight: 600;
+        }
+
+        .sch-slot-card {
+            position: relative;
+            width: 100%;
+            min-width: 0;
+            max-width: 100%;
+            overflow: hidden;
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-left: 3.5px solid #2563eb;
+            border-radius: 0.65rem;
+            padding: 0.5rem 0.6rem;
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+            transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+        }
+
+        .sch-slot-card:hover {
+            border-color: #93c5fd;
+            box-shadow: 0 4px 12px rgba(37, 99, 235, 0.09);
+            transform: translateY(-1px);
+        }
+
+        .sch-slot-card.cat-whole {
+            border-left-color: #2563eb;
+            background: linear-gradient(135deg, rgba(37, 99, 235, 0.025) 0%, #ffffff 60%);
+        }
+
+        .sch-slot-card.cat-subgroup {
+            border-left-color: #0891b2;
+            background: linear-gradient(135deg, rgba(8, 145, 178, 0.035) 0%, #ffffff 60%);
+        }
+
+        .sch-slot-card.cat-individual {
+            border-left-color: #7c3aed;
+            background: linear-gradient(135deg, rgba(124, 58, 237, 0.035) 0%, #ffffff 60%);
+        }
+
+        .sch-slot-card.is-substituted {
+            border-left-color: #d97706 !important;
+            border-color: #fde68a;
+            background: linear-gradient(135deg, #fffbeb 0%, #ffffff 70%) !important;
+        }
+
+        .sch-slot-card.is-replaced {
+            border-left-color: #94a3b8 !important;
             border-color: #cbd5e1;
-            box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05);
+            background: #f8fafc !important;
+            opacity: 0.78;
         }
 
-        .schedule-slot-card.is-substitute {
-            border-color: #fcd34d;
-            border-left: 4px solid #d97706;
-            background-color: #fffbeb;
+        .sch-slot-meta {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 4px;
+            margin-bottom: 0.25rem;
         }
 
-        .schedule-slot-card.is-replaced {
-            background-color: #f8fafc;
-            border-left: 4px solid #94a3b8;
-            opacity: 0.82;
+        .sch-cat-badge {
+            font-size: 0.66rem;
+            font-weight: 700;
+            padding: 1px 6px;
+            border-radius: 4px;
+            max-width: 100%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .sch-cat-badge.cat-whole {
+            background: #eff6ff;
+            color: #1d4ed8;
+        }
+
+        .sch-cat-badge.cat-subgroup {
+            background: #ecfeff;
+            color: #0e7490;
+        }
+
+        .sch-cat-badge.cat-individual {
+            background: #f5f3ff;
+            color: #6d28d9;
+        }
+
+        .sch-parity-tag {
+            font-size: 0.65rem;
+            font-weight: 700;
+            padding: 1px 6px;
+            border-radius: 4px;
+        }
+
+        .sch-parity-tag.num {
+            background: #dbeafe;
+            color: #1d4ed8;
+        }
+
+        .sch-parity-tag.den {
+            background: #fef3c7;
+            color: #b45309;
+        }
+
+        .sch-sub-tag {
+            font-size: 0.65rem;
+            font-weight: 700;
+            padding: 1px 6px;
+            border-radius: 4px;
+            background: #fef3c7;
+            color: #92400e;
+            border: 1px solid #fcd34d;
+        }
+
+        .sch-replaced-tag {
+            font-size: 0.65rem;
+            font-weight: 700;
+            padding: 1px 6px;
+            border-radius: 4px;
+            background: #e2e8f0;
+            color: #475569;
+        }
+
+        .sch-slot-subject {
+            font-size: 0.83rem;
+            font-weight: 700;
+            color: #0f172a;
+            line-height: 1.25;
+            margin-bottom: 0.25rem;
+            word-break: break-word;
+        }
+
+        .sch-slot-subline {
+            font-size: 0.73rem;
+            color: #475569;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 4px;
+            line-height: 1.25;
+            min-width: 0;
+            max-width: 100%;
+        }
+
+        .sch-partner-line {
+            font-size: 0.7rem;
+            line-height: 1.25;
+            white-space: normal;
+            word-break: break-word;
+            overflow-wrap: anywhere;
+        }
+
+        .sch-room-pill {
+            font-size: 0.67rem;
+            font-weight: 600;
+            color: #334155;
+            background: #f1f5f9;
+            padding: 1px 6px;
+            border-radius: 4px;
+            white-space: nowrap;
+        }
+
+        .sch-card-actions {
+            margin-top: 0.4rem;
+            padding-top: 0.35rem;
+            border-top: 1px dashed #e2e8f0;
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 0.35rem;
+        }
+
+        .sch-card-link {
+            font-size: 0.69rem;
+            font-weight: 600;
+            text-decoration: none;
+            padding: 2px 7px;
+            border-radius: 6px;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            color: #334155;
+            transition: all 0.14s ease;
+        }
+
+        .sch-card-link:hover {
+            background: #eff6ff;
+            border-color: #93c5fd;
+            color: #1d4ed8;
         }
     </style>
 </head>
@@ -170,195 +443,375 @@
                     <i class="fas fa-list-ul text-primary"></i>
                     <span class="d-none d-sm-inline">Журнал занять</span>
                 </a>
+                <a th:href="@{/teacher/gradebook}" class="btn btn-light border tw-topbar-btn text-dark">
+                    <i class="fas fa-table text-primary"></i>
+                    <span class="d-none d-sm-inline">Матриця журналу</span>
+                </a>
             </div>
         </header>
 
-        <main class="tw-content">
+        <main class="tw-content" id="teacherScheduleWorkspace" th:data-teacher-id="${currentTeacherId}">
 
-            <!-- ПАНЕЛЬ НАВІГАЦІЇ ПО ТИЖНЯХ ТА ПІДСУМКИ -->
-            <div class="surface-card p-3 p-md-4 mb-4">
-                <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
-                    <div class="d-flex align-items-center gap-2 flex-wrap">
+            <!-- ПАНЕЛЬ КЕРУВАННЯ ТИЖНЕМ ТА ФІЛЬТРАМИ -->
+            <div class="sch-toolbar-card p-3 p-lg-4 mb-3">
+                <!-- Рядок 1: Навігація по тижнях та індикатори -->
+                <div class="d-flex flex-wrap flex-lg-nowrap align-items-center justify-content-between gap-2 pb-3 mb-3 border-bottom">
+                    <div class="d-flex flex-wrap align-items-center gap-1.5 min-w-0">
                         <a th:href="@{/teacher/schedule(date=${prevWeekDate})}"
-                           class="btn btn-light border rounded-3 px-3 fw-semibold btn-sm d-inline-flex align-items-center gap-1"
-                           style="height: 38px;">
-                            <i class="fas fa-chevron-left"></i>
-                            <span>Попередній</span>
+                           class="btn btn-sm btn-outline-secondary rounded-pill px-2.5 fw-semibold text-nowrap">
+                            <i class="fas fa-chevron-left me-1"></i> Попередній
                         </a>
 
-                        <div class="px-3 rounded-3 bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 fw-bold d-inline-flex align-items-center gap-2 tabular-nums"
-                             style="height: 38px; font-size: 0.88rem;">
-                            <i class="fas fa-calendar-week"></i>
-                            <span th:text="${#temporals.format(weekStart, 'dd.MM.yyyy')} + ' — ' + ${#temporals.format(weekEnd, 'dd.MM.yyyy')}">
-                                07.12.2026 — 13.12.2026
+                        <div class="d-inline-flex align-items-center gap-1.5 bg-light border rounded-pill px-2.5 py-1 text-nowrap">
+                            <i class="fas fa-calendar-week text-primary"></i>
+                            <span class="fw-bold small tabular-nums">
+                                <span th:text="${#temporals.format(weekStart, 'dd.MM.yyyy')}">07.12.2026</span>
+                                —
+                                <span th:text="${#temporals.format(weekEnd, 'dd.MM.yyyy')}">13.12.2026</span>
                             </span>
-                            <span th:if="${isCurrentWeek}" class="badge bg-primary rounded-pill">Поточний</span>
+                            <input type="date"
+                                   id="teacherScheduleDatePicker"
+                                   class="form-control form-control-sm border-0 bg-transparent p-0 text-muted tabular-nums"
+                                   style="width: 102px; font-size: 0.78rem;"
+                                   th:value="${referenceDate}"
+                                   th:data-base-url="@{/teacher/schedule}"
+                                   onchange="if(this.value) window.location.href=this.getAttribute('data-base-url') + '?date=' + this.value">
                         </div>
 
                         <a th:href="@{/teacher/schedule(date=${nextWeekDate})}"
-                           class="btn btn-light border rounded-3 px-3 fw-semibold btn-sm d-inline-flex align-items-center gap-1"
-                           style="height: 38px;">
-                            <span>Наступний</span>
-                            <i class="fas fa-chevron-right"></i>
+                           class="btn btn-sm btn-outline-secondary rounded-pill px-2.5 fw-semibold text-nowrap">
+                            Наступний <i class="fas fa-chevron-right ms-1"></i>
                         </a>
 
                         <a th:if="${!isCurrentWeek}"
                            th:href="@{/teacher/schedule}"
-                           class="btn btn-outline-primary rounded-3 px-3 fw-semibold btn-sm d-inline-flex align-items-center gap-1"
-                           style="height: 38px;">
-                            <i class="fas fa-crosshairs"></i>
-                            <span>Поточний тиждень</span>
+                           class="btn btn-sm btn-light border rounded-pill px-2.5 fw-semibold text-primary text-nowrap">
+                            Сьогодні
                         </a>
+                        <span th:if="${isCurrentWeek}"
+                              class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 rounded-pill px-2.5 py-1.5 text-nowrap">
+                            Поточний тиждень
+                        </span>
                     </div>
 
-                    <form th:action="@{/teacher/schedule}" method="get" class="d-flex align-items-center gap-2">
-                        <label for="weekDatePicker" class="small text-muted fw-semibold mb-0 text-nowrap">Обрати дату:</label>
-                        <input type="date" id="weekDatePicker" name="date"
-                               class="form-control form-control-sm modern-input px-3 tabular-nums"
-                               style="height: 38px;"
-                               th:value="${referenceDate}"
-                               onchange="this.form.submit()">
-                    </form>
+                    <div class="d-flex align-items-center gap-1.5 flex-nowrap flex-shrink-0">
+                        <span class="badge bg-light text-dark border rounded-pill px-2.5 py-1.5 tabular-nums text-nowrap">
+                            <i class="far fa-clock text-primary me-1"></i>
+                            Навантаження: <strong th:text="${formattedDuration}">0 год 0 хв</strong>
+                        </span>
+                        <span class="badge rounded-pill px-2.5 py-1.5 text-nowrap"
+                              th:classappend="${isNumeratorWeek ? 'bg-primary' : 'bg-info text-dark'}">
+                            Тиждень: <strong th:text="${isNumeratorWeek ? 'Чисельник' : 'Знаменник'}">Чисельник</strong>
+                        </span>
+                    </div>
                 </div>
 
-                <hr class="my-3 opacity-10">
+                <!-- Рядок 2: Фільтри викладача та лічильник -->
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pb-3 mb-3 border-bottom">
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <div class="sch-segmented" id="teacherCategoryFilterGroup" role="group">
+                            <button type="button" class="btn-seg active" data-category="ALL"
+                                    onclick="TeacherScheduleFilter.setCategory('ALL')">
+                                <i class="fas fa-layer-group"></i>
+                                <span>Усі</span>
+                                <span class="sch-seg-count" th:text="${totalLessonsCount + replacedLessonsCount}">0</span>
+                            </button>
+                            <button type="button" class="btn-seg" data-category="OWN"
+                                    onclick="TeacherScheduleFilter.setCategory('OWN')">
+                                <i class="fas fa-chalkboard-teacher"></i>
+                                <span>Мої</span>
+                                <span class="sch-seg-count" th:text="${ownLessonsCount}">0</span>
+                            </button>
+                        </div>
 
-                <!-- ПІДСУМКИ НАВАНТАЖЕННЯ ТА ФІЛЬТРИ -->
-                <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
-                    <div class="d-flex flex-wrap gap-2 align-items-center">
-                        <span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 rounded-pill px-3 py-2">
-                            <i class="fas fa-book-open me-1"></i>
-                            Занять до проведення: <strong class="tabular-nums" th:text="${totalLessonsCount}">0</strong>
-                        </span>
-                        <span class="badge bg-light text-dark border rounded-pill px-3 py-2">
-                            <i class="far fa-clock me-1 text-muted"></i>
-                            Навантаження: <strong class="tabular-nums" th:text="${formattedDuration}">0 год 0 хв</strong>
-                        </span>
-                        <span th:if="${substituteLessonsCount > 0}"
-                              class="badge bg-warning bg-opacity-25 text-dark border border-warning rounded-pill px-3 py-2">
-                            <i class="fas fa-user-clock me-1 text-warning"></i>
-                            Ви на заміні: <strong class="tabular-nums" th:text="${substituteLessonsCount}">0</strong>
-                        </span>
+                        <div class="sch-segmented" id="teacherParityFilterGroup">
+                            <button type="button" class="btn-seg active" data-parity="ALL"
+                                    onclick="TeacherScheduleFilter.setParity('ALL')">Усі тижні</button>
+                            <button type="button" class="btn-seg" data-parity="NUMERATOR"
+                                    onclick="TeacherScheduleFilter.setParity('NUMERATOR')">Чисельник</button>
+                            <button type="button" class="btn-seg" data-parity="DENOMINATOR"
+                                    onclick="TeacherScheduleFilter.setParity('DENOMINATOR')">Знаменник</button>
+                        </div>
+
+                        <button type="button" id="teacherSubstitutedToggleBtn"
+                                th:if="${substituteLessonsCount > 0}"
+                                class="btn btn-sm btn-outline-warning rounded-pill px-3 fw-semibold text-nowrap"
+                                onclick="TeacherScheduleFilter.toggleSubstitutedOnly()">
+                            <i class="fas fa-user-clock me-1"></i>
+                            Ви на заміні
+                            <span class="badge bg-warning text-dark ms-1" th:text="${substituteLessonsCount}">0</span>
+                        </button>
+
                         <span th:if="${replacedLessonsCount > 0}"
-                              class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25 rounded-pill px-3 py-2">
+                              class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25 rounded-pill px-3 py-2 text-nowrap">
                             <i class="fas fa-user-shield me-1"></i>
                             Передано на заміну: <strong class="tabular-nums" th:text="${replacedLessonsCount}">0</strong>
                         </span>
                     </div>
 
-                    <div class="schedule-filter-bar" role="group" aria-label="Фільтр розкладу">
-                        <button type="button" class="schedule-filter-btn active"
-                                data-filter="ALL" onclick="filterScheduleCards('ALL', this)">Усі</button>
-                        <button type="button" class="schedule-filter-btn"
-                                data-filter="OWN" onclick="filterScheduleCards('OWN', this)">Мої</button>
-                        <button type="button" class="schedule-filter-btn"
-                                data-filter="SUBSTITUTE" onclick="filterScheduleCards('SUBSTITUTE', this)">На заміні</button>
-                        <button type="button" class="schedule-filter-btn"
-                                data-filter="INDIVIDUAL" onclick="filterScheduleCards('INDIVIDUAL', this)">Індивідуальні</button>
-                        <button type="button" class="schedule-filter-btn"
-                                data-filter="GROUP" onclick="filterScheduleCards('GROUP', this)">Групові</button>
+                    <div class="d-flex align-items-center gap-2 small text-muted tabular-nums">
+                        <span>Показано уроків: <strong id="teacherVisibleLessonsCount" class="text-dark" th:text="${totalLessonsCount + replacedLessonsCount}">0</strong></span>
+                        <button type="button" id="teacherResetScheduleFiltersBtn"
+                                class="btn btn-sm btn-light border rounded-pill px-2.5 d-none"
+                                onclick="TeacherScheduleFilter.reset()">
+                            <i class="fas fa-times me-1"></i> Скинути
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Рядок 3: Пошук та легенда -->
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                    <div class="input-group input-group-sm" style="max-width: 340px;">
+                        <span class="input-group-text bg-light border-end-0 rounded-start-pill ps-3">
+                            <i class="fas fa-search text-muted"></i>
+                        </span>
+                        <input type="text" id="teacherScheduleSearchInput"
+                               class="form-control bg-light border-start-0 rounded-end-pill"
+                               placeholder="Пошук предмета, класу, учня, кабінету..."
+                               oninput="TeacherScheduleFilter.setSearch(this.value)">
+                    </div>
+
+                    <!-- Легенда категорій -->
+                    <div class="d-flex flex-wrap align-items-center gap-3 small text-muted">
+                        <span class="d-inline-flex align-items-center gap-1">
+                            <span class="d-inline-block rounded-1" style="width: 10px; height: 10px; background: #2563eb;"></span> Клас
+                        </span>
+                        <span class="d-inline-flex align-items-center gap-1">
+                            <span class="d-inline-block rounded-1" style="width: 10px; height: 10px; background: #0891b2;"></span> Підгрупа
+                        </span>
+                        <span class="d-inline-flex align-items-center gap-1">
+                            <span class="d-inline-block rounded-1" style="width: 10px; height: 10px; background: #7c3aed;"></span> Індивідуально
+                        </span>
+                        <span class="d-inline-flex align-items-center gap-1">
+                            <span class="d-inline-block rounded-1" style="width: 10px; height: 10px; background: #d97706;"></span> Ви на заміні
+                        </span>
+                        <span class="d-inline-flex align-items-center gap-1">
+                            <span class="d-inline-block rounded-1" style="width: 10px; height: 10px; background: #94a3b8;"></span> Передано
+                        </span>
                     </div>
                 </div>
             </div>
 
-            <!-- СІТКА ДНІВ ТИЖНЯ -->
-            <div class="row g-4">
-                <div th:each="day : ${weekDays}"
-                     th:if="${day.dayOfWeek.name() != 'SUNDAY' || hasSundayLessons}"
-                     class="col-md-6 col-xl-4">
-                    <div class="day-card h-100 d-flex flex-column"
-                         th:classappend="${day.today ? 'is-today' : ''}">
-                        <div class="day-card-header">
-                            <div>
-                                <div class="fw-bold mb-0" style="font-size: 1.05rem;" th:text="${day.dayName}">Понеділок</div>
-                                <div class="small tabular-nums"
-                                     th:classappend="${day.today ? 'text-white text-opacity-75' : 'text-muted'}"
-                                     th:text="${#temporals.format(day.date, 'dd.MM.yyyy')}">07.12.2026</div>
-                            </div>
-                            <div class="d-flex align-items-center gap-2">
-                                <span th:if="${day.today}" class="badge bg-white text-primary rounded-pill px-2.5 py-1 fw-bold">
-                                    Сьогодні
-                                </span>
-                                <span class="badge rounded-pill px-2.5 py-1 tabular-nums"
-                                      th:classappend="${day.today ? 'bg-white bg-opacity-25 text-white' : 'bg-light text-dark border'}"
-                                      th:text="${#lists.size(day.slots)}">0</span>
-                            </div>
-                        </div>
-
-                        <div class="p-3 d-flex flex-column gap-3 flex-grow-1">
-                            <div th:if="${#lists.isEmpty(day.slots)}"
-                                 class="text-center text-muted py-5 my-auto">
-                                <i class="fas fa-mug-hot fa-2x mb-2 opacity-25"></i>
-                                <div class="small fw-medium">Занять немає</div>
-                            </div>
-
-                            <div th:each="slot : ${day.slots}"
-                                 th:with="typeInfo=${lessonTypeMap != null ? lessonTypeMap.get(slot.lessonType) : null}"
-                                 class="schedule-slot-card position-relative"
-                                 th:data-own="${!slot.substituteForOther}"
-                                 th:data-substitute="${slot.substituteForOther}"
-                                 th:data-group="${slot.groupEnrollment}"
-                                 th:classappend="${slot.substituteForOther ? 'is-substitute' : (slot.replacedByOther ? 'is-replaced' : '')}">
-
-                                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
-                                    <div class="d-flex align-items-center gap-2">
-                                        <span class="badge bg-primary text-white rounded-pill px-2.5 py-1 fw-semibold tabular-nums">
-                                            <i class="far fa-clock me-1"></i>
-                                            <span th:text="${#temporals.format(slot.startTime, 'HH:mm')} + ' – ' + ${#temporals.format(slot.endTime, 'HH:mm')}">09:00 – 09:45</span>
-                                        </span>
-                                        <span th:if="${slot.lessonNumber != null}"
-                                              class="badge bg-light text-secondary border rounded-pill tabular-nums"
-                                              th:text="'№' + ${slot.lessonNumber}">№1</span>
-                                    </div>
-
-                                    <span th:if="${slot.room != null && !#strings.isEmpty(slot.room)}"
-                                          class="badge bg-light text-dark border rounded-pill px-2.5 py-1">
-                                        <i class="fas fa-door-open me-1 text-muted"></i>
-                                        <span th:text="${slot.room}">Каб. 204</span>
-                                    </span>
-                                </div>
-
-                                <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
-                                    <h6 class="fw-bold text-dark mb-0" style="font-size: 0.94rem;" th:text="${slot.subjectName}">Предмет</h6>
-                                    <span th:if="${typeInfo != null}"
-                                          class="badge rounded-pill flex-shrink-0"
-                                          th:classappend="'bg-' + ${typeInfo.badgeColor} + ' bg-opacity-10 text-' + ${typeInfo.badgeColor} + ' border border-' + ${typeInfo.badgeColor}"
-                                          th:text="${typeInfo.shortName}">Урок</span>
-                                    <span th:if="${typeInfo == null && slot.lessonType != null}"
-                                          class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary rounded-pill flex-shrink-0"
-                                          th:text="${slot.lessonType}">LESSON</span>
-                                </div>
-
-                                <div class="small text-muted mb-2">
-                                    <i class="fas me-1" th:classappend="${slot.groupEnrollment ? 'fa-users text-info' : 'fa-user-graduate text-primary'}"></i>
-                                    <span th:if="${slot.groupEnrollment}" class="fw-semibold text-info" th:text="'[' + ${groupLbl} + '] '"></span>
-                                    <span class="fw-medium text-dark" th:text="${slot.targetName}">ПІБ учня або назва групи</span>
-                                </div>
-
-                                <div th:if="${slot.substituteForOther}" class="alert alert-warning py-1.5 px-2.5 mb-2 small rounded-3">
-                                    <i class="fas fa-user-clock me-1"></i>
-                                    Ви проводите на заміні за: <strong th:text="${slot.partnerTeacherName}">Основний вчитель</strong>
-                                    <span th:if="${slot.substitutionReason != null && !#strings.isEmpty(slot.substitutionReason)}"
-                                          th:text="' (' + ${slot.substitutionReason} + ')'"></span>
-                                </div>
-
-                                <div th:if="${slot.replacedByOther}" class="alert alert-secondary py-1.5 px-2.5 mb-2 small rounded-3">
-                                    <i class="fas fa-user-shield me-1"></i>
-                                    Заняття проводить на заміні: <strong th:text="${slot.partnerTeacherName}">Колега</strong>
-                                </div>
-
-                                <div class="d-flex justify-content-end pt-1">
-                                    <a th:href="@{/teacher/dashboard(enrollmentId=${slot.enrollmentId})}"
-                                       class="btn btn-sm rounded-3 px-3 fw-semibold"
-                                       th:classappend="${slot.replacedByOther ? 'btn-outline-secondary' : 'btn-outline-primary'}">
-                                        <i class="fas fa-book-open me-1"></i> Відкрити журнал
-                                    </a>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
+            <!-- СТАН 1: ВЕСЬ ТИЖДЕНЬ — КАНІКУЛИ АБО ПОЗА МЕЖАМИ СЕМЕСТРУ -->
+            <div th:if="${teacherSchedule.hideEntireGrid}" class="surface-card p-5 text-center mb-3">
+                <div class="d-inline-flex align-items-center justify-content-center rounded-circle bg-primary bg-opacity-10 text-primary mb-3"
+                     style="width: 64px; height: 64px;">
+                    <i class="fas fa-umbrella-beach fa-2x"></i>
+                </div>
+                <h4 class="fw-bold text-dark mb-2"
+                    th:text="${teacherSchedule.bannerReason != null ? teacherSchedule.bannerReason : 'Канікули'}">Канікули</h4>
+                <p class="text-muted mb-4">
+                    У період з <strong class="tabular-nums" th:text="${#temporals.format(weekStart, 'dd.MM.yyyy')}">01.01.2026</strong>
+                    по <strong class="tabular-nums" th:text="${#temporals.format(weekEnd, 'dd.MM.yyyy')}">07.01.2026</strong>
+                    заняття за розкладом не проводяться.
+                </p>
+                <div class="d-flex justify-content-center flex-wrap gap-2">
+                    <a th:href="@{/teacher/schedule(date=${prevWeekDate})}"
+                       class="btn btn-outline-primary rounded-pill px-4 fw-semibold">
+                        <i class="fas fa-chevron-left me-1"></i> Попередній тиждень
+                    </a>
+                    <a th:if="${!isCurrentWeek}"
+                       th:href="@{/teacher/schedule}"
+                       class="btn btn-primary rounded-pill px-4 fw-semibold">
+                        Поточний тиждень
+                    </a>
+                    <a th:href="@{/teacher/schedule(date=${nextWeekDate})}"
+                       class="btn btn-outline-primary rounded-pill px-4 fw-semibold">
+                        Наступний тиждень <i class="fas fa-chevron-right ms-1"></i>
+                    </a>
                 </div>
             </div>
+
+            <!-- СТАН 2: НАВЧАЛЬНИЙ ТИЖДЕНЬ (МОЖЛИВІ ОКРЕМІ ВИХІДНІ АБО ДОДАТКОВІ КАНІКУЛИ 1-Х КЛАСІВ) -->
+            <th:block th:unless="${teacherSchedule.hideEntireGrid}">
+
+                <!-- Сповіщення про окремі вихідні / канікулярні дні на тижні -->
+                <div th:each="nwDay : ${nonWorkingDaysList}"
+                     class="alert alert-warning border-0 shadow-sm d-flex align-items-center justify-content-between py-2 px-3 rounded-3 mb-2 small">
+                    <span>
+                        <i class="fas fa-calendar-times me-2"></i>
+                        <strong class="tabular-nums" th:text="${#temporals.format(nwDay.date, 'dd.MM.yyyy')}">01.09.2026</strong>
+                        (<span th:text="${nwDay.dayName}">Понеділок</span>) —
+                        <strong th:text="${nwDay.nonWorkingReason != null ? nwDay.nonWorkingReason : 'Вихідний день'}">Вихідний день</strong>.
+                        Заняття цього дня приховано.
+                    </span>
+                </div>
+
+                <!-- Сповіщення про додаткові канікули 1-х класів -->
+                <div th:if="${teacherSchedule.hiddenFirstGradeSlotsCount > 0}"
+                     class="alert alert-info border-0 shadow-sm d-flex align-items-center justify-content-between py-2 px-3 rounded-3 mb-3 small">
+                    <span>
+                        <i class="fas fa-child me-2"></i>
+                        На обраному тижні діють <strong>додаткові канікули для 1-х класів</strong> — приховано занять 1-х класів:
+                        <strong class="tabular-nums" th:text="${teacherSchedule.hiddenFirstGradeSlotsCount}">0</strong>.
+                    </span>
+                </div>
+
+                <!-- Порожній стан, якщо на тиждень взагалі немає занять -->
+                <div th:if="${(totalLessonsCount + replacedLessonsCount) == 0}" class="surface-card p-5 text-center">
+                    <div class="d-inline-flex align-items-center justify-content-center rounded-circle bg-primary bg-opacity-10 text-primary mb-3"
+                         style="width: 56px; height: 56px;">
+                        <i class="fas fa-calendar-times fa-lg"></i>
+                    </div>
+                    <h5 class="fw-bold text-dark mb-1">На обраний тиждень занять не заплановано</h5>
+                    <p class="small text-muted mb-0">У вас немає активних слотів у розкладі на цей тиждень.</p>
+                </div>
+
+                <!-- Сітка розкладу -->
+                <th:block th:if="${(totalLessonsCount + replacedLessonsCount) > 0}">
+                    <div id="teacherFilterEmptyBanner" class="surface-card p-4 text-center mb-3 d-none">
+                        <i class="fas fa-filter text-muted fa-lg mb-2"></i>
+                        <div class="fw-bold text-dark">За обраними параметрами фільтра уроків не знайдено</div>
+                        <div class="small text-muted mb-2">Спробуйте змінити категорію занять, парність тижня або пошуковий запит.</div>
+                        <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-semibold"
+                                onclick="TeacherScheduleFilter.reset()">
+                            Скинути всі фільтри
+                        </button>
+                    </div>
+
+                    <div class="sch-matrix-wrap" id="teacherScheduleMatrixWrap">
+                        <table class="sch-matrix-table" id="teacherScheduleMatrix">
+                            <thead>
+                                <tr>
+                                    <th class="sch-col-bell">Урок / Час</th>
+                                    <th th:each="day : ${weekDays}"
+                                        th:classappend="${!day.working ? 'sch-holiday-col' : (day.today ? 'sch-today-col' : '')}">
+                                        <div class="d-flex align-items-center justify-content-center gap-1">
+                                            <span th:text="${day.dayName}">Понеділок</span>
+                                            <span th:if="${day.today}" class="badge bg-primary rounded-pill" style="font-size: 0.62rem;">Сьогодні</span>
+                                        </div>
+                                        <div class="small fw-normal text-muted tabular-nums mt-0.5"
+                                             th:text="${#temporals.format(day.date, 'dd.MM')}">07.12</div>
+                                        <div th:if="${!day.working}"
+                                             class="badge bg-warning text-dark rounded-pill mt-1 text-truncate"
+                                             style="font-size: 0.62rem; max-width: 100%;"
+                                             th:title="${day.nonWorkingReason}"
+                                             th:text="${day.nonWorkingReason != null ? day.nonWorkingReason : 'Вихідний'}">
+                                            Канікули
+                                        </div>
+                                    </th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr th:each="lessonNum : ${teacherSchedule.lessonNumbers}"
+                                    th:with="bell=${teacherSchedule.getBell(lessonNum)}">
+                                    <td class="sch-bell-cell">
+                                        <div class="sch-bell-num tabular-nums" th:text="${lessonNum + ' урок'}">1 урок</div>
+                                        <div class="sch-bell-time tabular-nums"
+                                             th:if="${bell != null && bell.startTime != null && bell.endTime != null}"
+                                             th:text="${#temporals.format(bell.startTime, 'HH:mm') + ' – ' + #temporals.format(bell.endTime, 'HH:mm')}">
+                                            08:30 – 09:15
+                                        </div>
+                                    </td>
+
+                                    <td th:each="day : ${weekDays}"
+                                        th:with="items=${teacherSchedule.getItems(lessonNum, day.dayOfWeek)}"
+                                        th:classappend="${!day.working ? 'sch-holiday-cell' : (day.today ? 'sch-today-cell' : '')}">
+
+                                        <div class="sch-cell-inner js-sch-cell">
+                                            <th:block th:if="${day.working && items != null && !#lists.isEmpty(items)}">
+                                                <div th:each="item : ${items}"
+                                                     class="sch-slot-card js-sch-slot-card"
+                                                     th:classappend="${(item.category == 'SUBGROUP' ? 'cat-subgroup' : (item.category == 'INDIVIDUAL' ? 'cat-individual' : 'cat-whole'))
+                                                                       + (item.substituteForOther ? ' is-substituted' : '')
+                                                                       + (item.replacedByOther ? ' is-replaced' : '')}"
+                                                     th:data-category="${item.category}"
+                                                     th:data-own="${!item.substituteForOther && !item.replacedByOther ? 'true' : 'false'}"
+                                                     th:data-parity="${item.weekParity != null ? item.weekParity : 'EVERY'}"
+                                                     th:data-substituted="${item.substituteForOther ? 'true' : 'false'}"
+                                                     th:data-search="${#strings.toLowerCase((item.subjectName != null ? item.subjectName : '') + ' ' + (item.targetName != null ? item.targetName : '') + ' ' + (item.room != null ? item.room : '') + ' ' + (item.partnerTeacherName != null ? item.partnerTeacherName : '') + ' ' + (item.shiftName != null ? item.shiftName : ''))}">
+
+                                                    <div class="sch-slot-meta">
+                                                        <span th:if="${item.category == 'WHOLE_CLASS'}"
+                                                              class="sch-cat-badge cat-whole"
+                                                              th:text="${item.targetName}"
+                                                              th:title="${item.targetName}">5-А</span>
+                                                        <span th:if="${item.category == 'SUBGROUP'}"
+                                                              class="sch-cat-badge cat-subgroup"
+                                                              th:text="${item.targetName}"
+                                                              th:title="${item.targetName}">Підгрупа 1</span>
+                                                        <span th:if="${item.category == 'INDIVIDUAL'}"
+                                                              class="sch-cat-badge cat-individual"
+                                                              th:text="${item.targetName}"
+                                                              th:title="${item.targetName}">Іванчук О.</span>
+
+                                                        <div class="d-inline-flex align-items-center gap-1">
+                                                            <span th:if="${item.substituteForOther}" class="sch-sub-tag" title="Ви проводите заняття на заміні">
+                                                                Заміна
+                                                            </span>
+                                                            <span th:if="${item.replacedByOther}" class="sch-replaced-tag" title="Заняття передано іншому викладачу">
+                                                                Передано
+                                                            </span>
+                                                            <span th:if="${item.weekParity == 'NUMERATOR'}" class="sch-parity-tag num">Чис.</span>
+                                                            <span th:if="${item.weekParity == 'DENOMINATOR'}" class="sch-parity-tag den">Знам.</span>
+                                                        </div>
+                                                    </div>
+
+                                                    <div class="sch-slot-subject" th:text="${item.subjectName}">Математика</div>
+
+                                                    <div class="sch-slot-subline">
+                                                        <div class="w-100 min-w-0">
+                                                            <div th:if="${item.startTime != null && item.endTime != null}"
+                                                                 class="text-muted tabular-nums"
+                                                                 style="font-size: 0.69rem;">
+                                                                <i class="far fa-clock me-1"></i>
+                                                                <span th:text="${#temporals.format(item.startTime, 'HH:mm') + '–' + #temporals.format(item.endTime, 'HH:mm')}">08:30–09:15</span>
+                                                                <span th:if="${item.shiftName != null}" th:text="' (' + ${item.shiftName} + ')'"></span>
+                                                            </div>
+
+                                                            <div th:if="${item.substituteForOther}"
+                                                                 class="fw-semibold text-dark sch-partner-line mt-1"
+                                                                 th:title="'Замість: ' + ${item.partnerTeacherName}">
+                                                                <i class="fas fa-user-clock text-warning me-1"></i>
+                                                                <span th:text="'Замість: ' + ${item.partnerTeacherName}">Замість: ПІБ</span>
+                                                            </div>
+
+                                                            <div th:if="${item.replacedByOther}"
+                                                                 class="text-muted sch-partner-line mt-1"
+                                                                 th:title="'Проводить: ' + ${item.partnerTeacherName}">
+                                                                <i class="fas fa-user-shield me-1"></i>
+                                                                <span th:text="'Проводить: ' + ${item.partnerTeacherName}">Проводить: ПІБ</span>
+                                                            </div>
+                                                        </div>
+
+                                                        <span th:if="${item.room != null && !#strings.isEmpty(item.room)}"
+                                                              class="sch-room-pill"
+                                                              th:text="'Каб. ' + ${item.room}">Каб. 204</span>
+                                                    </div>
+
+                                                    <div class="sch-card-actions">
+                                                        <a th:href="@{/teacher/dashboard(enrollmentId=${item.enrollmentId})}"
+                                                           class="sch-card-link"
+                                                           title="Відкрити журнал занять">
+                                                            <i class="fas fa-list-ul text-primary me-1"></i>Журнал
+                                                        </a>
+                                                        <a th:href="@{/teacher/gradebook(enrollmentId=${item.enrollmentId})}"
+                                                           class="sch-card-link"
+                                                           title="Відкрити матрицю оцінок">
+                                                            <i class="fas fa-table text-primary me-1"></i>Матриця
+                                                        </a>
+                                                    </div>
+                                                </div>
+                                            </th:block>
+
+                                            <div th:if="${!day.working}" class="sch-empty-readonly">
+                                                <i class="fas fa-calendar-times mb-1"></i>
+                                                <span th:text="${day.nonWorkingReason != null ? day.nonWorkingReason : 'Вихідний'}">Канікули</span>
+                                            </div>
+
+                                            <div th:if="${day.working}"
+                                                 class="sch-empty-readonly js-sch-cell-placeholder"
+                                                 th:classappend="${items != null && !#lists.isEmpty(items) ? 'd-none' : ''}">
+                                                —
+                                            </div>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </th:block>
+            </th:block>
 
         </main>
     </div>
@@ -373,26 +826,178 @@
         if (backdrop) backdrop.classList.toggle('show');
     }
 
-    function filterScheduleCards(mode, activeBtn) {
-        document.querySelectorAll('.schedule-filter-btn').forEach(btn => {
-            btn.classList.remove('active');
+    const TeacherScheduleFilter = (() => {
+        const state = {
+            category: 'ALL',
+            parity: 'ALL',
+            substitutedOnly: false,
+            search: ''
+        };
+
+        function storageKey() {
+            const root = document.getElementById('teacherScheduleWorkspace');
+            const teacherId = root ? root.dataset.teacherId : 'default';
+            return 'teacher_schedule_filter_' + teacherId;
+        }
+
+        function saveState() {
+            try {
+                sessionStorage.setItem(storageKey(), JSON.stringify(state));
+            } catch (e) {}
+        }
+
+        function loadState() {
+            try {
+                const raw = sessionStorage.getItem(storageKey());
+                if (!raw) return;
+                const parsed = JSON.parse(raw);
+                if (parsed && typeof parsed === 'object') {
+                    state.category = (parsed.category === 'OWN') ? 'OWN' : 'ALL';
+                    state.parity = parsed.parity || 'ALL';
+                    state.substitutedOnly = Boolean(parsed.substitutedOnly);
+                    state.search = parsed.search || '';
+                }
+            } catch (e) {}
+        }
+
+        function syncControls() {
+            document.querySelectorAll('#teacherCategoryFilterGroup .btn-seg').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.category === state.category);
+            });
+
+            document.querySelectorAll('#teacherParityFilterGroup .btn-seg').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.parity === state.parity);
+            });
+
+            const searchInput = document.getElementById('teacherScheduleSearchInput');
+            if (searchInput && searchInput.value !== state.search) {
+                searchInput.value = state.search;
+            }
+
+            const subBtn = document.getElementById('teacherSubstitutedToggleBtn');
+            if (subBtn) {
+                subBtn.classList.toggle('btn-warning', state.substitutedOnly);
+                subBtn.classList.toggle('text-dark', state.substitutedOnly);
+                subBtn.classList.toggle('btn-outline-warning', !state.substitutedOnly);
+            }
+
+            const isDirty = state.category !== 'ALL'
+                || state.parity !== 'ALL'
+                || state.substitutedOnly
+                || (state.search && state.search.trim().length > 0);
+
+            const resetBtn = document.getElementById('teacherResetScheduleFiltersBtn');
+            if (resetBtn) {
+                resetBtn.classList.toggle('d-none', !isDirty);
+            }
+        }
+
+        function apply() {
+            const root = document.getElementById('teacherScheduleWorkspace');
+            if (!root) return;
+
+            syncControls();
+            saveState();
+
+            const query = (state.search || '').trim().toLowerCase();
+            let visibleCount = 0;
+
+            document.querySelectorAll('.js-sch-slot-card').forEach(card => {
+                const cat = card.dataset.category || 'WHOLE_CLASS';
+                const isOwn = card.dataset.own === 'true';
+                const parity = card.dataset.parity || 'EVERY';
+                const isSub = card.dataset.substituted === 'true';
+                const haystack = card.dataset.search || '';
+
+                let matches = true;
+
+                if (state.category === 'OWN') {
+                    if (!isOwn) matches = false;
+                } else if (state.category !== 'ALL' && cat !== state.category) {
+                    matches = false;
+                }
+
+                if (matches && state.parity !== 'ALL' && parity !== 'EVERY' && parity !== state.parity) {
+                    matches = false;
+                }
+                if (matches && state.substitutedOnly && !isSub) {
+                    matches = false;
+                }
+                if (matches && query.length > 0 && !haystack.includes(query)) {
+                    matches = false;
+                }
+
+                card.classList.toggle('d-none', !matches);
+                if (matches) {
+                    visibleCount++;
+                }
+            });
+
+            document.querySelectorAll('.js-sch-cell').forEach(cell => {
+                const visibleCards = cell.querySelectorAll('.js-sch-slot-card:not(.d-none)').length;
+                const placeholder = cell.querySelector('.js-sch-cell-placeholder');
+                if (placeholder) {
+                    placeholder.classList.toggle('d-none', visibleCards > 0);
+                }
+            });
+
+            const counterEl = document.getElementById('teacherVisibleLessonsCount');
+            if (counterEl) {
+                counterEl.innerText = String(visibleCount);
+            }
+
+            const emptyBanner = document.getElementById('teacherFilterEmptyBanner');
+            const matrixWrap = document.getElementById('teacherScheduleMatrixWrap');
+            if (emptyBanner && matrixWrap) {
+                const showEmpty = visibleCount === 0;
+                emptyBanner.classList.toggle('d-none', !showEmpty);
+                matrixWrap.classList.toggle('d-none', showEmpty);
+            }
+        }
+
+        function setCategory(cat) {
+            state.category = cat || 'ALL';
+            apply();
+        }
+
+        function setParity(parity) {
+            state.parity = parity || 'ALL';
+            apply();
+        }
+
+        function toggleSubstitutedOnly() {
+            state.substitutedOnly = !state.substitutedOnly;
+            apply();
+        }
+
+        function setSearch(val) {
+            state.search = val || '';
+            apply();
+        }
+
+        function reset() {
+            state.category = 'ALL';
+            state.parity = 'ALL';
+            state.substitutedOnly = false;
+            state.search = '';
+            apply();
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            if (document.getElementById('teacherScheduleWorkspace')) {
+                loadState();
+                apply();
+            }
         });
-        activeBtn.classList.add('active');
 
-        document.querySelectorAll('.schedule-slot-card').forEach(card => {
-            const isOwn = card.getAttribute('data-own') === 'true';
-            const isSub = card.getAttribute('data-substitute') === 'true';
-            const isGroup = card.getAttribute('data-group') === 'true';
-
-            let visible = true;
-            if (mode === 'OWN') visible = isOwn;
-            else if (mode === 'SUBSTITUTE') visible = isSub;
-            else if (mode === 'INDIVIDUAL') visible = !isGroup;
-            else if (mode === 'GROUP') visible = isGroup;
-
-            card.classList.toggle('d-none', !visible);
-        });
-    }
+        return {
+            setCategory,
+            setParity,
+            toggleSubstitutedOnly,
+            setSearch,
+            reset
+        };
+    })();
 </script>
 </body>
 </html>

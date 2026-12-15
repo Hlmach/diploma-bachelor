@@ -311,5 +311,13 @@ public class AcademicCalendarService {
         public static WeekScheduleSummary unconfigured(LocalDate weekStart, LocalDate weekEnd) {
             return new WeekScheduleSummary(weekStart, weekEnd, false, null, Map.of());
         }
+
+        public boolean isHideEntireGrid() {
+            return hideEntireGrid;
+        }
+
+        public String getBannerReason() {
+            return bannerReason;
+        }
     }
 }

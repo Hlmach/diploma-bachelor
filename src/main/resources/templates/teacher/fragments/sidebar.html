@@ -23,14 +23,14 @@
                class="tw-nav-link" th:classappend="${activePage == 'dashboard' ? 'active' : ''}">
                 <span class="tw-nav-link-left">
                     <i class="fas fa-list-ul"></i>
-                    <span>Журнал занять</span>
+                    <span>Облік занять</span>
                 </span>
             </a>
             <a th:href="@{/teacher/gradebook(enrollmentId=${enrollmentId})}"
                class="tw-nav-link" th:classappend="${activePage == 'gradebook' ? 'active' : ''}">
                 <span class="tw-nav-link-left">
                     <i class="fas fa-table"></i>
-                    <span>Матриця журналу</span>
+                    <span>Журнал</span>
                 </span>
             </a>
             <a th:href="@{/teacher/curriculum(enrollmentId=${targetKtpEnrollmentId})}"
@@ -38,6 +38,13 @@
                 <span class="tw-nav-link-left">
                     <i class="fas fa-tasks"></i>
                     <span>КТП / Планування</span>
+                </span>
+            </a>
+            <a th:href="@{/teacher/lesson-types(enrollmentId=${targetKtpEnrollmentId})}"
+               class="tw-nav-link" th:classappend="${activePage == 'lesson-types' ? 'active' : ''}">
+                <span class="tw-nav-link-left">
+                    <i class="fas fa-sliders-h"></i>
+                    <span>Види уроків</span>
                 </span>
             </a>
             <a th:href="@{/teacher/schedule}"
@@ -68,7 +75,7 @@
                    th:classappend="${activePage == 'curator' && activeTab == 'cards' ? 'active' : ''}">
                     <span class="tw-nav-link-left">
                         <i class="fas fa-file-signature"></i>
-                        <span class="text-truncate">Табелі, пропуски та педрада</span>
+                        <span class="text-truncate">Табелі</span>
                     </span>
                 </a>
                 <a th:href="@{/teacher/curator(groupId=${targetCuratedId}, tab='attendance')}"

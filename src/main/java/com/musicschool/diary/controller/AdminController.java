@@ -59,6 +59,7 @@ import com.musicschool.diary.entity.User;
 import com.musicschool.diary.repository.AcademicBreakRepository;
 import com.musicschool.diary.repository.AcademicYearRepository;
 import com.musicschool.diary.repository.AuditLogRepository;
+import com.musicschool.diary.repository.EnrollmentLessonTypeRepository;
 import com.musicschool.diary.repository.EnrollmentRepository;
 import com.musicschool.diary.repository.LessonRecordRepository;
 import com.musicschool.diary.repository.LessonSessionRepository;
@@ -75,6 +76,7 @@ import com.musicschool.diary.repository.TeacherSubstitutionRepository;
 import com.musicschool.diary.repository.UserRepository;
 import com.musicschool.diary.service.AcademicCalendarService;
 import com.musicschool.diary.service.ClassManagementService;
+import com.musicschool.diary.service.ScheduleNotificationPublisher;
 import com.musicschool.diary.service.SchoolSettingsService;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -103,6 +105,7 @@ public class AdminController {
     private final SchoolRepository schoolRepository;
     private final SchoolLessonTypeRepository lessonTypeRepository;
     private final SchoolGroupTypeRepository groupTypeRepository;
+    private final EnrollmentLessonTypeRepository enrollmentLessonTypeRepository;
     private final SchoolBellRepository schoolBellRepository;
     private final SchoolShiftRepository schoolShiftRepository;
     private final SchoolSettingsService settingsService;
@@ -110,6 +113,7 @@ public class AdminController {
     private final AcademicCalendarService academicCalendarService;
     private final AcademicYearRepository academicYearRepository;
     private final AcademicBreakRepository academicBreakRepository;
+    private final ScheduleNotificationPublisher scheduleNotificationPublisher;
 
     public AdminController(UserRepository userRepository,
                            SubjectRepository subjectRepository,
@@ -125,13 +129,15 @@ public class AdminController {
                            SchoolRepository schoolRepository,
                            SchoolLessonTypeRepository lessonTypeRepository,
                            SchoolGroupTypeRepository groupTypeRepository,
+                           EnrollmentLessonTypeRepository enrollmentLessonTypeRepository,
                            SchoolBellRepository schoolBellRepository,
                            SchoolShiftRepository schoolShiftRepository,
                            SchoolSettingsService settingsService,
                            ClassManagementService classManagementService,
                            AcademicCalendarService academicCalendarService,
                            AcademicYearRepository academicYearRepository,
-                           AcademicBreakRepository academicBreakRepository) {
+                           AcademicBreakRepository academicBreakRepository,
+                           ScheduleNotificationPublisher scheduleNotificationPublisher) {
         this.userRepository = userRepository;
         this.subjectRepository = subjectRepository;
         this.studyGroupRepository = studyGroupRepository;
@@ -146,6 +152,7 @@ public class AdminController {
         this.schoolRepository = schoolRepository;
         this.lessonTypeRepository = lessonTypeRepository;
         this.groupTypeRepository = groupTypeRepository;
+        this.enrollmentLessonTypeRepository = enrollmentLessonTypeRepository;
         this.schoolBellRepository = schoolBellRepository;
         this.schoolShiftRepository = schoolShiftRepository;
         this.settingsService = settingsService;
@@ -153,6 +160,7 @@ public class AdminController {
         this.academicCalendarService = academicCalendarService;
         this.academicYearRepository = academicYearRepository;
         this.academicBreakRepository = academicBreakRepository;
+        this.scheduleNotificationPublisher = scheduleNotificationPublisher;
     }
 
     public static class DailyAttendancePoint {
@@ -1580,7 +1588,7 @@ public class AdminController {
         model.addAttribute("yearBreaks", yearBreaks);
         model.addAttribute("breakTypes", BreakType.values());
     }
-
+    
     // ==================== НАВЧАЛЬНИЙ КАЛЕНДАР (РІК, СЕМЕСТРИ, КАНІКУЛИ, ВИХІДНІ) ====================
 
     @PostMapping("/settings/academic-year/save")
@@ -1958,6 +1966,7 @@ public class AdminController {
         slot.setIsActive(true);
 
         scheduleSlotRepository.save(slot);
+        scheduleNotificationPublisher.notifyScheduleSlotChanged(slot, isNew ? "Новий урок" : "Зміна");
 
         String parityLabel = switch (normalizedParity) {
             case ScheduleSlot.PARITY_NUMERATOR -> " [Чисельник]";
@@ -2040,6 +2049,7 @@ public class AdminController {
         copy.setIsActive(true);
 
         scheduleSlotRepository.save(copy);
+        scheduleNotificationPublisher.notifyScheduleSlotChanged(copy, "Новий урок");
 
         sendAudit(school, "Продубльовано слот розкладу: "
                 + source.getEnrollment().getTargetDisplayName() + " — " + source.getEnrollment().getSubject().getName()
@@ -2064,6 +2074,7 @@ public class AdminController {
             if (!ScheduleSlot.PARITY_EVERY.equals(normalized)) {
                 slot.setWeekParity(normalized);
                 scheduleSlotRepository.save(slot);
+                scheduleNotificationPublisher.notifyScheduleSlotChanged(slot, "Зміна парності");
                 String label = ScheduleSlot.PARITY_NUMERATOR.equals(normalized) ? "Чисельник" : "Знаменник";
                 sendAudit(school, "Переведено слот розкладу #" + id + " у режим: " + label + ".");
             }
@@ -2084,6 +2095,7 @@ public class AdminController {
         scheduleSlotRepository.findByIdAndSchoolId(id, school.getId()).ifPresent(slot -> {
             slot.setIsActive(false);
             scheduleSlotRepository.save(slot);
+            scheduleNotificationPublisher.notifyScheduleSlotChanged(slot, "Скасування уроку");
             sendAudit(school, "Видалено слот розкладу #" + id + ".");
         });
 
@@ -2129,6 +2141,7 @@ public class AdminController {
         sub.setReason(reason != null && !reason.isBlank() ? reason.trim() : null);
 
         substitutionRepository.save(sub);
+        scheduleNotificationPublisher.notifySubstitutionAssigned(sub);
 
         String periodStr = startDate.equals(endDate)
                 ? startDate.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
@@ -2163,6 +2176,7 @@ public class AdminController {
                 if (sub.getEndDate() == null || !sub.getEndDate().isBefore(LocalDate.now())) {
                     sub.setEndDate(yesterday.isBefore(sub.getStartDate()) ? sub.getStartDate() : yesterday);
                     substitutionRepository.save(sub);
+                    scheduleNotificationPublisher.notifySubstitutionCancelled(sub, false);
                     sendAudit(school, "Достроково завершено заміну #" + id + " для курсу «"
                             + sub.getEnrollment().getTargetDisplayName() + "».");
                 }
@@ -2185,6 +2199,7 @@ public class AdminController {
             if ((sub.getSchool() != null && school.getId().equals(sub.getSchool().getId()))
                     || (sub.getEnrollment() != null && sub.getEnrollment().getSchool() != null
                     && school.getId().equals(sub.getEnrollment().getSchool().getId()))) {
+                scheduleNotificationPublisher.notifySubstitutionCancelled(sub, true);
                 substitutionRepository.delete(sub);
                 sendAudit(school, "Видалено запис про заміну #" + id + ".");
             }
@@ -2235,6 +2250,7 @@ public class AdminController {
                                  @RequestParam(defaultValue = "fa-book-open") String iconClass,
                                  @RequestParam(defaultValue = "1.0") Double weight,
                                  @RequestParam(value = "isSummary", defaultValue = "false") Boolean isSummary,
+                                 @RequestParam(value = "isDefault", defaultValue = "false") Boolean isDefault,
                                  @RequestParam(value = "isActive", defaultValue = "false") Boolean isActive,
                                  HttpSession session) {
         School school = resolveSchool(session);
@@ -2265,13 +2281,18 @@ public class AdminController {
             lt.setSortOrder(nextSortOrder);
         }
 
+        boolean effectiveSummary = Boolean.TRUE.equals(isSummary);
+        boolean effectiveDefault = effectiveSummary || Boolean.TRUE.equals(isDefault);
+        boolean effectiveActive = effectiveSummary || Boolean.TRUE.equals(isActive);
+
         lt.setName(name.trim());
         lt.setShortName(shortName.trim());
         lt.setBadgeColor(badgeColor.trim());
         lt.setIconClass(iconClass.trim());
         lt.setWeight(weight != null && weight > 0 ? weight : 1.0);
-        lt.setIsSummary(isSummary);
-        lt.setIsActive(isActive);
+        lt.setIsSummary(effectiveSummary);
+        lt.setIsDefault(effectiveDefault);
+        lt.setIsActive(effectiveActive);
 
         lessonTypeRepository.save(lt);
         sendAudit(school, (isNew ? "Додано вид заняття: " : "Оновлено вид заняття: ") + lt.getName());
@@ -2285,14 +2306,26 @@ public class AdminController {
         School school = resolveSchool(session);
         if (school == null) return "redirect:/login";
 
-        lessonTypeRepository.findById(id).ifPresent(lt -> {
-            if (lt.getSchool().getId().equals(school.getId())) {
-                String title = lt.getName();
-                lessonTypeRepository.delete(lt);
-                sendAudit(school, "Видалено вид заняття: " + title);
-            }
-        });
-        return "redirect:/admin/dashboard?activeTab=settings";
+        SchoolLessonType lt = lessonTypeRepository.findById(id).orElse(null);
+        if (lt == null || lt.getSchool() == null || !lt.getSchool().getId().equals(school.getId())) {
+            return "redirect:/admin/dashboard?activeTab=settings&error=not_found";
+        }
+
+        if (Boolean.TRUE.equals(lt.getIsSummary())) {
+            return "redirect:/admin/dashboard?activeTab=settings&error=summary_lesson_type";
+        }
+
+        boolean usedInSessions = lessonSessionRepository.existsByEnrollmentSchoolIdAndLessonType(school.getId(), lt.getCode());
+        boolean usedInEnrollments = enrollmentLessonTypeRepository.countBySchoolLessonTypeId(lt.getId()) > 0;
+        if (usedInSessions || usedInEnrollments) {
+            return "redirect:/admin/dashboard?activeTab=settings&error=lesson_type_in_use";
+        }
+
+        String title = lt.getName();
+        lessonTypeRepository.delete(lt);
+        sendAudit(school, "Видалено вид заняття: " + title);
+
+        return "redirect:/admin/dashboard?activeTab=settings&saved=lesson_type_deleted";
     }
 
     @PostMapping("/settings/group-type/save")

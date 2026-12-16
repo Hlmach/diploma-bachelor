@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<div th:fragment="content" class="col-12">
+    <div class="surface-card">
+        <div class="surface-card-header d-flex justify-content-between align-items-center flex-wrap gap-3">
+            <div class="d-flex align-items-center gap-3">
+                <span class="d-inline-flex align-items-center justify-content-center rounded-3 bg-primary bg-opacity-10 text-primary flex-shrink-0" style="width: 40px; height: 40px;">
+                    <i class="fas fa-th fs-6"></i>
+                </span>
+                <div>
+                    <h5 class="fw-bold mb-0 text-dark">Ліва сторінка журналу — Облік відвідуваності та успішності</h5>
+                    <div class="small text-muted">Натисніть на клітинку, введіть значення та натисніть Enter або стрілку — збереження відбувається автоматично</div>
+                </div>
+            </div>
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <a th:if="${!#lists.isEmpty(journalSessions)}" href="#rightPageSection" class="btn btn-sm btn-light border rounded-pill px-3 fw-semibold text-secondary">
+                    <i class="fas fa-arrow-down me-1"></i> До змісту уроків
+                </a>
+                <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 rounded-pill px-3 py-2 tabular-nums">
+                    <i class="fas fa-check-circle me-1"></i>Проведено: <strong id="jsConductedCount" th:text="${conductedSessionsCount != null ? conductedSessionsCount : 0}">0</strong>
+                </span>
+                <span class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25 rounded-pill px-3 py-2 tabular-nums">
+                    <i class="fas fa-clock me-1"></i>Заплановано: <strong id="jsPlannedCount" th:text="${plannedSessionsCount != null ? plannedSessionsCount : 0}">0</strong>
+                </span>
+            </div>
+        </div>
+
+        <div class="p-3 px-4 pb-4">
+            <div th:if="${#lists.isEmpty(journalSessions)}" class="text-center py-5 bg-light border rounded-4">
+                <div class="d-inline-flex align-items-center justify-content-center rounded-circle bg-white border mb-3" style="width: 54px; height: 54px;">
+                    <i class="fas fa-calendar-day fa-lg text-primary"></i>
+                </div>
+                <p class="fw-semibold text-dark mb-1">У цьому семестрі ще немає колонок занять</p>
+                <p class="text-muted small mb-3 mx-auto" style="max-width: 480px;">Натисніть «Сформувати з розкладу», щоб автоматично заповнити дати уроків із урахуванням канікул.</p>
+                <div th:if="${!isSubstituteMode}" class="d-flex justify-content-center gap-2 flex-wrap">
+                    <button type="button"
+                            class="btn btn-success rounded-pill px-4 py-2 fw-semibold shadow-sm"
+                            data-bs-toggle="modal" data-bs-target="#generateDatesModal">
+                        <i class="fas fa-calendar-plus me-1"></i> Сформувати дати з розкладу
+                    </button>
+                    <a th:href="@{/teacher/curriculum(enrollmentId=${selectedEnrollmentId}, termId=${selectedTermId})}"
+                       class="btn btn-outline-primary rounded-pill px-4 py-2 fw-semibold">
+                        <i class="fas fa-tasks me-1"></i> Підготувати КТП
+                    </a>
+                </div>
+            </div>
+
+            <!-- Закріплений блок: навігація + таблиця -->
+            <div th:unless="${#lists.isEmpty(journalSessions)}" class="gb-matrix-dock">
+                <div class="gb-scroll-bar" id="gbMatrixScrollBar">
+                    <div class="small text-muted d-flex align-items-center gap-2">
+                        <i class="fas fa-arrows-alt-h text-primary"></i>
+                        <span>Гортайте таблицю горизонтально для перегляду всіх дат (<strong th:text="${#lists.size(journalSessions)}">0</strong> занять)</span>
+                    </div>
+                    <div class="d-flex align-items-center gap-2">
+                        <button type="button" id="gbScrollLeftBtn" class="btn btn-sm btn-light border rounded-pill px-3 fw-semibold" onclick="scrollMatrixBy(-320)" title="Прокрутити вліво">
+                            <i class="fas fa-chevron-left me-1"></i> Вліво
+                        </button>
+                        <button type="button" id="gbScrollTodayBtn" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-semibold d-none" onclick="scrollToTodayColumn()" title="Перейти до колонки за сьогодні">
+                            <i class="fas fa-calendar-day me-1"></i> Сьогодні
+                        </button>
+                        <button type="button" id="gbScrollRightBtn" class="btn btn-sm btn-light border rounded-pill px-3 fw-semibold" onclick="scrollMatrixBy(320)" title="Прокрутити вправо">
+                            Вправо <i class="fas fa-chevron-right ms-1"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="gb-matrix-wrapper" id="gbMatrixWrapper" onscroll="updateMatrixScrollState()">
+                    <table class="table gb-table" id="gradebookMatrixTable">
+                        <thead>
+                            <tr>
+                                <th class="gb-sticky-num">№</th>
+                                <th class="gb-sticky-name ps-3">Прізвище та ім'я учня</th>
+
+                                <th th:each="col, colStat : ${journalSessions}"
+                                    th:with="ltInfo=${ltMap != null ? ltMap.get(col.lessonType) : null},
+                                             isSummary=${ltInfo != null && ltInfo.isSummary == true},
+                                             canEdit=${editableSessionIds.contains(col.id)},
+                                             colIso=${#temporals.format(col.lessonDate, 'yyyy-MM-dd')},
+                                             isToday=${colIso == todayIso}"
+                                    class="gb-date-col"
+                                    th:data-session-id="${col.id}"
+                                    th:data-iso-date="${colIso}"
+                                    th:data-is-planned="${col.isPlanned}"
+                                    th:classappend="${(isSummary ? 'gb-summary-col' : (!canEdit ? 'gb-locked-col' : '')) + (col.isPlanned ? ' gb-planned-col' : '') + (isToday ? ' gb-today-col' : '')}"
+                                    th:title="${(col.topic != null && !#strings.isEmpty(col.topic) ? col.topic : 'Без теми') + (ltInfo != null ? ' (' + ltInfo.name + ')' : '') + (col.isPlanned ? ' [Заплановано]' : '') + (isToday ? ' [Сьогодні]' : '')}">
+                                    <div class="fw-bold tabular-nums"
+                                         th:classappend="${isToday ? 'text-primary' : 'text-dark'}"
+                                         style="font-size: 0.8rem;"
+                                         th:text="${#temporals.format(col.lessonDate, 'dd.MM')}">01.09</div>
+                                    <div class="mt-1 d-flex align-items-center justify-content-center gap-1">
+                                        <span th:if="${ltInfo != null}"
+                                              class="badge rounded-pill px-1.5"
+                                              style="font-size: 0.62rem;"
+                                              th:classappend="'bg-' + ${ltInfo.badgeColor} + ' bg-opacity-10 text-' + ${ltInfo.badgeColor}"
+                                              th:text="${ltInfo.shortName}">УР</span>
+                                        <span th:if="${ltInfo == null}" class="badge bg-secondary bg-opacity-10 text-secondary rounded-pill px-1.5"
+                                              style="font-size: 0.62rem;" th:text="${col.lessonType}">УР</span>
+                                        <i th:if="${!canEdit}" class="fas fa-lock text-muted" style="font-size: 0.62rem;" title="Дата поза межами вашої заміни"></i>
+                                    </div>
+                                    <div class="mt-1 js-col-today-wrap" th:classappend="${isToday ? '' : 'd-none'}">
+                                        <span class="gb-today-badge">Сьогодні</span>
+                                    </div>
+                                    <div class="mt-1 js-col-planned-wrap" th:classappend="${col.isPlanned ? '' : 'd-none'}">
+                                        <span class="gb-planned-badge" title="Заплановане заняття">План</span>
+                                    </div>
+                                    <div th:if="${isSummary && !isSubstituteMode}" class="mt-1">
+                                        <button type="button" class="btn btn-link p-0 text-primary"
+                                                style="font-size: 0.74rem;"
+                                                th:data-session-id="${col.id}"
+                                                th:data-session-date="${#temporals.format(col.lessonDate, 'dd.MM.yyyy')}"
+                                                onclick="openAutoFillModal(this)"
+                                                title="Автоматично розрахувати середньозважені бали для порожніх клітинок">
+                                            <i class="fas fa-magic"></i>
+                                        </button>
+                                    </div>
+                                </th>
+
+                                <th class="gb-sticky-avg" title="Середньозважений бал за поточні та тематичні роботи">Сер. бал</th>
+                                <th class="gb-sticky-att" title="Відсоток відвідуваності">Відвід.</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr th:each="st, stStat : ${rosterStudents}" th:data-student-id="${st.id}">
+                                <td class="gb-sticky-num tabular-nums" th:text="${stStat.index + 1}">1</td>
+                                <td class="gb-sticky-name ps-3 fw-semibold text-dark text-truncate" th:text="${st.fullName}">Учень</td>
+
+                                <td th:each="col, colStat : ${journalSessions}"
+                                    th:with="ltInfo=${ltMap != null ? ltMap.get(col.lessonType) : null},
+                                             isSummary=${ltInfo != null && ltInfo.isSummary == true},
+                                             canEdit=${editableSessionIds.contains(col.id)},
+                                             colIso=${#temporals.format(col.lessonDate, 'yyyy-MM-dd')},
+                                             isToday=${colIso == todayIso},
+                                             cellKey=${st.id + '_' + col.id},
+                                             cellVal=${cellDisplayMap.get(cellKey) != null ? cellDisplayMap.get(cellKey) : ''}"
+                                    class="gb-date-col"
+                                    th:data-session-id="${col.id}"
+                                    th:data-iso-date="${colIso}"
+                                    th:classappend="${(isSummary ? 'gb-summary-col' : (!canEdit ? 'gb-locked-col' : '')) + (col.isPlanned ? ' gb-planned-col' : '') + (isToday ? ' gb-today-col' : '')}">
+                                    <input type="text"
+                                           maxlength="3"
+                                           class="gb-cell-input tabular-nums"
+                                           th:value="${cellVal}"
+                                           th:readonly="${!canEdit}"
+                                           th:data-student-id="${st.id}"
+                                           th:data-session-id="${col.id}"
+                                           th:data-row="${stStat.index}"
+                                           th:data-col="${colStat.index}"
+                                           th:data-is-summary="${isSummary}"
+                                           th:data-weight="${ltInfo != null && ltInfo.weight != null ? ltInfo.weight : 1.0}"
+                                           onfocus="onCellFocus(this)"
+                                           onchange="saveCellValue(this)"
+                                           onkeydown="handleCellKeydown(event, this)">
+                                </td>
+
+                                <td class="gb-sticky-avg fw-bold text-primary tabular-nums js-student-avg"
+                                    th:text="${studentWeightedAvgMap.get(st.id)}">—</td>
+                                <td class="gb-sticky-att small fw-semibold text-muted tabular-nums js-student-att"
+                                    th:text="${studentAttendancePctMap.get(st.id)} + '%'">100%</td>
+                            </tr>
+                            <tr th:if="${#lists.isEmpty(rosterStudents)}">
+                                <td th:colspan="${#lists.size(journalSessions) + 4}" class="text-center py-4 text-muted">
+                                    У цій групі немає учнів денної форми навчання.
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+</body>
+</html>

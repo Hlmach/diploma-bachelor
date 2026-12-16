@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="uk">
+<head th:fragment="head(pageTitle, extraCss)">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title th:text="${pageTitle}">Кабінет викладача</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Cpath fill='%234f46e5' d='M243.4 2.6l-224 96c-14 6-21.8 21-18.7 35.8S16.8 160 32 160v8c0 13.3 10.7 24 24 24H456c13.3 0 24-10.7 24-24v-8c15.2 0 28.3-10.7 31.3-25.6s-4.8-29.9-18.7-35.8l-224-96c-8.1-3.4-17.2-3.4-25.2 0zM128 224H64V420.3c-.6 .3-1.2 .7-1.8 1.1l-48 32c-11.7 7.8-17 22.4-12.9 35.9S17.9 512 32 512H480c14.1 0 26.5-9.2 30.6-22.7s-1.1-28.1-12.9-35.9l-48-32c-.6-.4-1.2-.7-1.8-1.1V224H384V416H344V224H280V416H232V224H168V416H128V224z'/%3E%3C/svg%3E">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link th:href="@{/css/style.css}" rel="stylesheet">
+    <link th:href="@{/css/teacher-workspace.css}" rel="stylesheet">
+    <link th:if="${extraCss != null}" th:href="@{${extraCss}}" rel="stylesheet">
+</head>
+<body>
+
+<header th:fragment="topbar(pageTitle, pageSubtitle, actions)"
+        class="tw-topbar d-flex align-items-center justify-content-between gap-3">
+    <div class="d-flex align-items-center gap-3 min-w-0">
+        <button type="button" class="btn btn-light border d-lg-none rounded-3" onclick="toggleTeacherSidebar()">
+            <i class="fas fa-bars"></i>
+        </button>
+        <div class="min-w-0">
+            <h1 class="h5 fw-bold mb-0 text-dark text-truncate" th:text="${pageTitle}">Кабінет викладача</h1>
+            <div class="small text-muted text-truncate d-none d-sm-block"
+                 th:if="${pageSubtitle != null && !#strings.isEmpty(pageSubtitle)}"
+                 th:text="${pageSubtitle}"></div>
+        </div>
+    </div>
+
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+        <th:block th:if="${actions != null}" th:replace="${actions}"></th:block>
+        <th:block th:replace="~{teacher/fragments/notifications :: bell}"></th:block>
+    </div>
+</header>
+
+<div th:fragment="floatingAlerts" class="tw-alert-overlay" id="twAlertOverlay">
+    <div th:if="${param.error != null}" class="alert alert-modern alert-danger d-flex align-items-center" role="alert">
+        <i class="fas fa-exclamation-triangle me-2 fs-5"></i>
+        <div>
+            <span th:if="${param.error[0] == 'sub_date_out_of_range'}">Обрана дата заняття виходить за межі призначеного вам періоду заміни.</span>
+            <span th:if="${param.error[0] == 'no_access' || param.error[0] == 'access_denied'}">У вас немає дозволу на редагування цього журналу або дати.</span>
+            <span th:if="${param.error[0] == 'no_curated_group'}">За вами не закріплено жодного класу для класного керівництва.</span>
+            <span th:if="${param.error[0] != 'sub_date_out_of_range' && param.error[0] != 'no_access' && param.error[0] != 'access_denied' && param.error[0] != 'no_curated_group'}">Не вдалося виконати дію. Перевірте коректність введених даних.</span>
+        </div>
+        <button type="button" class="btn-close ms-auto" onclick="dismissFloatingAlert(this.closest('.alert-modern'))" aria-label="Закрити"></button>
+    </div>
+
+    <div th:if="${param.saved != null}" class="alert alert-modern alert-success d-flex align-items-center" role="alert">
+        <i class="fas fa-check-circle me-2 fs-5"></i>
+        <div>
+            <span th:if="${param.saved[0] == 'lesson_types'}">Індивідуальні види уроків та вагові коефіцієнти журналу успішно збережено.</span>
+            <span th:if="${param.saved[0] != 'lesson_types'}">Зміни успішно збережено.</span>
+        </div>
+        <button type="button" class="btn-close ms-auto" onclick="dismissFloatingAlert(this.closest('.alert-modern'))" aria-label="Закрити"></button>
+    </div>
+
+    <div th:if="${param.generated != null}" class="alert alert-modern alert-success d-flex align-items-center" role="alert">
+        <i class="fas fa-calendar-check me-2 fs-5"></i>
+        <span>Сформовано нових дат занять за розкладом: <strong th:text="${param.generated[0]}">0</strong>.</span>
+        <button type="button" class="btn-close ms-auto" onclick="dismissFloatingAlert(this.closest('.alert-modern'))" aria-label="Закрити"></button>
+    </div>
+
+    <div th:if="${param.cleared != null}" class="alert alert-modern alert-success d-flex align-items-center" role="alert">
+        <i class="fas fa-check-circle me-2 fs-5"></i>
+        <span>Календарно-тематичний план очищено.</span>
+        <button type="button" class="btn-close ms-auto" onclick="dismissFloatingAlert(this.closest('.alert-modern'))" aria-label="Закрити"></button>
+    </div>
+
+    <div th:if="${param.imported != null}" class="alert alert-modern alert-success d-flex align-items-center" role="alert">
+        <i class="fas fa-file-import me-2 fs-5"></i>
+        <span>Імпортовано тем до КТП: <strong th:text="${param.imported[0]}">0</strong>.</span>
+        <button type="button" class="btn-close ms-auto" onclick="dismissFloatingAlert(this.closest('.alert-modern'))" aria-label="Закрити"></button>
+    </div>
+
+    <div th:if="${param.applied != null}" class="alert alert-modern alert-success d-flex align-items-center" role="alert">
+        <i class="fas fa-check-double me-2 fs-5"></i>
+        <span>Перенесено тем із КТП у журнал: <strong th:text="${param.applied[0]}">0</strong>.</span>
+        <button type="button" class="btn-close ms-auto" onclick="dismissFloatingAlert(this.closest('.alert-modern'))" aria-label="Закрити"></button>
+    </div>
+
+    <div th:if="${param.synced != null}" class="alert alert-modern alert-success d-flex align-items-center" role="alert">
+        <i class="fas fa-sync-alt me-2 fs-5"></i>
+        <span>Синхронізовано тем із журналу: <strong th:text="${param.synced[0]}">0</strong>.</span>
+        <button type="button" class="btn-close ms-auto" onclick="dismissFloatingAlert(this.closest('.alert-modern'))" aria-label="Закрити"></button>
+    </div>
+
+    <div th:if="${param.msg != null}" class="alert alert-modern alert-success d-flex align-items-center" role="alert">
+        <i class="fas fa-check-circle me-2 fs-5"></i>
+        <div>
+            <span th:if="${param.msg[0] == 'synced'}">Дані успішно синхронізовано із предметних журналів. Оновлено табелів: <strong th:text="${param.count != null ? param.count[0] : 0}">0</strong>.</span>
+            <span th:if="${param.msg[0] == 'saved'}">Дані табеля успішно збережено.</span>
+            <span th:if="${param.msg[0] == 'published'}">Обрані табелі опубліковано для учнів та батьків.</span>
+            <span th:if="${param.msg[0] == 'decision_saved'}">Рішення педагогічної ради збережено.</span>
+            <span th:if="${param.msg[0] != 'synced' && param.msg[0] != 'saved' && param.msg[0] != 'published' && param.msg[0] != 'decision_saved'}">Операцію успішно виконано.</span>
+        </div>
+        <button type="button" class="btn-close ms-auto" onclick="dismissFloatingAlert(this.closest('.alert-modern'))" aria-label="Закрити"></button>
+    </div>
+</div>
+
+<th:block th:fragment="scripts(extraJs)">
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script th:src="@{/js/teacher-workspace.js}"></script>
+    <script th:src="@{/js/teacher-notifications.js}"></script>
+    <script th:if="${extraJs != null}" th:src="@{${extraJs}}"></script>
+</th:block>
+
+</body>
+</html>

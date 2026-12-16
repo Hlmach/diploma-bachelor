@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<div th:fragment="content" th:if="${activeYear != null && activeTab == 'summary'}" class="surface-card">
+    <div class="surface-card-header d-flex justify-content-between align-items-center flex-wrap gap-3">
+        <div class="d-flex align-items-center gap-3">
+            <span class="d-inline-flex align-items-center justify-content-center rounded-3 bg-primary bg-opacity-10 text-primary flex-shrink-0" style="width: 40px; height: 40px;">
+                <i class="fas fa-th fs-6"></i>
+            </span>
+            <div>
+                <h5 class="fw-bold mb-0 text-dark">Зведена відомість успішності класу <span class="text-primary" th:text="${selectedGroup.name}">7-А</span></h5>
+                <div class="small text-muted">Предмети відсортовано згідно з порядком у паперовому журналі. Підсвічені клітинки вказують на відсутність підсумкової оцінки.</div>
+            </div>
+        </div>
+
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            <span class="missing-grades-pill"
+                  th:if="${overview.totalMissingGrades > 0}">
+                <i class="fas fa-exclamation-triangle"></i>
+                <span>Не виставлено оцінок: <strong th:text="${overview.totalMissingGrades}">0</strong></span>
+            </span>
+        </div>
+    </div>
+
+    <div class="p-3 px-4 pb-4">
+        <div th:if="${#lists.isEmpty(overview.studentRows)}" class="text-center py-5 bg-light border rounded-4">
+            <div class="d-inline-flex align-items-center justify-content-center rounded-circle bg-white border mb-3" style="width: 54px; height: 54px;">
+                <i class="fas fa-users-slash fa-lg text-secondary"></i>
+            </div>
+            <p class="fw-semibold text-dark mb-1">У цьому класі ще немає зарахованих учнів</p>
+            <p class="text-muted small mb-0">Зверніться до адміністратора закладу для зарахування учнів до класу.</p>
+        </div>
+
+        <div th:unless="${#lists.isEmpty(overview.studentRows)}" class="gb-matrix-dock">
+            <div class="gb-scroll-bar" id="curatorSummaryScrollBar">
+                <div class="small text-muted d-flex align-items-center gap-2">
+                    <i class="fas fa-arrows-alt-h text-primary"></i>
+                    <span>Гортайте таблицю горизонтально для перегляду всіх предметів (<strong th:text="${#lists.size(overview.subjectColumns)}">0</strong> предметів)</span>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <button type="button" id="curatorScrollLeftBtn" class="btn btn-sm btn-light border rounded-pill px-3 fw-semibold" onclick="scrollCuratorMatrixBy(-320)" title="Прокрутити вліво">
+                        <i class="fas fa-chevron-left me-1"></i> Вліво
+                    </button>
+                    <button type="button" id="curatorScrollRightBtn" class="btn btn-sm btn-light border rounded-pill px-3 fw-semibold" onclick="scrollCuratorMatrixBy(320)" title="Прокрутити вправо">
+                        Вправо <i class="fas fa-chevron-right ms-1"></i>
+                    </button>
+                </div>
+            </div>
+
+            <div class="gb-matrix-wrapper" id="curatorSummaryWrapper" onscroll="updateCuratorScrollState()">
+                <table class="table gb-table" id="curatorSummaryTable">
+                    <thead>
+                        <tr>
+                            <th class="gb-sticky-num">№</th>
+                            <th class="gb-sticky-name ps-3">Прізвище та ім'я учня</th>
+
+                            <th th:each="col : ${overview.subjectColumns}"
+                                class="gb-subject-col"
+                                th:title="${col.subjectName + (col.teacherName != null ? ' — ' + col.teacherName : '')}">
+                                <a th:if="${col.enrollmentId != null}"
+                                   th:href="@{/teacher/curator/gradebooks(groupId=${selectedGroup.id}, enrollmentId=${col.enrollmentId})}"
+                                   class="text-decoration-none text-dark d-block">
+                                    <div class="subject-title text-primary" th:text="${col.subjectName}">Предмет</div>
+                                    <div class="subject-teacher-pill" th:text="${col.teacherName != null ? col.teacherName : 'Не призначено'}">Вчитель</div>
+                                </a>
+                                <div th:unless="${col.enrollmentId != null}">
+                                    <div class="subject-title" th:text="${col.subjectName}">Предмет</div>
+                                    <div class="subject-teacher-pill" th:text="${col.teacherName != null ? col.teacherName : 'Не призначено'}">Вчитель</div>
+                                </div>
+                            </th>
+
+                            <th class="gb-sticky-avg" title="Середній бал за всіма виставленими предметами">Сер. бал</th>
+                        </tr>
+                    </thead>
+                    <tbody id="curatorSummaryBody">
+                        <tr th:each="row, iter : ${overview.studentRows}">
+                            <td class="gb-sticky-num js-summary-index tabular-nums" th:text="${iter.count}">1</td>
+                            <td class="gb-sticky-name ps-3">
+                                <div class="fw-semibold text-dark text-truncate js-summary-student-name"
+                                     th:text="${row.studentName}"
+                                     th:title="${row.studentName}">Іванов Іван</div>
+                                <div class="d-flex align-items-center gap-2 mt-0.5">
+                                    <span th:if="${row.individualStudy}" class="badge bg-info bg-opacity-10 text-info border border-info border-opacity-25" style="font-size: 0.62rem;">Індив.</span>
+                                    <span th:if="${row.reportCardStatus == 'PUBLISHED'}" class="text-success" style="font-size: 0.68rem;">
+                                        <i class="fas fa-check-circle me-0.5"></i>Опубліковано
+                                    </span>
+                                    <span th:if="${row.reportCardStatus == 'DRAFT'}" class="text-muted" style="font-size: 0.68rem;">
+                                        Чернетка
+                                    </span>
+                                </div>
+                            </td>
+
+                            <td th:each="col : ${overview.subjectColumns}"
+                                th:with="grade=${row.gradesBySubject.get(col.subjectId)},
+                                         enrolled=${row.enrolledSubjectIds.contains(col.subjectId)}"
+                                class="gb-subject-col tabular-nums"
+                                th:classappend="${!enrolled ? 'cell-not-enrolled' : (grade == null ? 'cell-missing' : '')}">
+                                <span th:if="${!enrolled}">—</span>
+                                <span th:if="${enrolled && grade != null}"
+                                      class="gb-grade-value js-curator-grade"
+                                      th:text="${grade}">10</span>
+                                <span th:if="${enrolled && grade == null}"
+                                      class="text-warning fw-bold small"
+                                      title="Оцінку ще не виставлено у журналі">?</span>
+                            </td>
+
+                            <td class="gb-sticky-avg fw-bold text-primary tabular-nums"
+                                th:text="${row.averageScore != null ? #numbers.formatDecimal(row.averageScore, 1, 1) : '—'}">
+                                10.5
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+</body>
+</html>

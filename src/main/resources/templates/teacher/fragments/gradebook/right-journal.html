@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<div th:fragment="content" class="col-12" id="rightPageSection" th:if="${!#lists.isEmpty(journalSessions)}">
+    <div class="surface-card overflow-hidden">
+        <div class="surface-card-header d-flex justify-content-between align-items-center flex-wrap gap-3">
+            <div class="d-flex align-items-center gap-3">
+                <span class="d-inline-flex align-items-center justify-content-center rounded-3 bg-success bg-opacity-10 text-success flex-shrink-0" style="width: 40px; height: 40px;">
+                    <i class="fas fa-list-alt fs-6"></i>
+                </span>
+                <div>
+                    <h5 class="fw-bold mb-0 text-dark">Права сторінка журналу — Зміст занять, статус проведення та домашні завдання</h5>
+                    <div class="small text-muted">Натисніть на будь-яке поле для редагування — зміни зберігаються автоматично</div>
+                </div>
+            </div>
+            <a href="#gradebookMatrixTable" class="btn btn-sm btn-light border rounded-pill px-3 fw-semibold text-secondary">
+                <i class="fas fa-arrow-up me-1"></i> До таблиці оцінок
+            </a>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table right-journal-table mb-0">
+                <thead>
+                    <tr>
+                        <th class="ps-4" style="width: 44px;">№</th>
+                        <th style="width: 146px;">Дата</th>
+                        <th style="width: 158px;">Статус</th>
+                        <th style="width: 180px;">Вид заняття</th>
+                        <th>Тема уроку (зміст навчального матеріалу)</th>
+                        <th style="width: 24%;">Домашнє завдання</th>
+                        <th class="rj-sticky-actions pe-3">Дії</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="col, iter : ${journalSessions}"
+                        th:with="canEdit=${editableSessionIds.contains(col.id)},
+                                 colIso=${#temporals.format(col.lessonDate, 'yyyy-MM-dd')},
+                                 isToday=${colIso == todayIso}"
+                        th:data-session-id="${col.id}"
+                        th:data-iso-date="${colIso}"
+                        th:classappend="${(col.isPlanned ? 'gb-planned-row' : '') + (isToday ? ' gb-today-row' : '')}">
+                        <td class="ps-4 fw-bold text-muted tabular-nums" th:text="${iter.index + 1}">1</td>
+                        <td>
+                            <div class="d-flex flex-column align-items-start gap-1">
+                                <input type="date"
+                                       class="form-control form-control-sm rj-date-input tabular-nums"
+                                       th:value="${colIso}"
+                                       th:disabled="${!canEdit}"
+                                       th:data-session-id="${col.id}"
+                                       onchange="updateSessionField(this, 'lessonDate', this.value)">
+                                <span class="gb-today-badge js-row-today-wrap" th:classappend="${isToday ? '' : 'd-none'}">Сьогодні</span>
+                            </div>
+                        </td>
+                        <td>
+                            <select class="form-select form-select-sm rj-status-select js-session-status-select"
+                                    th:classappend="${col.isPlanned ? 'status-select-planned' : 'status-select-conducted'}"
+                                    th:disabled="${!canEdit}"
+                                    th:data-session-id="${col.id}"
+                                    onchange="updateSessionField(this, 'status', this.value)">
+                                <option value="CONDUCTED" th:selected="${!col.isPlanned}">Проведено</option>
+                                <option value="PLANNED" th:selected="${col.isPlanned}">Заплановано</option>
+                            </select>
+                        </td>
+                        <td>
+                            <select class="form-select form-select-sm rj-type-select"
+                                    th:disabled="${!canEdit}"
+                                    th:data-session-id="${col.id}"
+                                    onchange="updateSessionField(this, 'lessonType', this.value)">
+                                <option th:each="lType : ${ltList}"
+                                        th:value="${lType.code}"
+                                        th:text="${lType.name}"
+                                        th:selected="${lType.code == col.lessonType}"></option>
+                            </select>
+                        </td>
+                        <td>
+                            <textarea rows="1"
+                                      class="rj-text-area js-auto-resize"
+                                      placeholder="Введіть тему уроку..."
+                                      th:text="${col.topic}"
+                                      th:readonly="${!canEdit}"
+                                      th:data-session-id="${col.id}"
+                                      oninput="autoResizeTextarea(this)"
+                                      onchange="updateSessionField(this, 'topic', this.value)"></textarea>
+                        </td>
+                        <td>
+                            <textarea rows="1"
+                                      class="rj-text-area js-auto-resize"
+                                      placeholder="Домашнє завдання..."
+                                      th:text="${col.homework}"
+                                      th:readonly="${!canEdit}"
+                                      th:data-session-id="${col.id}"
+                                      oninput="autoResizeTextarea(this)"
+                                      onchange="updateSessionField(this, 'homework', this.value)"></textarea>
+                        </td>
+                        <td class="rj-sticky-actions pe-3">
+                            <button th:if="${canEdit}"
+                                    type="button"
+                                    class="btn btn-sm btn-outline-danger rounded-3 d-inline-flex align-items-center justify-content-center"
+                                    style="width: 34px; height: 34px;"
+                                    th:data-session-id="${col.id}"
+                                    th:data-session-date="${#temporals.format(col.lessonDate, 'dd.MM.yyyy')}"
+                                    th:data-session-topic="${col.topic}"
+                                    onclick="openDeleteColumnModal(this)"
+                                    title="Видалити колонку">
+                                <i class="fas fa-trash-alt fa-xs"></i>
+                            </button>
+                            <span th:unless="${canEdit}" class="text-muted small"><i class="fas fa-lock"></i></span>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+</body>
+</html>

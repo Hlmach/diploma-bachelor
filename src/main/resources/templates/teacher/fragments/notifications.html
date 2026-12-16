@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<div th:fragment="bell" class="dropdown tw-notif-wrapper" id="twNotifWrapper">
+    <button type="button"
+            class="btn btn-light border rounded-3 position-relative d-inline-flex align-items-center justify-content-center tw-notif-trigger"
+            id="twNotifDropdownBtn"
+            data-bs-toggle="dropdown"
+            data-bs-auto-close="outside"
+            aria-expanded="false"
+            title="Сповіщення про розклад та заміни">
+        <i class="fas fa-bell"></i>
+        <span class="tw-notif-badge d-none tabular-nums" id="twNotifBadge">0</span>
+    </button>
+
+    <div class="dropdown-menu dropdown-menu-end tw-notif-dropdown p-0 shadow-lg border"
+         aria-labelledby="twNotifDropdownBtn">
+        <div class="tw-notif-header">
+            <div class="d-flex align-items-center gap-2">
+                <span class="fw-bold text-dark" style="font-size: 0.92rem;">Сповіщення</span>
+                <span class="badge rounded-pill bg-primary bg-opacity-10 text-primary fw-bold tabular-nums d-none"
+                      id="twNotifHeaderCount">0</span>
+            </div>
+            <button type="button"
+                    class="btn btn-link btn-sm text-decoration-none p-0 fw-semibold d-none"
+                    id="twNotifMarkAllBtn">
+                Прочитати всі
+            </button>
+        </div>
+
+        <div class="tw-notif-tabs" role="tablist">
+            <button type="button" class="tw-notif-tab active" data-notif-filter="all">Усі</button>
+            <button type="button" class="tw-notif-tab" data-notif-filter="unread">Непрочитані</button>
+        </div>
+
+        <div class="tw-notif-list" id="twNotifList">
+            <div class="tw-notif-empty" id="twNotifLoading">
+                <div class="spinner-border spinner-border-sm text-primary mb-2" role="status"></div>
+                <div class="small text-muted">Завантаження сповіщень...</div>
+            </div>
+        </div>
+
+        <div class="tw-notif-footer">
+            <a th:href="@{/teacher/schedule}" class="small fw-semibold text-decoration-none text-primary">
+                Перейти до мого розкладу <i class="fas fa-arrow-right ms-1"></i>
+            </a>
+        </div>
+    </div>
+</div>
+
+</body>
+</html>

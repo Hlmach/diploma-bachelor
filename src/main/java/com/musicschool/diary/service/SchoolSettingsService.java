@@ -252,11 +252,11 @@ public class SchoolSettingsService {
                 school.setLessonLabel("Заняття / Тренування");
                 school.setDefaultTeachingFormat("INDIVIDUAL");
 
-                lessonTypes.add(new SchoolLessonType(school, "PRACTICAL", "Спеціальність / Тренування", "Практ.", "primary", "fa-palette", 1.0, false, 1));
-                lessonTypes.add(new SchoolLessonType(school, "THEORY", "Теоретичне заняття", "Теорія", "info", "fa-book", 1.0, false, 2));
-                lessonTypes.add(new SchoolLessonType(school, "SHOWCASE", "Академконцерт / Змагання", "Виступ", "warning", "fa-trophy", 1.5, true, 3));
-                lessonTypes.add(new SchoolLessonType(school, "EXAM", "Іспит / Контрольний норматив", "Іспит", "danger", "fa-medal", 2.0, true, 4));
-                lessonTypes.add(new SchoolLessonType(school, "SEMESTER", "Семестрова оцінка", "Семестр.", "success", "fa-award", 2.0, true, 5));
+                lessonTypes.add(new SchoolLessonType(school, "PRACTICAL", "Спеціальність / Тренування", "Практ.", "primary", "fa-palette", 1.0, false, 1, true));
+                lessonTypes.add(new SchoolLessonType(school, "THEORY", "Теоретичне заняття", "Теорія", "info", "fa-book", 1.0, false, 2, true));
+                lessonTypes.add(new SchoolLessonType(school, "SHOWCASE", "Академконцерт / Змагання", "Виступ", "warning", "fa-trophy", 1.5, true, 3, true));
+                lessonTypes.add(new SchoolLessonType(school, "EXAM", "Іспит / Контрольний норматив", "Іспит", "danger", "fa-medal", 2.0, true, 4, true));
+                lessonTypes.add(new SchoolLessonType(school, "SEMESTER", "Семестрова оцінка", "Семестр.", "success", "fa-award", 2.0, true, 5, true));
 
                 groupTypes.add(new SchoolGroupType(school, "CLASS", "Навчальна група / Клас", "primary", "fa-users", 1));
                 groupTypes.add(new SchoolGroupType(school, "ENSEMBLE", "Ансамбль / Хор / Команда", "info", "fa-trophy", 2));
@@ -268,12 +268,12 @@ public class SchoolSettingsService {
                 school.setLessonLabel("Урок / Заняття");
                 school.setDefaultTeachingFormat("GROUP");
 
-                lessonTypes.add(new SchoolLessonType(school, "LESSON", "Загальноосвітній урок", "Урок", "primary", "fa-book-open", 1.0, false, 1));
-                lessonTypes.add(new SchoolLessonType(school, "DRILL_PRACTICE", "Практичне / Польове заняття", "Практ.", "info", "fa-compass", 1.2, false, 2));
-                lessonTypes.add(new SchoolLessonType(school, "NORM", "Фізичний / Вогневий норматив", "Норматив", "warning", "fa-stopwatch", 1.5, false, 3));
-                lessonTypes.add(new SchoolLessonType(school, "TEST", "Контрольна робота / Залік", "Залік", "danger", "fa-file-shield", 1.5, false, 4));
-                lessonTypes.add(new SchoolLessonType(school, "THEMATIC", "Тематична оцінка", "Темат.", "secondary", "fa-layer-group", 2.0, true, 5));
-                lessonTypes.add(new SchoolLessonType(school, "SEMESTER", "Семестрова оцінка", "Семестр.", "success", "fa-award", 2.0, true, 6));
+                lessonTypes.add(new SchoolLessonType(school, "LESSON", "Загальноосвітній урок", "Урок", "primary", "fa-book-open", 1.0, false, 1, true));
+                lessonTypes.add(new SchoolLessonType(school, "DRILL_PRACTICE", "Практичне / Польове заняття", "Практ.", "info", "fa-compass", 1.2, false, 2, true));
+                lessonTypes.add(new SchoolLessonType(school, "NORM", "Фізичний / Вогневий норматив", "Норматив", "warning", "fa-stopwatch", 1.5, false, 3, true));
+                lessonTypes.add(new SchoolLessonType(school, "TEST", "Контрольна робота / Залік", "Залік", "danger", "fa-file-shield", 1.5, false, 4, true));
+                lessonTypes.add(new SchoolLessonType(school, "THEMATIC", "Тематична оцінка", "Темат.", "secondary", "fa-layer-group", 2.0, true, 5, true));
+                lessonTypes.add(new SchoolLessonType(school, "SEMESTER", "Семестрова оцінка", "Семестр.", "success", "fa-award", 2.0, true, 6, true));
 
                 groupTypes.add(new SchoolGroupType(school, "PLATOON", "Взвод (навчальний клас)", "primary", "fa-shield-halved", 1));
                 groupTypes.add(new SchoolGroupType(school, "SQUAD", "Відділення / Підгрупа", "info", "fa-users", 2));
@@ -285,12 +285,12 @@ public class SchoolSettingsService {
                 school.setLessonLabel("Урок / Семінар");
                 school.setDefaultTeachingFormat("GROUP");
 
-                lessonTypes.add(new SchoolLessonType(school, "LESSON", "Профільний урок / Лекція", "Урок", "primary", "fa-book-open", 1.0, false, 1));
-                lessonTypes.add(new SchoolLessonType(school, "LAB", "Лабораторний практикум", "Лаб.", "info", "fa-microscope", 1.2, false, 2));
-                lessonTypes.add(new SchoolLessonType(school, "SEMINAR", "Науковий семінар / Колоквіум", "Семінар", "secondary", "fa-comments", 1.3, false, 3));
-                lessonTypes.add(new SchoolLessonType(school, "RESEARCH", "Захист дослідження / МАН", "Дослідж.", "warning", "fa-flask-vial", 2.0, true, 4));
-                lessonTypes.add(new SchoolLessonType(school, "TEST", "Контрольна / Олімпіадний тур", "Контр.", "danger", "fa-file-pen", 1.5, false, 5));
-                lessonTypes.add(new SchoolLessonType(school, "SEMESTER", "Семестрова оцінка", "Семестр.", "success", "fa-award", 2.0, true, 6));
+                lessonTypes.add(new SchoolLessonType(school, "LESSON", "Профільний урок / Лекція", "Урок", "primary", "fa-book-open", 1.0, false, 1, true));
+                lessonTypes.add(new SchoolLessonType(school, "LAB", "Лабораторний практикум", "Лаб.", "info", "fa-microscope", 1.2, false, 2, true));
+                lessonTypes.add(new SchoolLessonType(school, "SEMINAR", "Науковий семінар / Колоквіум", "Семінар", "secondary", "fa-comments", 1.3, false, 3, true));
+                lessonTypes.add(new SchoolLessonType(school, "RESEARCH", "Захист дослідження / МАН", "Дослідж.", "warning", "fa-flask-vial", 2.0, true, 4, true));
+                lessonTypes.add(new SchoolLessonType(school, "TEST", "Контрольна / Олімпіадний тур", "Контр.", "danger", "fa-file-pen", 1.5, false, 5, true));
+                lessonTypes.add(new SchoolLessonType(school, "SEMESTER", "Семестрова оцінка", "Семестр.", "success", "fa-award", 2.0, true, 6, true));
 
                 groupTypes.add(new SchoolGroupType(school, "CLASS", "Профільний клас", "primary", "fa-atom", 1));
                 groupTypes.add(new SchoolGroupType(school, "SUBGROUP", "Лабораторна підгрупа", "info", "fa-user-friends", 2));
@@ -302,12 +302,12 @@ public class SchoolSettingsService {
                 school.setLessonLabel("Урок / Семінар");
                 school.setDefaultTeachingFormat("GROUP");
 
-                lessonTypes.add(new SchoolLessonType(school, "LESSON", "Поточний урок", "Урок", "primary", "fa-book-open", 1.0, false, 1));
-                lessonTypes.add(new SchoolLessonType(school, "SEMINAR", "Семінар / Дискусійний клуб", "Семінар", "info", "fa-landmark", 1.2, false, 2));
-                lessonTypes.add(new SchoolLessonType(school, "ESSAY", "Есе / Аналітична робота", "Есе", "warning", "fa-feather-pointed", 1.5, false, 3));
-                lessonTypes.add(new SchoolLessonType(school, "PROJECT", "Культурологічний проєкт", "Проєкт", "secondary", "fa-masks-theater", 1.8, true, 4));
-                lessonTypes.add(new SchoolLessonType(school, "TEST", "Контрольна робота", "Контр.", "danger", "fa-file-pen", 1.5, false, 5));
-                lessonTypes.add(new SchoolLessonType(school, "SEMESTER", "Семестрова оцінка", "Семестр.", "success", "fa-award", 2.0, true, 6));
+                lessonTypes.add(new SchoolLessonType(school, "LESSON", "Поточний урок", "Урок", "primary", "fa-book-open", 1.0, false, 1, true));
+                lessonTypes.add(new SchoolLessonType(school, "SEMINAR", "Семінар / Дискусійний клуб", "Семінар", "info", "fa-landmark", 1.2, false, 2, true));
+                lessonTypes.add(new SchoolLessonType(school, "ESSAY", "Есе / Аналітична робота", "Есе", "warning", "fa-feather-pointed", 1.5, false, 3, true));
+                lessonTypes.add(new SchoolLessonType(school, "PROJECT", "Культурологічний проєкт", "Проєкт", "secondary", "fa-masks-theater", 1.8, true, 4, true));
+                lessonTypes.add(new SchoolLessonType(school, "TEST", "Контрольна робота", "Контр.", "danger", "fa-file-pen", 1.5, false, 5, true));
+                lessonTypes.add(new SchoolLessonType(school, "SEMESTER", "Семестрова оцінка", "Семестр.", "success", "fa-award", 2.0, true, 6, true));
 
                 groupTypes.add(new SchoolGroupType(school, "CLASS", "Навчальний клас", "primary", "fa-landmark", 1));
                 groupTypes.add(new SchoolGroupType(school, "SUBGROUP", "Мовна / Профільна підгрупа", "info", "fa-language", 2));
@@ -319,11 +319,11 @@ public class SchoolSettingsService {
                 school.setLessonLabel("Урок");
                 school.setDefaultTeachingFormat("GROUP");
 
-                lessonTypes.add(new SchoolLessonType(school, "LESSON", "Поточний урок", "Урок", "primary", "fa-book-open", 1.0, false, 1));
-                lessonTypes.add(new SchoolLessonType(school, "LAB", "Лабораторна / Практична", "Лаб./Пр.", "info", "fa-flask", 1.0, false, 2));
-                lessonTypes.add(new SchoolLessonType(school, "TEST", "Контрольна / Самостійна", "Контр.", "danger", "fa-file-pen", 1.5, false, 3));
-                lessonTypes.add(new SchoolLessonType(school, "THEMATIC", "Тематична оцінка", "Темат.", "warning", "fa-layer-group", 2.0, true, 4));
-                lessonTypes.add(new SchoolLessonType(school, "SEMESTER", "Семестрова оцінка", "Семестр.", "success", "fa-award", 2.0, true, 5));
+                lessonTypes.add(new SchoolLessonType(school, "LESSON", "Поточний урок", "Урок", "primary", "fa-book-open", 1.0, false, 1, true));
+                lessonTypes.add(new SchoolLessonType(school, "LAB", "Лабораторна / Практична", "Лаб./Пр.", "info", "fa-flask", 1.0, false, 2, true));
+                lessonTypes.add(new SchoolLessonType(school, "TEST", "Контрольна / Самостійна", "Контр.", "danger", "fa-file-pen", 1.5, false, 3, true));
+                lessonTypes.add(new SchoolLessonType(school, "THEMATIC", "Тематична оцінка", "Темат.", "warning", "fa-layer-group", 2.0, true, 4, true));
+                lessonTypes.add(new SchoolLessonType(school, "SEMESTER", "Семестрова оцінка", "Семестр.", "success", "fa-award", 2.0, true, 5, true));
 
                 groupTypes.add(new SchoolGroupType(school, "CLASS", "Навчальний клас", "primary", "fa-school", 1));
                 groupTypes.add(new SchoolGroupType(school, "SUBGROUP", "Підгрупа", "info", "fa-user-friends", 2));

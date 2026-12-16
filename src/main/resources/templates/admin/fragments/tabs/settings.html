@@ -466,7 +466,7 @@
                 <div class="p-4 pb-3 border-bottom bg-white d-flex justify-content-between align-items-center">
                     <div>
                         <h5 class="fw-bold mb-0"><i class="fas fa-tags me-2 text-primary"></i>Види занять та колонок журналу</h5>
-                        <small class="text-muted">Вагові коефіцієнти та підсумкові колонки</small>
+                        <small class="text-muted">Вагові коефіцієнти, правила підключення та підсумкові колонки</small>
                     </div>
                     <button type="button" class="btn btn-sm btn-primary rounded-pill px-3 shadow-sm" onclick="openNewLessonTypeModal()">
                         <i class="fas fa-plus me-1"></i> Додати
@@ -479,6 +479,7 @@
                                 <th class="ps-4">Назва</th>
                                 <th>Позначка</th>
                                 <th class="text-center">Вага</th>
+                                <th class="text-center">У журналах</th>
                                 <th class="text-center">Підсумк.</th>
                                 <th class="text-center">Статус</th>
                                 <th class="text-end pe-4">Дії</th>
@@ -496,6 +497,10 @@
                                 <td class="fw-semibold text-muted small" th:text="${lessonTypeItem.shortName}">УР</td>
                                 <td class="text-center tabular-nums fw-bold" th:text="${lessonTypeItem.weight}">1.0</td>
                                 <td class="text-center">
+                                    <span th:if="${lessonTypeItem.isDefault == true}" class="badge bg-primary bg-opacity-10 text-primary border border-primary rounded-pill">За замовчуванням</span>
+                                    <span th:unless="${lessonTypeItem.isDefault == true}" class="badge bg-light text-muted border rounded-pill">На вибір вчителя</span>
+                                </td>
+                                <td class="text-center">
                                     <i th:if="${lessonTypeItem.isSummary == true}" class="fas fa-check-circle text-success"></i>
                                     <span th:unless="${lessonTypeItem.isSummary == true}" class="text-muted">—</span>
                                 </td>
@@ -504,22 +509,36 @@
                                     <span th:unless="${lessonTypeItem.isActive == true}" class="badge bg-secondary rounded-pill">Вимкн.</span>
                                 </td>
                                 <td class="text-end pe-4">
-                                    <button type="button" class="btn btn-sm btn-outline-primary rounded-circle shadow-sm btn-edit"
-                                            th:data-id="${lessonTypeItem.id}"
-                                            th:data-name="${lessonTypeItem.name}"
-                                            th:data-short-name="${lessonTypeItem.shortName}"
-                                            th:data-color="${lessonTypeItem.badgeColor}"
-                                            th:data-icon="${lessonTypeItem.iconClass}"
-                                            th:data-weight="${lessonTypeItem.weight}"
-                                            th:data-summary="${lessonTypeItem.isSummary}"
-                                            th:data-active="${lessonTypeItem.isActive}"
-                                            onclick="editLessonType(this)">
-                                        <i class="fas fa-pen fa-sm"></i>
-                                    </button>
+                                    <div class="d-inline-flex gap-1">
+                                        <button type="button" class="btn btn-sm btn-outline-primary rounded-circle shadow-sm btn-edit"
+                                                title="Редагувати"
+                                                th:data-id="${lessonTypeItem.id}"
+                                                th:data-name="${lessonTypeItem.name}"
+                                                th:data-short-name="${lessonTypeItem.shortName}"
+                                                th:data-color="${lessonTypeItem.badgeColor}"
+                                                th:data-icon="${lessonTypeItem.iconClass}"
+                                                th:data-weight="${lessonTypeItem.weight}"
+                                                th:data-summary="${lessonTypeItem.isSummary}"
+                                                th:data-default="${lessonTypeItem.isDefault}"
+                                                th:data-active="${lessonTypeItem.isActive}"
+                                                onclick="editLessonType(this)">
+                                            <i class="fas fa-pen fa-sm"></i>
+                                        </button>
+                                        <form th:if="${lessonTypeItem.isSummary != true}"
+                                              th:action="@{/admin/settings/lesson-type/delete}"
+                                              method="post"
+                                              class="d-inline"
+                                              onsubmit="return confirm('Видалити цей вид заняття з довідника закладу?');">
+                                            <input type="hidden" name="id" th:value="${lessonTypeItem.id}">
+                                            <button type="submit" class="btn btn-sm btn-outline-danger rounded-circle shadow-sm" title="Видалити">
+                                                <i class="fas fa-trash fa-sm"></i>
+                                            </button>
+                                        </form>
+                                    </div>
                                 </td>
                             </tr>
                             <tr th:if="${ltList == null or #lists.isEmpty(ltList)}">
-                                <td colspan="6" class="text-center py-4 text-muted">Довідник видів занять порожній</td>
+                                <td colspan="7" class="text-center py-4 text-muted">Довідник видів занять порожній</td>
                             </tr>
                         </tbody>
                     </table>
@@ -708,13 +727,19 @@
                         </div>
 
                         <div class="form-check form-switch mb-2">
-                            <input class="form-check-input" type="checkbox" id="ltSummary" name="isSummary" value="true">
+                            <input class="form-check-input" type="checkbox" id="ltSummary" name="isSummary" value="true" onchange="syncLessonTypeSwitchState()">
                             <label class="form-check-label ms-2" for="ltSummary">Підсумкова колонка (семестрова / тематична)</label>
+                        </div>
+
+                        <div class="form-check form-switch mb-2">
+                            <input class="form-check-input" type="checkbox" id="ltDefault" name="isDefault" value="true" checked>
+                            <label class="form-check-label ms-2" for="ltDefault">Підключати за замовчуванням у журнали вчителів</label>
+                            <div class="form-text small ms-2">Якщо вимкнено — вчитель зможе додати цей вид вручну в налаштуваннях свого журналу</div>
                         </div>
 
                         <div class="form-check form-switch mb-4">
                             <input class="form-check-input" type="checkbox" id="ltActive" name="isActive" value="true" checked>
-                            <label class="form-check-label ms-2" for="ltActive">Активний у журналі вчителя</label>
+                            <label class="form-check-label ms-2" for="ltActive">Активний у довіднику закладу</label>
                         </div>
 
                         <button type="submit" class="btn btn-primary w-100 rounded-pill py-3 fw-bold shadow-sm">Зберегти</button>
@@ -909,6 +934,21 @@
             showBootstrapModal('bellModal');
         }
 
+        function syncLessonTypeSwitchState() {
+            const isSummary = document.getElementById('ltSummary').checked;
+            const defaultEl = document.getElementById('ltDefault');
+            const activeEl = document.getElementById('ltActive');
+            if (isSummary) {
+                defaultEl.checked = true;
+                activeEl.checked = true;
+                defaultEl.disabled = true;
+                activeEl.disabled = true;
+            } else {
+                defaultEl.disabled = false;
+                activeEl.disabled = false;
+            }
+        }
+
         function openNewLessonTypeModal() {
             document.getElementById('lessonTypeModalTitle').textContent = 'Новий вид заняття';
             document.getElementById('ltId').value = '';
@@ -918,7 +958,9 @@
             document.getElementById('ltColor').value = 'primary';
             document.getElementById('ltIcon').value = 'fa-book-open';
             document.getElementById('ltSummary').checked = false;
+            document.getElementById('ltDefault').checked = true;
             document.getElementById('ltActive').checked = true;
+            syncLessonTypeSwitchState();
             showBootstrapModal('lessonTypeModal');
         }
 
@@ -931,7 +973,9 @@
             document.getElementById('ltColor').value = btn.dataset.color || 'primary';
             document.getElementById('ltIcon').value = btn.dataset.icon || 'fa-book-open';
             document.getElementById('ltSummary').checked = (btn.dataset.summary === 'true');
+            document.getElementById('ltDefault').checked = (btn.dataset.default !== 'false');
             document.getElementById('ltActive').checked = (btn.dataset.active === 'true');
+            syncLessonTypeSwitchState();
             showBootstrapModal('lessonTypeModal');
         }
 

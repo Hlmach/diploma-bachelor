@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<th:block th:fragment="modals">
+    <div class="modal fade" id="editCardModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <form th:action="@{/teacher/curator/card/save}" method="post">
+                    <div class="modal-header border-bottom px-4 py-3">
+                        <h5 class="modal-title fw-bold">Параметри табеля: <span id="editCardStudentName" class="text-primary"></span></h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body p-4">
+                        <input type="hidden" name="reportCardId" id="editCardId">
+                        <input type="hidden" name="groupId" th:value="${selectedGroup.id}">
+                        <input type="hidden" name="periodType" th:value="${periodType}">
+
+                        <div class="row g-3 mb-3">
+                            <div class="col-6">
+                                <label class="field-label">Пропущено уроків (усього)</label>
+                                <input type="number" min="0" name="missedTotal" id="editMissedTotal" class="form-control modern-input tabular-nums" required>
+                            </div>
+                            <div class="col-6">
+                                <label class="field-label">Із них через хворобу</label>
+                                <input type="number" min="0" name="missedIllness" id="editMissedIllness" class="form-control modern-input tabular-nums" required>
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="field-label">Рішення педагогічної ради</label>
+                            <div class="position-relative js-decision-combobox">
+                                <div class="input-group decision-combobox-group">
+                                    <input type="text"
+                                           name="councilDecision"
+                                           id="editCouncilDecision"
+                                           class="form-control modern-input"
+                                           autocomplete="off"
+                                           placeholder="Оберіть зі списку або введіть власний текст...">
+                                    <button type="button"
+                                            class="btn decision-combobox-toggle js-decision-toggle"
+                                            title="Показати варіанти рішень">
+                                        <i class="fas fa-chevron-down small"></i>
+                                    </button>
+                                </div>
+                                <div class="decision-dropdown-menu js-decision-menu d-none">
+                                    <button type="button" class="decision-dropdown-item" data-value="Переведено до наступного класу">Переведено до наступного класу</button>
+                                    <button type="button" class="decision-dropdown-item" data-value="Випущено зі школи (базова середня освіта)">Випущено зі школи (базова середня освіта)</button>
+                                    <button type="button" class="decision-dropdown-item" data-value="Випущено зі школи (повна загальна середня освіта)">Випущено зі школи (повна загальна середня освіта)</button>
+                                    <button type="button" class="decision-dropdown-item" data-value="Нагороджено Похвальним листом за високі досягнення у навчанні">Нагороджено Похвальним листом за високі досягнення у навчанні</button>
+                                    <button type="button" class="decision-dropdown-item" data-value="Залишено на повторний курс навчання">Залишено на повторний курс навчання</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="row g-3">
+                            <div class="col-6">
+                                <label class="field-label">Номер протоколу</label>
+                                <input type="text" name="protocolNumber" id="editProtocolNumber" class="form-control modern-input tabular-nums" placeholder="14">
+                            </div>
+                            <div class="col-6">
+                                <label class="field-label">Дата протоколу</label>
+                                <input type="date" name="protocolDate" id="editProtocolDate" class="form-control modern-input tabular-nums">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer border-top px-4 py-3">
+                        <button type="button" class="btn btn-light border rounded-3 px-3 fw-semibold" data-bs-dismiss="modal">Скасувати</button>
+                        <button type="submit" class="btn btn-primary rounded-3 px-4 fw-semibold">Зберегти</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="bulkDecisionModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <form id="bulkDecisionForm" th:action="@{/teacher/curator/bulk-decision}" method="post" onsubmit="return submitBulkDecision(this);">
+                    <div class="modal-header border-bottom px-4 py-3">
+                        <h5 class="modal-title fw-bold">Масове рішення педагогічної ради</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body p-4">
+                        <input type="hidden" name="groupId" th:value="${selectedGroup.id}">
+                        <input type="hidden" name="periodType" th:value="${periodType}">
+
+                        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+                            <p class="small text-muted mb-0">Рішення буде застосовано до учнів, позначених у таблиці.</p>
+                            <span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 rounded-pill px-3 py-1.5 tabular-nums">
+                                Обрано: <strong id="bulkSelectedCountBadge">0</strong>
+                            </span>
+                        </div>
+
+                        <div id="bulkDecisionWarning" class="alert alert-modern alert-warning py-2 px-3 small d-none align-items-center mb-3">
+                            <i class="fas fa-exclamation-circle me-2"></i>
+                            <span>Спочатку позначте прапорцями потрібних учнів у таблиці табелів.</span>
+                        </div>
+
+                        <div id="bulkDecisionHiddenInputs"></div>
+
+                        <div class="mb-3">
+                            <label class="field-label">Текст рішення педради</label>
+                            <div class="position-relative js-decision-combobox">
+                                <div class="input-group decision-combobox-group">
+                                    <input type="text"
+                                           name="councilDecision"
+                                           id="bulkCouncilDecisionInput"
+                                           class="form-control modern-input"
+                                           autocomplete="off"
+                                           required
+                                           placeholder="Оберіть зі списку або введіть власний текст...">
+                                    <button type="button"
+                                            class="btn decision-combobox-toggle js-decision-toggle"
+                                            title="Показати варіанти рішень">
+                                        <i class="fas fa-chevron-down small"></i>
+                                    </button>
+                                </div>
+                                <div class="decision-dropdown-menu js-decision-menu d-none">
+                                    <button type="button" class="decision-dropdown-item" data-value="Переведено до наступного класу">Переведено до наступного класу</button>
+                                    <button type="button" class="decision-dropdown-item" data-value="Випущено зі школи (базова середня освіта)">Випущено зі школи (базова середня освіта)</button>
+                                    <button type="button" class="decision-dropdown-item" data-value="Випущено зі школи (повна загальна середня освіта)">Випущено зі школи (повна загальна середня освіта)</button>
+                                    <button type="button" class="decision-dropdown-item" data-value="Нагороджено Похвальним листом за високі досягнення у навчанні">Нагороджено Похвальним листом за високі досягнення у навчанні</button>
+                                    <button type="button" class="decision-dropdown-item" data-value="Залишено на повторний курс навчання">Залишено на повторний курс навчання</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="row g-3">
+                            <div class="col-6">
+                                <label class="field-label">Номер протоколу</label>
+                                <input type="text" name="protocolNumber" class="form-control modern-input tabular-nums" placeholder="14">
+                            </div>
+                            <div class="col-6">
+                                <label class="field-label">Дата протоколу</label>
+                                <input type="date" name="protocolDate" class="form-control modern-input tabular-nums">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer border-top px-4 py-3">
+                        <button type="button" class="btn btn-light border rounded-3 px-3 fw-semibold" data-bs-dismiss="modal">Скасувати</button>
+                        <button type="submit" class="btn btn-primary rounded-3 px-4 fw-semibold">Застосувати до обраних</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="publishAllConfirmModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-body p-4 p-md-5 text-center">
+                    <div class="mb-3">
+                        <div class="d-inline-flex align-items-center justify-content-center rounded-circle bg-success bg-opacity-10 text-success" style="width: 64px; height: 64px;">
+                            <i class="fas fa-check-double fa-2x"></i>
+                        </div>
+                    </div>
+                    <h5 class="fw-bold text-dark mb-2">Опублікувати табелі для всіх учнів класу?</h5>
+                    <p class="text-muted small mb-4">
+                        Після публікації табелі класу <strong class="text-dark" th:text="${selectedGroup != null ? selectedGroup.name : ''}">7-А</strong>
+                        стануть доступними для перегляду в кабінетах учнів та батьків.
+                    </p>
+                    <div class="d-flex justify-content-center gap-2">
+                        <button type="button" class="btn btn-light border rounded-pill px-4 fw-semibold" data-bs-dismiss="modal">Скасувати</button>
+                        <button type="button" class="btn btn-success rounded-pill px-4 fw-semibold" onclick="document.getElementById('publishAllCardsForm').submit();">
+                            Так, опублікувати всі
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</th:block>
+</body>
+</html>

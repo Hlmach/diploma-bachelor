@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="uk">
+<head th:replace="~{teacher/fragments/common :: head('Кабінет Вчителя — Види уроків та вагові коефіцієнти', '/css/teacher-lesson-types.css')}"></head>
+<body class="teacher-workspace-body">
+
+<div class="tw-shell">
+    <th:block th:replace="~{teacher/fragments/sidebar :: sidebar('lesson-types', ${selectedEnrollmentId})}"></th:block>
+
+    <div class="tw-main">
+        <th:block th:replace="~{teacher/fragments/common :: topbar(
+            'Види уроків та вагові коефіцієнти',
+            ${selectedEnrollment != null ? (selectedEnrollment.groupEnrollment ? selectedEnrollment.studyGroup.name + ' — ' + selectedEnrollment.subject.name : selectedEnrollment.student.fullName + ' — ' + selectedEnrollment.subject.name) : null},
+            ~{::topActions}
+        )}"></th:block>
+
+        <th:block th:remove="all">
+            <div th:fragment="topActions" class="d-flex align-items-center gap-2 flex-wrap">
+                <a th:href="@{/teacher/gradebook(enrollmentId=${selectedEnrollmentId})}"
+                   class="btn btn-primary rounded-3 px-3 fw-semibold btn-sm d-inline-flex align-items-center gap-2 shadow-sm tw-topbar-btn">
+                    <i class="fas fa-table"></i>
+                    <span>Журнал</span>
+                </a>
+                <a th:href="@{/teacher/dashboard(enrollmentId=${selectedEnrollmentId})}"
+                   class="btn btn-light border rounded-3 px-3 fw-semibold btn-sm d-inline-flex align-items-center gap-2 tw-topbar-btn">
+                    <i class="fas fa-list-ul text-primary"></i>
+                    <span class="d-none d-sm-inline">Облік занять</span>
+                </a>
+            </div>
+        </th:block>
+
+        <main class="tw-content">
+
+            <div class="tw-alert-overlay" id="twAlertOverlay">
+                <div th:if="${param.saved != null && param.saved[0] == 'lesson_types'}"
+                     class="alert alert-modern alert-success d-flex align-items-center" role="alert">
+                    <i class="fas fa-check-circle me-2 fs-5"></i>
+                    <span>Індивідуальні види уроків та вагові коефіцієнти журналу успішно збережено.</span>
+                    <button type="button" class="btn-close ms-auto" onclick="dismissFloatingAlert(this.closest('.alert-modern'))" aria-label="Закрити"></button>
+                </div>
+
+                <div th:if="${param.saved != null && param.saved[0] == 'lesson_types_reset'}"
+                     class="alert alert-modern alert-info d-flex align-items-center" role="alert">
+                    <i class="fas fa-undo-alt me-2 fs-5"></i>
+                    <span>Налаштування журналу скинуто до стандартних параметрів закладу.</span>
+                    <button type="button" class="btn-close ms-auto" onclick="dismissFloatingAlert(this.closest('.alert-modern'))" aria-label="Закрити"></button>
+                </div>
+
+                <div th:if="${param.error != null && param.error[0] == 'lesson_types_invalid'}"
+                     class="alert alert-modern alert-danger d-flex align-items-center" role="alert">
+                    <i class="fas fa-exclamation-triangle me-2 fs-5"></i>
+                    <span>Помилка збереження: у журналі має залишатися активним хоча б один поточний вид заняття.</span>
+                    <button type="button" class="btn-close ms-auto" onclick="dismissFloatingAlert(this.closest('.alert-modern'))" aria-label="Закрити"></button>
+                </div>
+
+                <div th:if="${param.error != null && param.error[0] == 'access_denied'}"
+                     class="alert alert-modern alert-danger d-flex align-items-center" role="alert">
+                    <i class="fas fa-lock me-2 fs-5"></i>
+                    <span>Редагувати налаштування видів занять може лише основний викладач цього журналу.</span>
+                    <button type="button" class="btn-close ms-auto" onclick="dismissFloatingAlert(this.closest('.alert-modern'))" aria-label="Закрити"></button>
+                </div>
+            </div>
+
+            <div class="surface-card p-3 px-4 mb-4">
+                <div class="row g-3 align-items-end">
+                    <div class="col-lg-6">
+                        <label class="field-label">Оберіть ваш журнал (Клас / Учень — Предмет)</label>
+                        <form method="get" th:action="@{/teacher/lesson-types}">
+                            <select name="enrollmentId" class="form-select modern-select fw-semibold"
+                                    onchange="this.form.submit()"
+                                    th:disabled="${#lists.isEmpty(ownEnrollments)}">
+                                <option th:if="${#lists.isEmpty(ownEnrollments)}" value="">У вас ще немає закріплених журналів</option>
+                                <option th:each="en : ${ownEnrollments}"
+                                        th:value="${en.id}"
+                                        th:selected="${selectedEnrollmentId != null && en.id == selectedEnrollmentId}"
+                                        th:text="${(en.groupEnrollment ? en.studyGroup.name : en.student.fullName + ' (інд.)') + ' — ' + en.subject.name}">
+                                    Клас — Предмет
+                                </option>
+                            </select>
+                        </form>
+                    </div>
+
+                    <div class="col-lg-6 d-flex flex-wrap gap-2 justify-content-lg-end align-items-center"
+                         th:if="${selectedEnrollment != null}">
+                        <span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 rounded-pill px-3 py-2">
+                            <i class="fas fa-check-circle me-1"></i>
+                            Активних видів: <strong id="activeTypesCounter" th:text="${enabledCount}">0</strong>
+                        </span>
+                        <span th:if="${hasCustomLessonTypes}"
+                              class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 rounded-pill px-3 py-2">
+                            <i class="fas fa-sliders-h me-1"></i>
+                            Індивідуальні правки: <strong th:text="${customizedCount}">0</strong>
+                        </span>
+                        <span th:if="${!hasCustomLessonTypes}"
+                              class="badge bg-light text-secondary border rounded-pill px-3 py-2">
+                            <i class="fas fa-school me-1"></i>
+                            Стандарт закладу
+                        </span>
+
+                        <form th:if="${hasCustomLessonTypes}"
+                              th:action="@{/teacher/gradebook/lesson-types/reset}"
+                              method="post"
+                              id="resetLessonTypesForm"
+                              class="d-inline"
+                              data-confirm="Скинути всі індивідуальні налаштування видів занять та коефіцієнтів цього журналу до стандартів закладу?">
+                            <input type="hidden" name="enrollmentId" th:value="${selectedEnrollmentId}">
+                            <input type="hidden" name="redirectTo" value="page">
+                            <button type="submit" class="btn btn-outline-secondary btn-sm rounded-3 px-3 fw-semibold lt-reset-btn">
+                                <i class="fas fa-undo-alt me-1"></i> Скинути до шкільних
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
+            <div th:if="${selectedEnrollment == null}" class="surface-card p-5 text-center">
+                <div class="text-muted mb-2"><i class="fas fa-folder-open fa-2x"></i></div>
+                <h5 class="fw-bold text-dark">Немає доступних журналів</h5>
+                <p class="text-muted small mb-0">Види уроків налаштовуються окремо для кожного журналу, де ви є основним викладачем.</p>
+            </div>
+
+            <form th:if="${selectedEnrollment != null}"
+                  th:action="@{/teacher/gradebook/lesson-types/save}"
+                  method="post"
+                  id="lessonTypesSettingsForm">
+                <input type="hidden" name="enrollmentId" th:value="${selectedEnrollmentId}">
+                <input type="hidden" name="redirectTo" value="page">
+
+                <div class="surface-card overflow-hidden mb-4">
+                    <div class="surface-card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div>
+                            <h2 class="h6 fw-bold mb-1 text-dark">Доступні види занять закладу</h2>
+                            <div class="small text-muted">
+                                Увімкніть потрібні види робіт для цього курсу та за потреби змініть їхній ваговий коефіцієнт у формулі середнього балу.
+                            </div>
+                        </div>
+                        <button type="button" class="btn btn-light border btn-sm rounded-3 px-3 fw-semibold"
+                                onclick="fillSchoolDefaultWeights()">
+                            <i class="fas fa-magic text-primary me-1"></i> Підставити шкільні коефіцієнти
+                        </button>
+                    </div>
+
+                    <div class="table-responsive">
+                        <table class="table lt-table mb-0">
+                            <thead>
+                            <tr>
+                                <th class="text-center lt-col-enabled">У журналі</th>
+                                <th>Вид заняття</th>
+                                <th class="lt-col-badge">Позначка</th>
+                                <th class="text-center lt-col-school-weight">Шкільна вага</th>
+                                <th class="text-center lt-col-journal-weight">Вага в журналі</th>
+                                <th class="lt-col-usage">Використання</th>
+                            </tr>
+                            </thead>
+                            <tbody>
+                            <tr th:each="lessonType : ${configurableLessonTypes}"
+                                th:classappend="${lessonType.summary ? 'lt-row-summary' : (!lessonType.enabled ? 'lt-row-disabled' : '')}"
+                                th:data-row-id="${lessonType.id}">
+                                <td class="text-center">
+                                    <div class="form-check form-switch d-inline-flex justify-content-center mb-0">
+                                        <input class="form-check-input lt-enabled-switch lt-switch-input"
+                                               type="checkbox"
+                                               role="switch"
+                                               name="enabledTypeIds"
+                                               th:id="'ltSwitch_' + ${lessonType.id}"
+                                               th:value="${lessonType.id}"
+                                               th:checked="${lessonType.enabled}"
+                                               th:disabled="${lessonType.summary}">
+                                    </div>
+                                    <input th:if="${lessonType.summary}" type="hidden" name="enabledTypeIds" th:value="${lessonType.id}">
+                                </td>
+
+                                <td>
+                                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                                        <span class="fw-bold text-dark" th:text="${lessonType.name}">Урок</span>
+                                        <span th:if="${lessonType.summary}"
+                                              class="badge bg-warning text-dark rounded-pill px-2 py-1 lt-tag-badge">
+                                            <i class="fas fa-lock me-1"></i>Обов'язковий підсумок
+                                        </span>
+                                        <span th:if="${!lessonType.summary && lessonType.defaultForSchool}"
+                                              class="badge bg-light text-secondary border rounded-pill px-2 py-1 lt-tag-badge">
+                                            За замовчуванням у школі
+                                        </span>
+                                        <span th:if="${!lessonType.summary && !lessonType.defaultForSchool}"
+                                              class="badge bg-info bg-opacity-10 text-info border border-info border-opacity-25 rounded-pill px-2 py-1 lt-tag-badge">
+                                            Додатковий вид
+                                        </span>
+                                    </div>
+                                    <div class="small text-muted mt-1" th:if="${lessonType.summary}">
+                                        Підсумкові колонки не враховуються у поточному середньому балі та завжди доступні.
+                                    </div>
+                                </td>
+
+                                <td>
+                                    <span class="badge rounded-pill px-2 py-1 fw-bold"
+                                          th:classappend="'bg-' + ${lessonType.badgeColor} + ' bg-opacity-10 text-' + ${lessonType.badgeColor}"
+                                          th:text="${lessonType.shortName}">УР</span>
+                                </td>
+
+                                <td class="text-center tabular-nums">
+                                    <span class="badge bg-light text-dark border rounded-pill px-2 py-1 fw-semibold"
+                                          th:text="${'× ' + #numbers.formatDecimal(lessonType.schoolWeight, 1, 1)}">× 1.0</span>
+                                </td>
+
+                                <td class="text-center">
+                                    <div th:if="${!lessonType.summary}" class="d-inline-flex align-items-center gap-1">
+                                        <input type="number"
+                                               step="0.1"
+                                               min="0.1"
+                                               max="10.0"
+                                               class="form-control form-control-sm modern-input lt-weight-input tabular-nums"
+                                               th:classappend="${lessonType.customWeightOverridden ? 'is-overridden' : ''}"
+                                               th:name="'weight_' + ${lessonType.id}"
+                                               th:value="${#numbers.formatDecimal(lessonType.weight, 1, 1, 'POINT')}"
+                                               th:data-school-weight="${#numbers.formatDecimal(lessonType.schoolWeight, 1, 1, 'POINT')}"
+                                               th:disabled="${!lessonType.enabled}">
+                                    </div>
+                                    <span th:if="${lessonType.summary}" class="text-muted small">—</span>
+                                </td>
+
+                                <td>
+                                    <span th:if="${lessonType.sessionCount > 0}"
+                                          class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 rounded-pill px-2 py-1">
+                                        Колонок: <strong th:text="${lessonType.sessionCount}">0</strong>
+                                    </span>
+                                    <span th:if="${lessonType.sessionCount == 0}" class="text-muted small">Ще не використано</span>
+                                </td>
+                            </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="p-3 px-4 bg-light border-top d-flex flex-wrap justify-content-between align-items-center gap-3">
+                        <div class="small text-muted">
+                            <i class="fas fa-info-circle text-primary me-1"></i>
+                            Вимкнення виду заняття приховає його зі списку при створенні нових уроків, але збереже вже виставлені колонки в журналі.
+                        </div>
+                        <button type="submit" class="btn btn-primary rounded-3 px-4 py-2 fw-semibold shadow-sm">
+                            <i class="fas fa-save me-1"></i> Зберегти налаштування журналу
+                        </button>
+                    </div>
+                </div>
+            </form>
+
+        </main>
+    </div>
+</div>
+
+<th:block th:replace="~{teacher/fragments/common :: scripts('/js/teacher-lesson-types.js')}"></th:block>
+</body>
+</html>

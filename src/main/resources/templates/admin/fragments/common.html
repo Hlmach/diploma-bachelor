@@ -18,6 +18,8 @@
             <span th:if="${param.error[0] == 'invalid_shift'}">Не вдалося зберегти зміну: перевірте унікальність назви зміни.</span>
             <span th:if="${param.error[0] == 'last_shift'}">Неможливо видалити єдину зміну закладу.</span>
             <span th:if="${param.error[0] == 'shift_in_use'}">Неможливо видалити зміну, оскільки за нею закріплені навчальні класи.</span>
+            <span th:if="${param.error[0] == 'summary_lesson_type'}">Системний підсумковий вид заняття не можна видалити, оскільки він необхідний для формування табелів.</span>
+            <span th:if="${param.error[0] == 'lesson_type_in_use'}">Неможливо видалити вид заняття, який уже використовується в журналах учителів. Ви можете деактивувати його в налаштуваннях.</span>
             <span th:if="${param.error[0] == 'not_found'}">Запис не знайдено або доступ заборонено.</span>
         </div>
         <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert"></button>
@@ -37,6 +39,7 @@
             <span th:if="${param.saved[0] == 'bell'}">Дзвінок уроку збережено.</span>
             <span th:if="${param.saved[0] == 'bell_deleted'}">Дзвінок уроку видалено.</span>
             <span th:if="${param.saved[0] == 'lesson_type'}">Вид заняття збережено.</span>
+            <span th:if="${param.saved[0] == 'lesson_type_deleted'}">Вид заняття видалено з довідника закладу.</span>
             <span th:if="${param.saved[0] == 'group_type'}">Тип навчальної групи збережено.</span>
             <span th:if="${param.saved[0] == 'schedule'}">Слот розкладу збережено без конфліктів.</span>
             <span th:if="${param.saved[0] == 'schedule_duplicated'}">Слот розкладу успішно продубльовано.</span>

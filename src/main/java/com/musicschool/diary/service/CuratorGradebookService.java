@@ -11,26 +11,27 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.musicschool.diary.dto.CuratorGradebookViewDto;
+import com.musicschool.diary.dto.EffectiveLessonTypeDto;
 import com.musicschool.diary.entity.AcademicTerm;
 import com.musicschool.diary.entity.AcademicYear;
 import com.musicschool.diary.entity.Enrollment;
 import com.musicschool.diary.entity.LessonRecord;
 import com.musicschool.diary.entity.LessonSession;
 import com.musicschool.diary.entity.School;
-import com.musicschool.diary.entity.SchoolLessonType;
 import com.musicschool.diary.entity.StudyGroup;
 import com.musicschool.diary.entity.StudyMode;
 import com.musicschool.diary.entity.User;
 import com.musicschool.diary.repository.AcademicYearRepository;
 import com.musicschool.diary.repository.EnrollmentRepository;
 import com.musicschool.diary.repository.LessonSessionRepository;
-import com.musicschool.diary.repository.SchoolLessonTypeRepository;
 import com.musicschool.diary.repository.StudyGroupRepository;
 
 @Service
@@ -39,6 +40,7 @@ public class CuratorGradebookService {
     private static final Set<String> ABSENCE_CODES = Set.of("Н", "ХВ", "ПП");
     private static final Set<String> NUS_LEVELS = Set.of("В", "Д", "С", "П");
     private static final Set<String> SUMMARY_STATUS_CODES = Set.of("Н/А", "ЗВ", "ЗАР");
+    private static final Pattern TRAILING_PARENS_PATTERN = Pattern.compile("\\(([^()]+)\\)\\s*$");
 
     private static final Comparator<Enrollment> ENROLLMENT_COMPARATOR = Comparator
             .comparingInt(Enrollment::getJournalOrder)
@@ -52,19 +54,19 @@ public class CuratorGradebookService {
     private final EnrollmentRepository enrollmentRepo;
     private final LessonSessionRepository sessionRepo;
     private final AcademicYearRepository academicYearRepo;
-    private final SchoolLessonTypeRepository lessonTypeRepo;
+    private final LessonTypeResolverService lessonTypeResolver;
 
     public CuratorGradebookService(
             StudyGroupRepository groupRepo,
             EnrollmentRepository enrollmentRepo,
             LessonSessionRepository sessionRepo,
             AcademicYearRepository academicYearRepo,
-            SchoolLessonTypeRepository lessonTypeRepo) {
+            LessonTypeResolverService lessonTypeResolver) {
         this.groupRepo = groupRepo;
         this.enrollmentRepo = enrollmentRepo;
         this.sessionRepo = sessionRepo;
         this.academicYearRepo = academicYearRepo;
-        this.lessonTypeRepo = lessonTypeRepo;
+        this.lessonTypeResolver = lessonTypeResolver;
     }
 
     /**
@@ -148,6 +150,13 @@ public class CuratorGradebookService {
         }
         subgroupEnrollments.sort(ENROLLMENT_COMPARATOR);
 
+        Map<Integer, String> subgroupShortLabelMap = new LinkedHashMap<>();
+        for (Enrollment en : subgroupEnrollments) {
+            if (en.getId() != null) {
+                subgroupShortLabelMap.put(en.getId(), extractSubgroupShortLabel(en, loadedGroup.getName()));
+            }
+        }
+
         // 3. Індивідуальні журнали учнів класу (StudyMode.INDIVIDUAL)
         List<User> individualStudents = loadedGroup.getIndividualStudents();
         List<Enrollment> individualEnrollments = new ArrayList<>();
@@ -213,24 +222,14 @@ public class CuratorGradebookService {
 
         AcademicTerm selectedTerm = resolveSelectedTerm(terms, requestedTermId);
 
-        // Типи занять закладу
-        List<SchoolLessonType> schoolLessonTypes = (school != null && school.getId() != null)
-                ? lessonTypeRepo.findBySchoolIdOrderBySortOrderAscIdAsc(school.getId())
-                : Collections.emptyList();
-
-        Map<String, SchoolLessonType> lessonTypeByCode = new LinkedHashMap<>();
-        for (SchoolLessonType lt : schoolLessonTypes) {
-            if (lt.getCode() != null) {
-                lessonTypeByCode.put(lt.getCode(), lt);
-            }
-        }
-
         if (selectedEnrollment == null) {
+            Map<String, EffectiveLessonTypeDto> schoolMap = lessonTypeResolver.getSchoolMapByCode(school);
             return new CuratorGradebookViewDto(
                     wholeClassEnrollments,
                     subgroupEnrollments,
                     individualEnrollments,
                     allEnrollments,
+                    subgroupShortLabelMap,
                     null,
                     null,
                     null,
@@ -238,7 +237,7 @@ public class CuratorGradebookService {
                     activeYear,
                     terms,
                     selectedTerm,
-                    lessonTypeByCode,
+                    schoolMap,
                     Collections.emptyList(),
                     Collections.emptyList(),
                     Collections.emptyMap(),
@@ -250,6 +249,9 @@ public class CuratorGradebookService {
                     individualStudents.size()
             );
         }
+
+        Map<String, EffectiveLessonTypeDto> lessonTypeByCode =
+                lessonTypeResolver.getEffectiveMapByCode(selectedEnrollment);
 
         Integer gradeLevel = loadedGroup.getGradeLevel();
         boolean isElementaryNus = (gradeLevel != null && gradeLevel >= 1 && gradeLevel <= 4);
@@ -306,9 +308,8 @@ public class CuratorGradebookService {
                 if (ls.isPlanned()) {
                     continue;
                 }
-                SchoolLessonType lt = lessonTypeByCode.get(ls.getLessonType());
-                boolean isSummaryCol = (lt != null && Boolean.TRUE.equals(lt.getIsSummary()));
-                double weight = (lt != null && lt.getWeight() != null && lt.getWeight() > 0) ? lt.getWeight() : 1.0;
+                boolean isSummaryCol = lessonTypeResolver.isSummary(lessonTypeByCode, ls.getLessonType());
+                double weight = lessonTypeResolver.resolveWeight(lessonTypeByCode, ls.getLessonType());
 
                 Map<Integer, LessonRecord> sessionRecords = recordsBySessionAndStudent.get(ls.getId());
                 LessonRecord rec = (sessionRecords != null) ? sessionRecords.get(stId) : null;
@@ -350,6 +351,7 @@ public class CuratorGradebookService {
                 subgroupEnrollments,
                 individualEnrollments,
                 allEnrollments,
+                subgroupShortLabelMap,
                 selectedEnrollment,
                 previousEnrollment,
                 nextEnrollment,
@@ -368,6 +370,44 @@ public class CuratorGradebookService {
                 isElementaryNus,
                 visibleIndividualNoticeCount
         );
+    }
+
+    /**
+     * Виділяє стислу назву підгрупи без дублювання назви класу та назви предмета
+     * (наприклад, із "7-А — Англійська мова (Підгрупа 1)" повертає "Підгрупа 1").
+     */
+    private String extractSubgroupShortLabel(Enrollment enrollment, String mainGroupName) {
+        if (enrollment == null || enrollment.getStudyGroup() == null || enrollment.getStudyGroup().getName() == null) {
+            return "Підгрупа";
+        }
+        String raw = enrollment.getStudyGroup().getName().trim();
+        String cleaned = raw;
+
+        if (mainGroupName != null && !mainGroupName.isBlank()) {
+            String prefixRegex = "^" + Pattern.quote(mainGroupName.trim()) + "\\s*[—–\\-:]?\\s*";
+            cleaned = cleaned.replaceFirst(prefixRegex, "").trim();
+        }
+
+        Matcher parenMatcher = TRAILING_PARENS_PATTERN.matcher(cleaned);
+        if (parenMatcher.find()) {
+            String insideParens = parenMatcher.group(1).trim();
+            if (!insideParens.isEmpty()) {
+                return insideParens;
+            }
+        }
+
+        String subjectName = (enrollment.getSubject() != null && enrollment.getSubject().getName() != null)
+                ? enrollment.getSubject().getName().trim()
+                : "";
+        if (!subjectName.isEmpty()) {
+            String subjectPrefixRegex = "(?iu)^" + Pattern.quote(subjectName) + "\\s*[—–\\-:]?\\s*";
+            String withoutSubject = cleaned.replaceFirst(subjectPrefixRegex, "").trim();
+            if (!withoutSubject.isEmpty()) {
+                return withoutSubject;
+            }
+        }
+
+        return !cleaned.isEmpty() ? cleaned : raw;
     }
 
     private AcademicTerm resolveSelectedTerm(List<AcademicTerm> terms, Integer requestedTermId) {

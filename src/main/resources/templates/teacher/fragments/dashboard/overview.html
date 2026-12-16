@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<th:block th:fragment="substitutionsBanner">
+    <div th:if="${activeSubstitutions != null && !#lists.isEmpty(activeSubstitutions)}"
+         class="tw-banner-warning mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            <span class="badge bg-warning text-dark rounded-pill px-2.5 py-1 fw-bold">
+                <i class="fas fa-user-clock me-1"></i> Заміни на сьогодні
+            </span>
+            <span class="small text-dark fw-medium">Швидкий перехід до курсів колег:</span>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <a th:each="sub : ${activeSubstitutions}"
+               th:href="@{/teacher/dashboard(enrollmentId=${sub.enrollment.id})}"
+               class="btn btn-sm rounded-pill px-3 py-1 d-inline-flex align-items-center gap-2"
+               th:classappend="${sub.enrollment.id == selectedEnrollmentId ? 'btn-warning fw-bold text-dark' : 'btn-white bg-white border text-dark'}">
+                <span th:text="${sub.enrollment.targetDisplayName} + ' — ' + ${sub.enrollment.subject.name}">1-А — Математика</span>
+                <span class="text-muted small"
+                      th:text="'(за ' + ${sub.originalTeacher.fullName} + ', до ' + ${#temporals.format(sub.endDate, 'dd.MM')} + ')'">за ПІБ</span>
+            </a>
+        </div>
+    </div>
+
+    <div th:if="${isSubstituteMode && currentActiveSubstitution != null}"
+         class="alert alert-warning border-warning rounded-3 d-flex justify-content-between align-items-center flex-wrap gap-2 py-2.5 px-3 mb-3"
+         role="alert">
+        <div class="small text-dark">
+            <i class="fas fa-user-check me-1 text-warning"></i>
+            <strong>Режим заміни:</strong> ви проводите заняття замість
+            <strong th:text="${currentActiveSubstitution.originalTeacher.fullName}">Основного вчителя</strong>.
+            Період доступу:
+            <strong th:text="${#temporals.format(currentActiveSubstitution.startDate, 'dd.MM.yyyy')}">07.12.2026</strong>
+            <span th:if="${!currentActiveSubstitution.singleDay}">
+                — <strong th:text="${#temporals.format(currentActiveSubstitution.endDate, 'dd.MM.yyyy')}">12.12.2026</strong>
+            </span>
+            <span th:if="${currentActiveSubstitution.reason != null}"
+                  th:text="' (' + ${currentActiveSubstitution.reason} + ')'"></span>
+        </div>
+        <span class="badge bg-dark text-white rounded-pill px-2.5 py-1">Облік замін</span>
+    </div>
+</th:block>
+
+<div th:fragment="courseAndKpi" class="row g-3 mb-4 align-items-stretch">
+    <div class="col-xl-6">
+        <div class="tw-card p-3 p-md-4 h-100 d-flex flex-column justify-content-between">
+            <div>
+                <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                    <label for="activeEnrollmentSelect"
+                           class="small text-muted text-uppercase fw-bold mb-0"
+                           style="letter-spacing: 0.05em;">
+                        <i class="fas me-1"
+                           th:classappend="${isSubstituteMode ? 'fa-user-clock text-warning' : (isGroupEnrollment ? 'fa-users text-primary' : 'fa-user-graduate text-primary')}"></i>
+                        <span th:text="${isSubstituteMode ? 'Курс на заміні' : 'Активний курс'}">Активний курс</span>
+                    </label>
+                    <span th:if="${selectedEnrollment != null}"
+                          class="badge rounded-pill px-2.5 py-1"
+                          th:classappend="${isGroupEnrollment ? 'bg-primary bg-opacity-10 text-primary border border-primary' : 'bg-info bg-opacity-10 text-info border border-info'}"
+                          th:text="${isGroupEnrollment ? 'Груповий (' + (groupStudents != null ? #lists.size(groupStudents) : 0) + ' учнів)' : 'Індивідуальний'}">
+                        Тип
+                    </span>
+                </div>
+
+                <form th:action="@{/teacher/dashboard}" method="get">
+                    <select id="activeEnrollmentSelect" name="enrollmentId"
+                            class="form-select tw-course-select"
+                            onchange="this.form.submit()">
+                        <optgroup th:if="${groupEnrollments != null && !#lists.isEmpty(groupEnrollments)}" label="Класи та групи">
+                            <option th:each="en : ${groupEnrollments}"
+                                    th:value="${en.id}"
+                                    th:text="${en.studyGroup.name + ' — ' + en.subject.name}"
+                                    th:selected="${en.id == selectedEnrollmentId}">
+                            </option>
+                        </optgroup>
+                        <optgroup th:if="${indivEnrollments != null && !#lists.isEmpty(indivEnrollments)}" label="Індивідуальні заняття">
+                            <option th:each="en : ${indivEnrollments}"
+                                    th:value="${en.id}"
+                                    th:text="${en.student.fullName + ' — ' + en.subject.name}"
+                                    th:selected="${en.id == selectedEnrollmentId}">
+                            </option>
+                        </optgroup>
+                        <optgroup th:if="${substituteEnrollments != null && !#lists.isEmpty(substituteEnrollments)}" label="Тимчасові заміни">
+                            <option th:each="en : ${substituteEnrollments}"
+                                    th:value="${en.id}"
+                                    th:text="(${en.groupEnrollment ? en.studyGroup.name : en.student.fullName}) + ' — ' + ${en.subject.name} + ' (осн. ' + ${en.teacher.fullName} + ')'"
+                                    th:selected="${en.id == selectedEnrollmentId}">
+                            </option>
+                        </optgroup>
+                        <th:block th:if="${ownEnrollments == null && substituteEnrollments == null}">
+                            <option th:each="en : ${enrollments}"
+                                    th:value="${en.id}"
+                                    th:text="${(en.groupEnrollment ? en.studyGroup.name : en.student.fullName) + ' — ' + en.subject.name}"
+                                    th:selected="${en.id == selectedEnrollmentId}">
+                            </option>
+                        </th:block>
+                    </select>
+                </form>
+            </div>
+
+            <div th:if="${selectedEnrollment != null}" class="d-flex flex-wrap gap-2 mt-3 pt-2 border-top">
+                <a th:href="@{/teacher/gradebook(enrollmentId=${selectedEnrollmentId})}"
+                   class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-semibold">
+                    <i class="fas fa-th me-1"></i> Відкрити журнал
+                </a>
+                <a th:if="${!isSubstituteMode}"
+                   th:href="@{/teacher/curriculum(enrollmentId=${selectedEnrollmentId})}"
+                   class="btn btn-sm btn-outline-secondary rounded-pill px-3 fw-semibold">
+                    <i class="fas fa-tasks me-1"></i> Календарно-тематичний план
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-4 col-xl-2">
+        <div class="tw-kpi-card">
+            <div class="d-flex justify-content-between align-items-start gap-2">
+                <span class="small text-muted fw-bold text-uppercase" style="font-size: 0.7rem;">Середній бал</span>
+                <span class="tw-kpi-icon"
+                      th:classappend="'bg-' + ${performanceColor} + ' bg-opacity-10 text-' + ${performanceColor}">
+                    <i class="fas fa-graduation-cap"></i>
+                </span>
+            </div>
+            <div class="my-2">
+                <span class="h2 fw-extrabold mb-0 tabular-nums text-dark" th:text="${averageGrade}">0.0</span>
+                <span class="small text-muted tabular-nums">/ <span th:text="${maxG}">12</span></span>
+            </div>
+            <div>
+                <span class="badge rounded-pill px-2.5 py-1 fw-semibold"
+                      th:classappend="'bg-' + ${performanceColor} + ' bg-opacity-10 text-' + ${performanceColor}"
+                      th:text="${performanceStatus}">Статус</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-4 col-xl-2">
+        <div class="tw-kpi-card">
+            <div class="d-flex justify-content-between align-items-start gap-2">
+                <span class="small text-muted fw-bold text-uppercase" style="font-size: 0.7rem;">Відвідуваність</span>
+                <span class="tw-kpi-icon bg-success bg-opacity-10 text-success">
+                    <i class="fas fa-user-check"></i>
+                </span>
+            </div>
+            <div class="my-2">
+                <span class="h2 fw-extrabold mb-0 tabular-nums text-dark" th:text="${attendancePct} + '%'">0%</span>
+            </div>
+            <div>
+                <div class="progress bg-light" style="height: 6px; border-radius: 999px;">
+                    <div class="progress-bar bg-success" role="progressbar"
+                         th:style="'width: ' + ${attendancePct} + '%'"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-4 col-xl-2">
+        <div class="tw-kpi-card">
+            <div class="d-flex justify-content-between align-items-start gap-2">
+                <span class="small text-muted fw-bold text-uppercase" style="font-size: 0.7rem;">Проведено</span>
+                <span class="tw-kpi-icon bg-primary bg-opacity-10 text-primary">
+                    <i class="fas fa-calendar-check"></i>
+                </span>
+            </div>
+            <div class="my-2">
+                <span class="h2 fw-extrabold mb-0 tabular-nums text-dark" th:text="${totalLessons}">0</span>
+                <span th:if="${plannedCnt > 0}" class="small text-muted tabular-nums">/ <span th:text="${totalPlanCnt}">0</span></span>
+                <span th:if="${plannedCnt == 0}" class="small text-muted">уроків</span>
+            </div>
+            <div>
+                <th:block th:if="${plannedCnt > 0}">
+                    <div class="progress bg-light mb-1" style="height: 6px; border-radius: 999px;">
+                        <div class="progress-bar bg-primary" role="progressbar"
+                             th:style="'width: ' + ${planPct} + '%'"></div>
+                    </div>
+                    <div class="text-muted tabular-nums" style="font-size: 0.7rem;"
+                         th:text="'У плані: +' + ${plannedCnt} + ' занять'">У плані</div>
+                </th:block>
+                <span th:if="${plannedCnt == 0}"
+                      class="badge rounded-pill px-2.5 py-1 fw-semibold bg-primary bg-opacity-10 text-primary tabular-nums"
+                      th:text="${gradedLessons != null && gradedLessons > 0 ? 'Оцінок виставлено: ' + gradedLessons : 'За розкладом'}">
+                    За розкладом
+                </span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div th:fragment="todaySchedule" th:if="${todaySchedule != null}" class="tw-card mb-4">
+    <div class="tw-card-header py-2.5 d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            <span class="fw-bold text-dark" style="font-size: 0.94rem;">
+                <i class="fas fa-calendar-day me-2 text-primary"></i>Розклад на сьогодні
+            </span>
+            <span class="badge bg-light text-dark border rounded-pill px-2.5 py-1 tabular-nums"
+                  th:text="${todaySchedule.dayName} + ', ' + ${#temporals.format(todaySchedule.date, 'dd.MM.yyyy')}">Понеділок</span>
+            <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill px-2.5 py-1 tabular-nums"
+                  th:text="${#lists.size(todaySchedule.slots)} + ' занять'">0 занять</span>
+        </div>
+        <a th:href="@{/teacher/schedule}" class="btn btn-sm btn-light border rounded-pill px-3 fw-semibold">
+            <i class="fas fa-calendar-week me-1 text-primary"></i> Повний розклад тижня
+        </a>
+    </div>
+
+    <div class="p-3">
+        <div th:if="${#lists.isEmpty(todaySchedule.slots)}" class="text-muted small py-1">
+            <i class="fas fa-check-circle text-success me-1"></i>
+            На сьогодні занять у розкладі немає.
+        </div>
+
+        <div th:if="${!#lists.isEmpty(todaySchedule.slots)}" class="tw-schedule-grid">
+            <a th:each="slot : ${todaySchedule.slots}"
+               th:href="@{/teacher/dashboard(enrollmentId=${slot.enrollmentId})}"
+               class="tw-slot-link"
+               th:classappend="${slot.enrollmentId == selectedEnrollmentId ? 'is-active' : (slot.substituteForOther ? 'is-substitute' : (slot.replacedByOther ? 'is-replaced' : ''))}"
+               th:title="${slot.enrollmentId == selectedEnrollmentId ? 'Поточний відкритий курс' : 'Натисніть, щоб відкрити журнал цього курсу'}">
+                <div>
+                    <div class="d-flex justify-content-between align-items-center gap-2 mb-1">
+                        <span class="fw-bold text-primary small tabular-nums">
+                            <i class="far fa-clock me-1"></i>
+                            <span th:text="${#temporals.format(slot.startTime, 'HH:mm')} + ' – ' + ${#temporals.format(slot.endTime, 'HH:mm')}">09:00 – 09:45</span>
+                            <span th:if="${slot.lessonNumber != null}" class="text-muted fw-normal" th:text="'(№' + ${slot.lessonNumber} + ')'"></span>
+                        </span>
+                        <span th:if="${slot.enrollmentId == selectedEnrollmentId}"
+                              class="badge bg-primary text-white rounded-pill px-2 py-0.5"
+                              style="font-size: 0.65rem;">Відкрито</span>
+                        <span th:if="${slot.enrollmentId != selectedEnrollmentId && slot.room != null && !#strings.isEmpty(slot.room)}"
+                              class="badge bg-white text-dark border rounded-pill"
+                              th:text="${slot.room}">Каб. 101</span>
+                    </div>
+                    <div class="fw-bold text-dark text-truncate" th:text="${slot.subjectName}">Предмет</div>
+                    <div class="small text-muted text-truncate mt-1 d-flex justify-content-between align-items-center gap-1">
+                        <span class="text-truncate">
+                            <i class="fas me-1" th:classappend="${slot.groupEnrollment ? 'fa-users text-primary' : 'fa-user-graduate text-info'}"></i>
+                            <span th:text="${slot.targetName}">Учень / Група</span>
+                        </span>
+                        <span th:if="${slot.enrollmentId == selectedEnrollmentId && slot.room != null && !#strings.isEmpty(slot.room)}"
+                              class="text-muted fw-semibold" style="font-size: 0.72rem;"
+                              th:text="${slot.room}"></span>
+                    </div>
+                </div>
+                <div th:if="${slot.substituteForOther || slot.replacedByOther}" class="mt-2 pt-1.5 border-top">
+                    <span th:if="${slot.substituteForOther}" class="badge bg-warning text-dark rounded-pill">
+                        <i class="fas fa-user-clock me-1"></i> Заміна за: <span th:text="${slot.partnerTeacherName}">ПІБ</span>
+                    </span>
+                    <span th:if="${slot.replacedByOther}" class="badge bg-secondary rounded-pill">
+                        <i class="fas fa-user-shield me-1"></i> Замінює: <span th:text="${slot.partnerTeacherName}">ПІБ</span>
+                    </span>
+                </div>
+            </a>
+        </div>
+    </div>
+</div>
+
+</body>
+</html>

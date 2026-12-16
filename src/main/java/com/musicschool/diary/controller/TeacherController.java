@@ -41,6 +41,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseBody;
 
+import com.musicschool.diary.dto.EffectiveLessonTypeDto;
 import com.musicschool.diary.entity.AcademicTerm;
 import com.musicschool.diary.entity.AcademicYear;
 import com.musicschool.diary.entity.Enrollment;
@@ -49,7 +50,6 @@ import com.musicschool.diary.entity.LessonSession;
 import com.musicschool.diary.entity.ScheduleSlot;
 import com.musicschool.diary.entity.School;
 import com.musicschool.diary.entity.SchoolBell;
-import com.musicschool.diary.entity.SchoolLessonType;
 import com.musicschool.diary.entity.SchoolShift;
 import com.musicschool.diary.entity.StudyGroup;
 import com.musicschool.diary.entity.TeacherSubstitution;
@@ -60,12 +60,12 @@ import com.musicschool.diary.repository.LessonRecordRepository;
 import com.musicschool.diary.repository.LessonSessionRepository;
 import com.musicschool.diary.repository.ScheduleSlotRepository;
 import com.musicschool.diary.repository.SchoolBellRepository;
-import com.musicschool.diary.repository.SchoolLessonTypeRepository;
 import com.musicschool.diary.repository.SchoolShiftRepository;
 import com.musicschool.diary.repository.StudyGroupRepository;
 import com.musicschool.diary.repository.TeacherSubstitutionRepository;
 import com.musicschool.diary.repository.UserRepository;
 import com.musicschool.diary.service.AcademicCalendarService;
+import com.musicschool.diary.service.LessonTypeResolverService;
 
 import jakarta.servlet.http.HttpSession;
 
@@ -93,9 +93,9 @@ public class TeacherController {
     private final ScheduleSlotRepository scheduleSlotRepo;
     private final AcademicCalendarService academicCalendarService;
     private final AcademicYearRepository academicYearRepo;
-    private final SchoolLessonTypeRepository lessonTypeRepo;
     private final SchoolBellRepository schoolBellRepo;
     private final SchoolShiftRepository schoolShiftRepo;
+    private final LessonTypeResolverService lessonTypeResolver;
     private final RabbitTemplate rabbitTemplate;
 
     public TeacherController(EnrollmentRepository enrollmentRepo,
@@ -107,9 +107,9 @@ public class TeacherController {
                              ScheduleSlotRepository scheduleSlotRepo,
                              AcademicCalendarService academicCalendarService,
                              AcademicYearRepository academicYearRepo,
-                             SchoolLessonTypeRepository lessonTypeRepo,
                              SchoolBellRepository schoolBellRepo,
                              SchoolShiftRepository schoolShiftRepo,
+                             LessonTypeResolverService lessonTypeResolver,
                              RabbitTemplate rabbitTemplate) {
         this.enrollmentRepo = enrollmentRepo;
         this.sessionRepo = sessionRepo;
@@ -120,9 +120,9 @@ public class TeacherController {
         this.scheduleSlotRepo = scheduleSlotRepo;
         this.academicCalendarService = academicCalendarService;
         this.academicYearRepo = academicYearRepo;
-        this.lessonTypeRepo = lessonTypeRepo;
         this.schoolBellRepo = schoolBellRepo;
         this.schoolShiftRepo = schoolShiftRepo;
+        this.lessonTypeResolver = lessonTypeResolver;
         this.rabbitTemplate = rabbitTemplate;
     }
 
@@ -189,25 +189,6 @@ public class TeacherController {
             return List.of(enrollment.getStudent());
         }
         return Collections.emptyList();
-    }
-
-    private List<SchoolLessonType> getSchoolLessonTypes(School school) {
-        if (school == null || school.getId() == null) {
-            return Collections.emptyList();
-        }
-        return lessonTypeRepo.findAll().stream()
-                .filter(lt -> lt.getSchool() != null && Objects.equals(lt.getSchool().getId(), school.getId()))
-                .sorted(Comparator.comparing(SchoolLessonType::getId, Comparator.nullsLast(Comparator.naturalOrder())))
-                .collect(Collectors.toList());
-    }
-
-    private boolean isSummaryLessonType(School school, String lessonTypeCode) {
-        if (school == null || lessonTypeCode == null || lessonTypeCode.isBlank()) {
-            return false;
-        }
-        return getSchoolLessonTypes(school).stream()
-                .anyMatch(lt -> lessonTypeCode.equalsIgnoreCase(lt.getCode())
-                        && Boolean.TRUE.equals(lt.getIsSummary()));
     }
 
     private List<StudyGroup> getCuratedGroupsSorted(Integer teacherId) {
@@ -590,17 +571,12 @@ public class TeacherController {
         model.addAttribute("selectedTerm", selectedTerm);
         model.addAttribute("selectedTermId", selectedTerm != null ? selectedTerm.getId() : null);
 
-        List<SchoolLessonType> schoolLessonTypes = getSchoolLessonTypes(school);
-        Map<String, SchoolLessonType> lessonTypeByCode = new LinkedHashMap<>();
-        for (SchoolLessonType lt : schoolLessonTypes) {
-            if (lt.getCode() != null) {
-                lessonTypeByCode.put(lt.getCode(), lt);
-            }
-        }
-        model.addAttribute("gradebookLessonTypes", schoolLessonTypes);
-        model.addAttribute("lessonTypeByCode", lessonTypeByCode);
-
         if (selectedEnrollment == null) {
+            Map<String, EffectiveLessonTypeDto> fallbackMap = lessonTypeResolver.getSchoolMapByCode(school);
+            model.addAttribute("gradebookLessonTypes", new ArrayList<>(fallbackMap.values()));
+            model.addAttribute("configurableLessonTypes", Collections.emptyList());
+            model.addAttribute("lessonTypeByCode", fallbackMap);
+            model.addAttribute("hasCustomLessonTypes", false);
             model.addAttribute("rosterStudents", Collections.emptyList());
             model.addAttribute("journalSessions", Collections.emptyList());
             model.addAttribute("editableSessionIds", Collections.emptySet());
@@ -614,6 +590,16 @@ public class TeacherController {
             model.addAttribute("plannedSessionsCount", 0L);
             return "teacher-gradebook";
         }
+
+        List<EffectiveLessonTypeDto> enabledLessonTypes = lessonTypeResolver.getEnabledForEnrollment(selectedEnrollment);
+        List<EffectiveLessonTypeDto> configurableLessonTypes = lessonTypeResolver.getConfigurableForEnrollment(selectedEnrollment);
+        Map<String, EffectiveLessonTypeDto> lessonTypeByCode = lessonTypeResolver.getEffectiveMapByCode(selectedEnrollment);
+        boolean hasCustomLessonTypes = configurableLessonTypes.stream().anyMatch(EffectiveLessonTypeDto::isCustomized);
+
+        model.addAttribute("gradebookLessonTypes", enabledLessonTypes);
+        model.addAttribute("configurableLessonTypes", configurableLessonTypes);
+        model.addAttribute("lessonTypeByCode", lessonTypeByCode);
+        model.addAttribute("hasCustomLessonTypes", hasCustomLessonTypes);
 
         boolean isElementaryNus = false;
         int individualStudentsCount = 0;
@@ -693,9 +679,8 @@ public class TeacherController {
                 if (ls.isPlanned()) {
                     continue;
                 }
-                SchoolLessonType lt = lessonTypeByCode.get(ls.getLessonType());
-                boolean isSummaryCol = (lt != null && Boolean.TRUE.equals(lt.getIsSummary()));
-                double weight = (lt != null && lt.getWeight() != null && lt.getWeight() > 0) ? lt.getWeight() : 1.0;
+                boolean isSummaryCol = lessonTypeResolver.isSummary(lessonTypeByCode, ls.getLessonType());
+                double weight = lessonTypeResolver.resolveWeight(lessonTypeByCode, ls.getLessonType());
 
                 Map<Integer, LessonRecord> sessionRecords = recordsBySessionAndStudent.get(ls.getId());
                 LessonRecord rec = (sessionRecords != null) ? sessionRecords.get(stId) : null;
@@ -992,7 +977,7 @@ public class TeacherController {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("ok", false, "error", "Учня не знайдено"));
         }
 
-        boolean isSummaryCol = isSummaryLessonType(enrollment.getSchool(), lessonSession.getLessonType());
+        boolean isSummaryCol = lessonTypeResolver.isSummary(enrollment, lessonSession.getLessonType());
         int maxGrade = (enrollment.getSchool() != null && enrollment.getSchool().getMaxGrade() != null)
                 ? enrollment.getSchool().getMaxGrade()
                 : 12;
@@ -1269,14 +1254,9 @@ public class TeacherController {
         School school = enrollment.getSchool();
         int maxGrade = (school != null && school.getMaxGrade() != null) ? school.getMaxGrade() : 12;
 
-        Map<String, SchoolLessonType> lessonTypeByCode = new HashMap<>();
-        for (SchoolLessonType lt : getSchoolLessonTypes(school)) {
-            if (lt.getCode() != null) {
-                lessonTypeByCode.put(lt.getCode(), lt);
-            }
-        }
+        Map<String, EffectiveLessonTypeDto> lessonTypeByCode = lessonTypeResolver.getEffectiveMapByCode(enrollment);
 
-        SchoolLessonType targetLt = lessonTypeByCode.get(targetSession.getLessonType());
+        EffectiveLessonTypeDto targetLt = lessonTypeByCode.get(targetSession.getLessonType());
         String targetCodeLower = targetSession.getLessonType() != null
                 ? targetSession.getLessonType().toLowerCase(Locale.ROOT)
                 : "";
@@ -1368,8 +1348,8 @@ public class TeacherController {
         if (isAnnualTarget) {
             sourceSessions = priorSessions.stream()
                     .filter(s -> {
-                        SchoolLessonType lt = lessonTypeByCode.get(s.getLessonType());
-                        if (lt == null || !Boolean.TRUE.equals(lt.getIsSummary())) return false;
+                        EffectiveLessonTypeDto lt = lessonTypeByCode.get(s.getLessonType());
+                        if (lt == null || !lt.isSummary()) return false;
                         String c = s.getLessonType() != null ? s.getLessonType().toLowerCase(Locale.ROOT) : "";
                         String n = lt.getName() != null ? lt.getName().toLowerCase(Locale.ROOT) : "";
                         return c.contains("semest") || n.contains("семестр") || c.contains("adjust") || n.contains("скориг");
@@ -1378,8 +1358,8 @@ public class TeacherController {
         } else if (isSemesterTarget) {
             List<LessonSession> thematicSessions = priorSessions.stream()
                     .filter(s -> {
-                        SchoolLessonType lt = lessonTypeByCode.get(s.getLessonType());
-                        if (lt == null || !Boolean.TRUE.equals(lt.getIsSummary())) return false;
+                        EffectiveLessonTypeDto lt = lessonTypeByCode.get(s.getLessonType());
+                        if (lt == null || !lt.isSummary()) return false;
                         String c = s.getLessonType() != null ? s.getLessonType().toLowerCase(Locale.ROOT) : "";
                         String n = lt.getName() != null ? lt.getName().toLowerCase(Locale.ROOT) : "";
                         return !c.contains("semest") && !n.contains("семестр") && !c.contains("annual") && !n.contains("річн");
@@ -1391,24 +1371,24 @@ public class TeacherController {
             } else {
                 sourceSessions = priorSessions.stream()
                         .filter(s -> {
-                            SchoolLessonType lt = lessonTypeByCode.get(s.getLessonType());
-                            return lt == null || !Boolean.TRUE.equals(lt.getIsSummary());
+                            EffectiveLessonTypeDto lt = lessonTypeByCode.get(s.getLessonType());
+                            return lt == null || !lt.isSummary();
                         })
                         .collect(Collectors.toList());
             }
         } else {
             int prevSummaryIdx = -1;
             for (int i = priorSessions.size() - 1; i >= 0; i--) {
-                SchoolLessonType lt = lessonTypeByCode.get(priorSessions.get(i).getLessonType());
-                if (lt != null && Boolean.TRUE.equals(lt.getIsSummary())) {
+                EffectiveLessonTypeDto lt = lessonTypeByCode.get(priorSessions.get(i).getLessonType());
+                if (lt != null && lt.isSummary()) {
                     prevSummaryIdx = i;
                     break;
                 }
             }
             sourceSessions = priorSessions.subList(prevSummaryIdx + 1, priorSessions.size()).stream()
                     .filter(s -> {
-                        SchoolLessonType lt = lessonTypeByCode.get(s.getLessonType());
-                        return lt == null || !Boolean.TRUE.equals(lt.getIsSummary());
+                        EffectiveLessonTypeDto lt = lessonTypeByCode.get(s.getLessonType());
+                        return lt == null || !lt.isSummary();
                     })
                     .collect(Collectors.toList());
         }
@@ -1455,9 +1435,8 @@ public class TeacherController {
             double totalWeight = 0.0;
 
             for (LessonSession ls : sourceSessions) {
-                SchoolLessonType lt = lessonTypeByCode.get(ls.getLessonType());
-                double w = (!isSemesterTarget && !isAnnualTarget && lt != null && lt.getWeight() != null && lt.getWeight() > 0)
-                        ? lt.getWeight()
+                double w = (!isSemesterTarget && !isAnnualTarget)
+                        ? lessonTypeResolver.resolveWeight(lessonTypeByCode, ls.getLessonType())
                         : 1.0;
 
                 Map<Integer, LessonRecord> byStudent = sourceRecordsMap.get(ls.getId());
@@ -1489,6 +1468,168 @@ public class TeacherController {
                 "status", targetSession.getStatus(),
                 "isPlanned", targetSession.isPlanned()
         ));
+    }
+
+    @GetMapping("/lesson-types")
+    public String teacherLessonTypesPage(
+            @RequestParam(required = false) Integer enrollmentId,
+            HttpSession session,
+            Model model) {
+
+        User user = (User) session.getAttribute("user");
+        if (user == null || !"TEACHER".equals(user.getRole())) {
+            return "redirect:/login";
+        }
+
+        LocalDate today = LocalDate.now();
+        model.addAttribute("teacherName", user.getFullName());
+        model.addAttribute("currentTeacherId", user.getId());
+
+        List<Enrollment> ownEnrollments = new ArrayList<>(enrollmentRepo.findByTeacherId(user.getId()));
+        ownEnrollments.sort(ENROLLMENT_JOURNAL_COMPARATOR);
+
+        List<TeacherSubstitution> semesterSubstitutions = substitutionRepo.findActiveForSubstitutesInRange(
+                user.getId(), today.minusMonths(5), today.plusMonths(5));
+
+        List<TeacherSubstitution> todaySubstitutions = semesterSubstitutions.stream()
+                .filter(s -> s.getStartDate() != null && s.getEndDate() != null
+                        && !today.isBefore(s.getStartDate()) && !today.isAfter(s.getEndDate()))
+                .collect(Collectors.toList());
+
+        Enrollment selectedEnrollment = null;
+        if (enrollmentId != null) {
+            selectedEnrollment = enrollmentRepo.findById(enrollmentId)
+                    .filter(en -> isOriginalTeacher(en, user))
+                    .orElse(null);
+        }
+        if (selectedEnrollment == null && !ownEnrollments.isEmpty()) {
+            selectedEnrollment = ownEnrollments.get(0);
+        }
+
+        School school = resolveTeacherSchool(user, ownEnrollments, Collections.emptyList(), selectedEnrollment);
+        model.addAttribute("school", school);
+        model.addAttribute("ownEnrollments", ownEnrollments);
+        model.addAttribute("activeSubstitutions", todaySubstitutions);
+        model.addAttribute("selectedEnrollment", selectedEnrollment);
+        model.addAttribute("selectedEnrollmentId", selectedEnrollment != null ? selectedEnrollment.getId() : null);
+        model.addAttribute("isSubstituteMode", false);
+        model.addAttribute("curatedGroups", getCuratedGroupsSorted(user.getId()));
+
+        if (selectedEnrollment == null) {
+            model.addAttribute("configurableLessonTypes", Collections.emptyList());
+            model.addAttribute("hasCustomLessonTypes", false);
+            model.addAttribute("enabledCount", 0L);
+            model.addAttribute("customizedCount", 0L);
+            return "teacher-lesson-types";
+        }
+
+        List<EffectiveLessonTypeDto> configurableLessonTypes =
+                lessonTypeResolver.getConfigurableForEnrollment(selectedEnrollment);
+        long enabledCount = configurableLessonTypes.stream()
+                .filter(EffectiveLessonTypeDto::isEnabled)
+                .count();
+        long customizedCount = configurableLessonTypes.stream()
+                .filter(EffectiveLessonTypeDto::isCustomized)
+                .count();
+
+        model.addAttribute("configurableLessonTypes", configurableLessonTypes);
+        model.addAttribute("hasCustomLessonTypes", customizedCount > 0);
+        model.addAttribute("enabledCount", enabledCount);
+        model.addAttribute("customizedCount", customizedCount);
+
+        return "teacher-lesson-types";
+    }
+
+    @PostMapping("/gradebook/lesson-types/save")
+    @Transactional
+    public String saveEnrollmentLessonTypes(
+            @RequestParam Integer enrollmentId,
+            @RequestParam(required = false) Integer termId,
+            @RequestParam(required = false, defaultValue = "gradebook") String redirectTo,
+            @RequestParam(value = "enabledTypeIds", required = false) List<Integer> enabledTypeIds,
+            @RequestParam Map<String, String> allParams,
+            HttpSession session) {
+
+        String baseRedirect = "page".equalsIgnoreCase(redirectTo)
+                ? "/teacher/lesson-types?enrollmentId=" + enrollmentId
+                : "/teacher/gradebook?enrollmentId=" + enrollmentId + (termId != null ? "&termId=" + termId : "");
+
+        User teacher = (User) session.getAttribute("user");
+        if (teacher == null || !"TEACHER".equals(teacher.getRole())) {
+            return "redirect:/login";
+        }
+
+        Enrollment enrollment = enrollmentRepo.findById(enrollmentId).orElse(null);
+        if (enrollment == null || !isOriginalTeacher(enrollment, teacher)) {
+            return "redirect:" + baseRedirect + "&error=access_denied";
+        }
+
+        Map<Integer, Double> customWeights = new HashMap<>();
+        for (Map.Entry<String, String> entry : allParams.entrySet()) {
+            String key = entry.getKey();
+            if (key != null && key.startsWith("weight_")) {
+                try {
+                    Integer ltId = Integer.parseInt(key.substring("weight_".length()));
+                    String rawWeight = entry.getValue() != null ? entry.getValue().trim().replace(',', '.') : "";
+                    if (!rawWeight.isEmpty()) {
+                        double parsedWeight = Double.parseDouble(rawWeight);
+                        if (parsedWeight > 0) {
+                            customWeights.put(ltId, parsedWeight);
+                        }
+                    }
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+
+        try {
+            lessonTypeResolver.saveEnrollmentSettings(enrollment, enabledTypeIds, customWeights);
+        } catch (IllegalArgumentException ex) {
+            return "redirect:" + baseRedirect + "&error=lesson_types_invalid";
+        }
+
+        String auditMsg = String.format(
+                "Вчитель %s оновив індивідуальні види занять та коефіцієнти для журналу «%s — %s».",
+                teacher.getFullName(),
+                enrollment.getTargetDisplayName(),
+                enrollment.getSubject() != null ? enrollment.getSubject().getName() : "");
+        rabbitTemplate.convertAndSend("admin-audit-queue", auditMsg);
+
+        return "redirect:" + baseRedirect + "&saved=lesson_types";
+    }
+
+    @PostMapping("/gradebook/lesson-types/reset")
+    @Transactional
+    public String resetEnrollmentLessonTypes(
+            @RequestParam Integer enrollmentId,
+            @RequestParam(required = false) Integer termId,
+            @RequestParam(required = false, defaultValue = "gradebook") String redirectTo,
+            HttpSession session) {
+
+        String baseRedirect = "page".equalsIgnoreCase(redirectTo)
+                ? "/teacher/lesson-types?enrollmentId=" + enrollmentId
+                : "/teacher/gradebook?enrollmentId=" + enrollmentId + (termId != null ? "&termId=" + termId : "");
+
+        User teacher = (User) session.getAttribute("user");
+        if (teacher == null || !"TEACHER".equals(teacher.getRole())) {
+            return "redirect:/login";
+        }
+
+        Enrollment enrollment = enrollmentRepo.findById(enrollmentId).orElse(null);
+        if (enrollment == null || !isOriginalTeacher(enrollment, teacher)) {
+            return "redirect:" + baseRedirect + "&error=access_denied";
+        }
+
+        lessonTypeResolver.resetEnrollmentSettings(enrollment);
+
+        String auditMsg = String.format(
+                "Вчитель %s скинув види занять журналу «%s — %s» до шкільних налаштувань за замовчуванням.",
+                teacher.getFullName(),
+                enrollment.getTargetDisplayName(),
+                enrollment.getSubject() != null ? enrollment.getSubject().getName() : "");
+        rabbitTemplate.convertAndSend("admin-audit-queue", auditMsg);
+
+        return "redirect:" + baseRedirect + "&saved=lesson_types_reset";
     }
 
     private Integer parseInteger(Object val) {
@@ -1787,6 +1928,17 @@ public class TeacherController {
             boolean isGroup = selectedEnrollment.isGroupEnrollment();
             model.addAttribute("isGroupEnrollment", isGroup);
 
+            List<EffectiveLessonTypeDto> enabledLessonTypes =
+                    lessonTypeResolver.getEnabledForEnrollment(selectedEnrollment);
+            List<EffectiveLessonTypeDto> allLessonTypes =
+                    lessonTypeResolver.resolveAllForEnrollment(selectedEnrollment);
+            Map<String, EffectiveLessonTypeDto> lessonTypeMap =
+                    lessonTypeResolver.getEffectiveMapByCode(selectedEnrollment);
+
+            model.addAttribute("lessonTypes", enabledLessonTypes);
+            model.addAttribute("allLessonTypes", allLessonTypes);
+            model.addAttribute("lessonTypeMap", lessonTypeMap);
+
             Sort.Direction direction = dir.equalsIgnoreCase("asc") ? Sort.Direction.ASC : Sort.Direction.DESC;
             LocalDateTime from = (dateFrom != null && !dateFrom.isEmpty()) ? LocalDate.parse(dateFrom).atStartOfDay() : null;
             LocalDateTime to = (dateTo != null && !dateTo.isEmpty()) ? LocalDate.parse(dateTo).atTime(LocalTime.MAX) : null;
@@ -1898,6 +2050,13 @@ public class TeacherController {
             model.addAttribute("filterDateFrom", dateFrom);
             model.addAttribute("filterDateTo", dateTo);
             model.addAttribute("filterType", type);
+            
+            Map<String, EffectiveLessonTypeDto> fallbackMap = lessonTypeResolver.getSchoolMapByCode(
+                    resolveTeacherSchool(user, enrollments, substituteEnrollments, null));
+            List<EffectiveLessonTypeDto> fallbackList = new ArrayList<>(fallbackMap.values());
+            model.addAttribute("lessonTypes", fallbackList);
+            model.addAttribute("allLessonTypes", fallbackList);
+            model.addAttribute("lessonTypeMap", fallbackMap);
         }
 
         return "teacher-dashboard";

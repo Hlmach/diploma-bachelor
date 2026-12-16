@@ -29,23 +29,23 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseBody;
 
+import com.musicschool.diary.dto.EffectiveLessonTypeDto;
 import com.musicschool.diary.entity.AcademicTerm;
 import com.musicschool.diary.entity.AcademicYear;
 import com.musicschool.diary.entity.Enrollment;
 import com.musicschool.diary.entity.LessonRecord;
 import com.musicschool.diary.entity.LessonSession;
 import com.musicschool.diary.entity.School;
-import com.musicschool.diary.entity.SchoolLessonType;
 import com.musicschool.diary.entity.StudyGroup;
 import com.musicschool.diary.entity.User;
 import com.musicschool.diary.repository.AcademicYearRepository;
 import com.musicschool.diary.repository.CurriculumPlanItemRepository;
 import com.musicschool.diary.repository.EnrollmentRepository;
 import com.musicschool.diary.repository.LessonSessionRepository;
-import com.musicschool.diary.repository.SchoolLessonTypeRepository;
 import com.musicschool.diary.repository.StudyGroupRepository;
 import com.musicschool.diary.repository.UserRepository;
 import com.musicschool.diary.service.CuratorGradebookService;
+import com.musicschool.diary.service.LessonTypeResolverService;
 
 import jakarta.servlet.http.HttpSession;
 
@@ -68,9 +68,9 @@ public class AdminGradebookController {
     private final StudyGroupRepository groupRepo;
     private final UserRepository userRepo;
     private final AcademicYearRepository academicYearRepo;
-    private final SchoolLessonTypeRepository lessonTypeRepo;
     private final CurriculumPlanItemRepository planRepo;
     private final CuratorGradebookService curatorGradebookService;
+    private final LessonTypeResolverService lessonTypeResolver;
     private final RabbitTemplate rabbitTemplate;
 
     public AdminGradebookController(EnrollmentRepository enrollmentRepo,
@@ -78,18 +78,18 @@ public class AdminGradebookController {
                                     StudyGroupRepository groupRepo,
                                     UserRepository userRepo,
                                     AcademicYearRepository academicYearRepo,
-                                    SchoolLessonTypeRepository lessonTypeRepo,
                                     CurriculumPlanItemRepository planRepo,
                                     CuratorGradebookService curatorGradebookService,
+                                    LessonTypeResolverService lessonTypeResolver,
                                     RabbitTemplate rabbitTemplate) {
         this.enrollmentRepo = enrollmentRepo;
         this.sessionRepo = sessionRepo;
         this.groupRepo = groupRepo;
         this.userRepo = userRepo;
         this.academicYearRepo = academicYearRepo;
-        this.lessonTypeRepo = lessonTypeRepo;
         this.planRepo = planRepo;
         this.curatorGradebookService = curatorGradebookService;
+        this.lessonTypeResolver = lessonTypeResolver;
         this.rabbitTemplate = rabbitTemplate;
     }
 
@@ -126,25 +126,6 @@ public class AdminGradebookController {
             }
         }
         return null;
-    }
-
-    private List<SchoolLessonType> getSchoolLessonTypes(School school) {
-        if (school == null || school.getId() == null) {
-            return Collections.emptyList();
-        }
-        return lessonTypeRepo.findAll().stream()
-                .filter(lt -> lt.getSchool() != null && Objects.equals(lt.getSchool().getId(), school.getId()))
-                .sorted(Comparator.comparing(SchoolLessonType::getId))
-                .collect(Collectors.toList());
-    }
-
-    private boolean isSummaryLessonType(School school, String lessonTypeCode) {
-        if (school == null || lessonTypeCode == null || lessonTypeCode.isBlank()) {
-            return false;
-        }
-        return getSchoolLessonTypes(school).stream()
-                .anyMatch(lt -> lessonTypeCode.equalsIgnoreCase(lt.getCode())
-                        && Boolean.TRUE.equals(lt.getIsSummary()));
     }
 
     private AcademicTerm resolveSelectedTerm(AcademicYear activeYear, Integer termId) {
@@ -210,6 +191,7 @@ public class AdminGradebookController {
 
     @GetMapping("/admin/api/gradebooks")
     @ResponseBody
+    @Transactional(readOnly = true)
     public ResponseEntity<Map<String, Object>> getGradebooksMonitoringData(
             @RequestParam(required = false) Integer termId,
             @RequestParam(required = false) Integer teacherId,
@@ -241,13 +223,7 @@ public class AdminGradebookController {
                 : Collections.emptyList();
 
         AcademicTerm selectedTerm = resolveSelectedTerm(activeYear, termId);
-
-        Map<String, SchoolLessonType> lessonTypeByCode = new HashMap<>();
-        for (SchoolLessonType lt : getSchoolLessonTypes(school)) {
-            if (lt.getCode() != null) {
-                lessonTypeByCode.put(lt.getCode(), lt);
-            }
-        }
+        Map<String, EffectiveLessonTypeDto> schoolLessonTypeMap = lessonTypeResolver.getSchoolMapByCode(school);
 
         List<Map<String, Object>> termDtos = new ArrayList<>();
         for (AcademicTerm t : terms) {
@@ -320,8 +296,7 @@ public class AdminGradebookController {
                 if (ls.getTopic() != null && !ls.getTopic().isBlank()) {
                     topicsFilled++;
                 }
-                SchoolLessonType lt = lessonTypeByCode.get(ls.getLessonType());
-                if (lt != null && Boolean.TRUE.equals(lt.getIsSummary())) {
+                if (lessonTypeResolver.isSummary(schoolLessonTypeMap, ls.getLessonType())) {
                     summaryCols++;
                 }
                 if (ls.getRecords() != null) {
@@ -404,6 +379,7 @@ public class AdminGradebookController {
 
     @GetMapping("/admin/api/gradebooks/{enrollmentId}")
     @ResponseBody
+    @Transactional(readOnly = true)
     public ResponseEntity<Map<String, Object>> getGradebookDetailsJson(
             @PathVariable Integer enrollmentId,
             @RequestParam(required = false) Integer termId,
@@ -425,12 +401,7 @@ public class AdminGradebookController {
                 : null;
         AcademicTerm selectedTerm = resolveSelectedTerm(activeYear, termId);
 
-        Map<String, SchoolLessonType> lessonTypeByCode = new HashMap<>();
-        for (SchoolLessonType lt : getSchoolLessonTypes(school)) {
-            if (lt.getCode() != null) {
-                lessonTypeByCode.put(lt.getCode(), lt);
-            }
-        }
+        Map<String, EffectiveLessonTypeDto> lessonTypeByCode = lessonTypeResolver.getEffectiveMapByCode(enrollment);
 
         List<User> roster = resolveRosterForEnrollment(enrollment);
         final AcademicTerm filterTerm = selectedTerm;
@@ -453,8 +424,8 @@ public class AdminGradebookController {
         Map<String, String> cells = new HashMap<>();
 
         for (LessonSession ls : sessions) {
-            SchoolLessonType lt = lessonTypeByCode.get(ls.getLessonType());
-            boolean isSummary = lt != null && Boolean.TRUE.equals(lt.getIsSummary());
+            EffectiveLessonTypeDto lt = lessonTypeByCode.get(ls.getLessonType());
+            boolean isSummary = lt != null && lt.isSummary();
 
             Map<String, Object> sDto = new LinkedHashMap<>();
             sDto.put("id", ls.getId());
@@ -491,9 +462,8 @@ public class AdminGradebookController {
                 if (ls.isPlanned()) {
                     continue;
                 }
-                SchoolLessonType lt = lessonTypeByCode.get(ls.getLessonType());
-                boolean isSummary = lt != null && Boolean.TRUE.equals(lt.getIsSummary());
-                double weight = (lt != null && lt.getWeight() != null && lt.getWeight() > 0) ? lt.getWeight() : 1.0;
+                boolean isSummary = lessonTypeResolver.isSummary(lessonTypeByCode, ls.getLessonType());
+                double weight = lessonTypeResolver.resolveWeight(lessonTypeByCode, ls.getLessonType());
 
                 LessonRecord rec = (ls.getRecords() != null)
                         ? ls.getRecords().stream()
@@ -596,7 +566,7 @@ public class AdminGradebookController {
                     .body(Map.of("ok", false, "error", "Учня не знайдено"));
         }
 
-        boolean isSummaryCol = isSummaryLessonType(enrollment.getSchool(), lessonSession.getLessonType());
+        boolean isSummaryCol = lessonTypeResolver.isSummary(enrollment, lessonSession.getLessonType());
         int maxGrade = (enrollment.getSchool() != null && enrollment.getSchool().getMaxGrade() != null)
                 ? enrollment.getSchool().getMaxGrade()
                 : 12;
@@ -701,7 +671,7 @@ public class AdminGradebookController {
     // =========================================================================
 
     @GetMapping("/admin/gradebooks/{enrollmentId}/print")
-    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    @Transactional(readOnly = true)
     public String printGradebook(
             @PathVariable Integer enrollmentId,
             @RequestParam(required = false) Integer termId,
@@ -720,13 +690,7 @@ public class AdminGradebookController {
                 : null;
         AcademicTerm selectedTerm = resolveSelectedTerm(activeYear, termId);
 
-        List<SchoolLessonType> schoolLessonTypes = getSchoolLessonTypes(school);
-        Map<String, SchoolLessonType> lessonTypeByCode = new LinkedHashMap<>();
-        for (SchoolLessonType lt : schoolLessonTypes) {
-            if (lt.getCode() != null) {
-                lessonTypeByCode.put(lt.getCode(), lt);
-            }
-        }
+        Map<String, EffectiveLessonTypeDto> lessonTypeByCode = lessonTypeResolver.getEffectiveMapByCode(enrollment);
 
         List<User> rosterStudents = resolveRosterForEnrollment(enrollment);
         final AcademicTerm filterTerm = selectedTerm;
@@ -769,9 +733,8 @@ public class AdminGradebookController {
                 if (ls.isPlanned()) {
                     continue;
                 }
-                SchoolLessonType lt = lessonTypeByCode.get(ls.getLessonType());
-                boolean isSummaryCol = (lt != null && Boolean.TRUE.equals(lt.getIsSummary()));
-                double weight = (lt != null && lt.getWeight() != null && lt.getWeight() > 0) ? lt.getWeight() : 1.0;
+                boolean isSummaryCol = lessonTypeResolver.isSummary(lessonTypeByCode, ls.getLessonType());
+                double weight = lessonTypeResolver.resolveWeight(lessonTypeByCode, ls.getLessonType());
 
                 LessonRecord rec = (ls.getRecords() != null)
                         ? ls.getRecords().stream()

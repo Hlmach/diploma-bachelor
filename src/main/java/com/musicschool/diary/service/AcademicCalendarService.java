@@ -151,8 +151,7 @@ public class AcademicCalendarService {
         int workingDaysCount = 0;
         String dominantBreakReason = null;
 
-        // Перевіряємо робочі дні тижня (Пн - Сб; для музичної школи субота часто навчальна)
-        for (int i = 0; i < 6; i++) {
+        for (int i = 0; i < 7; i++) {
             LocalDate current = monday.plusDays(i);
             DayScheduleStatus status = evaluateSingleDay(year, weekBreaks, current, selectedGroup);
             days.put(current, status);

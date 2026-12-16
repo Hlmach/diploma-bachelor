@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<div th:fragment="quickPad" id="gbQuickPad" class="gb-quick-bar d-none align-items-center gap-1.5">
+    <span class="small fw-bold text-muted me-1">Швидкий ввід:</span>
+
+    <button type="button" class="btn btn-sm btn-outline-danger fw-bold js-absence-btn" onclick="applyQuickValue('Н')" title="Відсутній">Н</button>
+    <button type="button" class="btn btn-sm btn-outline-danger fw-bold js-absence-btn" onclick="applyQuickValue('ХВ')" title="Хвороба">ХВ</button>
+    <button type="button" class="btn btn-sm btn-outline-danger fw-bold js-absence-btn" onclick="applyQuickValue('ПП')" title="Поважна причина">ПП</button>
+
+    <button type="button" class="btn btn-sm btn-outline-warning fw-bold js-summary-btn d-none" onclick="applyQuickValue('Н/А')" title="Не атестований">Н/А</button>
+    <button type="button" class="btn btn-sm btn-outline-primary fw-bold js-summary-btn d-none" onclick="applyQuickValue('ЗВ')" title="Звільнений">ЗВ</button>
+    <button type="button" class="btn btn-sm btn-outline-success fw-bold js-summary-btn d-none" onclick="applyQuickValue('ЗАР')" title="Зараховано">ЗАР</button>
+    <th:block th:if="${isElementaryNus}">
+        <span class="mx-1 text-muted">|</span>
+        <button type="button" class="btn btn-sm btn-outline-success fw-bold" onclick="applyQuickValue('В')" title="Високий рівень">В</button>
+        <button type="button" class="btn btn-sm btn-outline-primary fw-bold" onclick="applyQuickValue('Д')" title="Достатній рівень">Д</button>
+        <button type="button" class="btn btn-sm btn-outline-warning fw-bold" onclick="applyQuickValue('С')" title="Середній рівень">С</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary fw-bold" onclick="applyQuickValue('П')" title="Початковий рівень">П</button>
+    </th:block>
+    <span class="mx-1 text-muted">|</span>
+    <button type="button" class="btn btn-sm btn-light border" onclick="applyQuickValue('')" title="Очистити клітинку">
+        <i class="fas fa-eraser"></i>
+    </button>
+</div>
+
+<th:block th:fragment="allModals">
+    <div class="modal fade" id="generateDatesModal" tabindex="-1" th:if="${selectedEnrollment != null}">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header border-bottom px-4 py-3">
+                    <h5 class="modal-title fw-bold fs-6"><i class="fas fa-calendar-plus me-2 text-success"></i>Формування дат із розкладу</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <p class="small text-muted mb-3">
+                        Система автоматично створить колонки уроків за вашим розкладом дзвінків і тижнів (Чисельник/Знаменник),
+                        пропустивши канікули, вихідні та вже існуючі дати. Майбутні дати позначаються як заплановані.
+                    </p>
+                    <form th:action="@{/teacher/gradebook/generate-sessions}" method="post">
+                        <input type="hidden" name="enrollmentId" th:value="${selectedEnrollmentId}">
+                        <input type="hidden" name="termId" th:value="${selectedTermId}">
+
+                        <div class="mb-4">
+                            <label class="field-label">Період генерації</label>
+                            <select name="rangeMode" class="form-select modern-select">
+                                <option value="MONTH">На поточний місяць</option>
+                                <option value="TERM" selected>На весь обраний семестр</option>
+                            </select>
+                        </div>
+
+                        <button type="submit" class="btn btn-success w-100 rounded-3 py-2.5 fw-semibold shadow-sm">
+                            <i class="fas fa-check me-1"></i> Згенерувати колонки журналу
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="addColumnModal" tabindex="-1" th:if="${selectedEnrollment != null}">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header border-bottom px-4 py-3">
+                    <h5 class="modal-title fw-bold fs-6"><i class="fas fa-plus-circle me-2 text-primary"></i>Новий урок / підсумкова колонка</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <form th:action="@{/teacher/gradebook/session/create}" method="post">
+                        <input type="hidden" name="enrollmentId" th:value="${selectedEnrollmentId}">
+                        <input type="hidden" name="termId" th:value="${selectedTermId}">
+
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-7">
+                                <label class="field-label">Дата</label>
+                                <input type="date" name="sessionDate" class="form-control modern-input tabular-nums"
+                                       th:value="${#temporals.format(#temporals.createNow(), 'yyyy-MM-dd')}" required>
+                            </div>
+                            <div class="col-md-5">
+                                <label class="field-label">Час початку</label>
+                                <input type="time" name="sessionTime" class="form-control modern-input tabular-nums" value="08:30" required>
+                            </div>
+                        </div>
+
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-7">
+                                <label class="field-label">Вид колонки / заняття</label>
+                                <select name="lessonType" class="form-select modern-select">
+                                    <option th:each="lType : ${ltList}" th:value="${lType.code}" th:text="${lType.name}"></option>
+                                    <option th:if="${ltList == null || #lists.isEmpty(ltList)}" value="LESSON">Урок</option>
+                                </select>
+                            </div>
+                            <div class="col-md-5">
+                                <label class="field-label">Статус колонки</label>
+                                <select name="status" class="form-select modern-select">
+                                    <option value="">Авто (за датою)</option>
+                                    <option value="CONDUCTED">Проведено</option>
+                                    <option value="PLANNED">Заплановано</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="field-label">Тема (необов'язково)</label>
+                            <input type="text" name="topic" class="form-control modern-input" placeholder="Напр: Тематична контрольна робота №1">
+                        </div>
+
+                        <div class="mb-4">
+                            <label class="field-label">Домашнє завдання</label>
+                            <input type="text" name="homework" class="form-control modern-input" placeholder="Параграф, вправа...">
+                        </div>
+
+                        <button type="submit" class="btn btn-primary w-100 rounded-3 py-2.5 fw-semibold shadow-sm">
+                            <i class="fas fa-save me-1"></i> Створити колонку
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="deleteColumnModal" tabindex="-1" th:if="${selectedEnrollment != null}">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-body p-4 p-md-5 text-center">
+                    <div class="mb-3">
+                        <div class="d-inline-flex align-items-center justify-content-center rounded-circle bg-danger bg-opacity-10 text-danger" style="width: 64px; height: 64px;">
+                            <i class="fas fa-trash-alt fa-2x"></i>
+                        </div>
+                    </div>
+                    <h5 class="fw-bold text-danger mb-2">Видалити цю колонку уроку?</h5>
+                    <p class="text-muted small mb-2">
+                        Заняття від <strong id="delColDateLabel" class="text-dark">01.09.2026</strong>
+                        <span id="delColTopicWrap" class="d-none"> («<span id="delColTopicLabel" class="text-dark"></span>»)</span>
+                        та всі виставлені оцінки за нього будуть безповоротно видалені.
+                    </p>
+                    <form id="deleteColumnForm" th:action="@{/teacher/gradebook/session/delete}" method="post" class="m-0">
+                        <input type="hidden" id="deleteColumnSessionId" name="sessionId">
+                        <input type="hidden" name="enrollmentId" th:value="${selectedEnrollmentId}">
+                        <input type="hidden" name="termId" th:value="${selectedTermId}">
+                        <div class="d-flex justify-content-center gap-2 mt-4">
+                            <button type="button" class="btn btn-light border rounded-pill px-4 fw-semibold" data-bs-dismiss="modal">Скасувати</button>
+                            <button type="submit" class="btn btn-danger rounded-pill px-4 fw-semibold">Так, видалити</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: АВТОРОЗРАХУНОК ПІДСУМКОВОЇ КОЛОНКИ -->
+    <div class="modal fade" id="autoFillSummaryModal" tabindex="-1" th:if="${selectedEnrollment != null}">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-body p-4 p-md-5 text-center">
+                    <div class="mb-3">
+                        <div class="d-inline-flex align-items-center justify-content-center rounded-circle bg-primary bg-opacity-10 text-primary" style="width: 64px; height: 64px;">
+                            <i class="fas fa-magic fa-2x"></i>
+                        </div>
+                    </div>
+                    <h5 class="fw-bold text-dark mb-2">Авторозрахунок підсумкових оцінок</h5>
+                    <p class="text-muted small mb-4">
+                        Розрахувати середньозважені бали для всіх порожніх клітинок колонки від
+                        <strong id="autoFillDateLabel" class="text-dark">01.09.2026</strong>?
+                        Вже виставлені оцінки залишаться без змін.
+                    </p>
+                    <div class="d-flex justify-content-center gap-2">
+                        <button type="button" class="btn btn-light border rounded-pill px-4 fw-semibold" data-bs-dismiss="modal">Скасувати</button>
+                        <button type="button" class="btn btn-primary rounded-pill px-4 fw-semibold" onclick="confirmAutoFillSummary()">Розрахувати</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</th:block>
+
+</body>
+</html>

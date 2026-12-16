@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<div th:fragment="content"
+     th:if="${activeTab == 'schedule' && classSchedule != null}"
+     id="curatorScheduleWorkspace"
+     th:data-group-id="${selectedGroup.id}"
+     th:with="prevWeekDate=${classSchedule.weekStart.minusWeeks(1)},
+              nextWeekDate=${classSchedule.weekStart.plusWeeks(1)},
+              todayDate=${T(java.time.LocalDate).now()}">
+
+    <div class="sch-toolbar-card p-3 p-lg-4 mb-3">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pb-3 mb-3 border-bottom">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <a th:href="@{/teacher/curator(groupId=${selectedGroup.id}, periodType=${periodType}, tab='schedule', date=${prevWeekDate})}"
+                   class="btn btn-sm btn-outline-secondary rounded-pill px-3 fw-semibold">
+                    <i class="fas fa-chevron-left me-1"></i> Попередній
+                </a>
+
+                <div class="d-inline-flex align-items-center gap-2 bg-light border rounded-pill px-3 py-1">
+                    <i class="fas fa-calendar-week text-primary"></i>
+                    <span class="fw-bold small tabular-nums">
+                        <span th:text="${#temporals.format(classSchedule.weekStart, 'dd.MM.yyyy')}">01.09.2026</span>
+                        —
+                        <span th:text="${#temporals.format(classSchedule.weekEnd, 'dd.MM.yyyy')}">07.09.2026</span>
+                    </span>
+                    <input type="date"
+                           id="curatorScheduleDatePicker"
+                           class="form-control form-control-sm border-0 bg-transparent p-0 text-muted tabular-nums"
+                           style="width: 118px; font-size: 0.8rem;"
+                           th:value="${scheduleDate}"
+                           th:data-base-url="@{/teacher/curator(groupId=${selectedGroup.id}, periodType=${periodType}, tab='schedule')}"
+                           onchange="if(this.value) window.location.href=this.getAttribute('data-base-url') + '&date=' + this.value">
+                </div>
+
+                <a th:href="@{/teacher/curator(groupId=${selectedGroup.id}, periodType=${periodType}, tab='schedule', date=${nextWeekDate})}"
+                   class="btn btn-sm btn-outline-secondary rounded-pill px-3 fw-semibold">
+                    Наступний <i class="fas fa-chevron-right ms-1"></i>
+                </a>
+
+                <a th:href="@{/teacher/curator(groupId=${selectedGroup.id}, periodType=${periodType}, tab='schedule')}"
+                   class="btn btn-sm btn-light border rounded-pill px-3 fw-semibold text-primary">
+                    Сьогодні
+                </a>
+            </div>
+
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <span th:if="${selectedGroup.shift != null}"
+                      class="badge bg-light text-dark border rounded-pill px-3 py-2">
+                    <i class="fas fa-clock text-primary me-1"></i>
+                    <span th:text="${selectedGroup.shift.name}">1 зміна</span>
+                </span>
+                <span class="badge rounded-pill px-3 py-2"
+                      th:classappend="${classSchedule.numeratorWeek ? 'bg-primary' : 'bg-info text-dark'}">
+                    Тиждень: <strong th:text="${classSchedule.numeratorWeek ? 'Чисельник' : 'Знаменник'}">Чисельник</strong>
+                </span>
+            </div>
+        </div>
+
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pb-3 mb-3 border-bottom">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <div class="sch-segmented" id="curatorCategoryFilterGroup" role="group">
+                    <button type="button" class="btn-seg active" data-category="ALL"
+                            onclick="CuratorScheduleFilter.setCategory('ALL')">
+                        <i class="fas fa-layer-group"></i>
+                        <span>Усі</span>
+                        <span class="sch-seg-count" th:text="${scheduleCounts['total']}">0</span>
+                    </button>
+                    <button type="button" class="btn-seg" data-category="WHOLE_CLASS"
+                            onclick="CuratorScheduleFilter.setCategory('WHOLE_CLASS')">
+                        <i class="fas fa-users"></i>
+                        <span>Увесь клас</span>
+                        <span class="sch-seg-count" th:text="${scheduleCounts['wholeClass']}">0</span>
+                    </button>
+                    <button type="button" class="btn-seg" data-category="SUBGROUP"
+                            onclick="CuratorScheduleFilter.setCategory('SUBGROUP')">
+                        <i class="fas fa-user-friends"></i>
+                        <span>Підгрупи</span>
+                        <span class="sch-seg-count" th:text="${scheduleCounts['subgroup']}">0</span>
+                    </button>
+                    <button type="button" class="btn-seg" data-category="INDIVIDUAL"
+                            onclick="CuratorScheduleFilter.setCategory('INDIVIDUAL')">
+                        <i class="fas fa-user"></i>
+                        <span>Індивідуальні</span>
+                        <span class="sch-seg-count" th:text="${scheduleCounts['individual']}">0</span>
+                    </button>
+                </div>
+
+                <select id="curatorSubgroupSelect"
+                        th:if="${subgroups != null && !#lists.isEmpty(subgroups)}"
+                        class="form-select form-select-sm sch-filter-select"
+                        onchange="CuratorScheduleFilter.setSubgroup(this.value)">
+                    <option value="ALL">Усі підгрупи</option>
+                    <option th:each="sg : ${subgroups}"
+                            th:value="${sg.id}"
+                            th:text="${sg.name}">Підгрупа 1</option>
+                </select>
+
+                <select id="curatorStudentSelect"
+                        th:if="${individualStudents != null && !#lists.isEmpty(individualStudents)}"
+                        class="form-select form-select-sm sch-filter-select"
+                        onchange="CuratorScheduleFilter.setStudent(this.value)">
+                    <option value="ALL">Усі учні (індивідуальне)</option>
+                    <option th:each="st : ${individualStudents}"
+                            th:value="${st.id}"
+                            th:text="${st.fullName}">ПІБ учня</option>
+                </select>
+            </div>
+
+            <div class="d-flex align-items-center gap-2 small text-muted tabular-nums">
+                <span>Показано уроків: <strong id="curatorVisibleLessonsCount" class="text-dark" th:text="${scheduleCounts['total']}">0</strong></span>
+                <button type="button" id="curatorResetScheduleFiltersBtn"
+                        class="btn btn-sm btn-light border rounded-pill px-2.5 d-none"
+                        onclick="CuratorScheduleFilter.reset()">
+                    <i class="fas fa-times me-1"></i> Скинути
+                </button>
+            </div>
+        </div>
+
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <div class="d-flex flex-wrap align-items-center gap-2 flex-grow-1">
+                <div class="input-group input-group-sm" style="max-width: 310px;">
+                    <span class="input-group-text bg-light border-end-0 rounded-start-pill ps-3">
+                        <i class="fas fa-search text-muted"></i>
+                    </span>
+                    <input type="text" id="curatorScheduleSearchInput"
+                           class="form-control bg-light border-start-0 rounded-end-pill"
+                           placeholder="Пошук предмета, вчителя, кабінету..."
+                           oninput="CuratorScheduleFilter.setSearch(this.value)">
+                </div>
+
+                <div class="sch-segmented" id="curatorParityFilterGroup">
+                    <button type="button" class="btn-seg active" data-parity="ALL"
+                            onclick="CuratorScheduleFilter.setParity('ALL')">Усі тижні</button>
+                    <button type="button" class="btn-seg" data-parity="NUMERATOR"
+                            onclick="CuratorScheduleFilter.setParity('NUMERATOR')">Чисельник</button>
+                    <button type="button" class="btn-seg" data-parity="DENOMINATOR"
+                            onclick="CuratorScheduleFilter.setParity('DENOMINATOR')">Знаменник</button>
+                </div>
+
+                <button type="button" id="curatorSubstitutedToggleBtn"
+                        th:if="${scheduleCounts['substituted'] > 0}"
+                        class="btn btn-sm btn-outline-warning rounded-pill px-3 fw-semibold"
+                        onclick="CuratorScheduleFilter.toggleSubstitutedOnly()">
+                    <i class="fas fa-exchange-alt me-1"></i>
+                    Лише заміни
+                    <span class="badge bg-warning text-dark ms-1" th:text="${scheduleCounts['substituted']}">0</span>
+                </button>
+            </div>
+
+            <div class="d-flex flex-wrap align-items-center gap-3 small text-muted">
+                <span class="d-inline-flex align-items-center gap-1">
+                    <span class="d-inline-block rounded-1" style="width: 10px; height: 10px; background: #2563eb;"></span> Клас
+                </span>
+                <span class="d-inline-flex align-items-center gap-1">
+                    <span class="d-inline-block rounded-1" style="width: 10px; height: 10px; background: #0891b2;"></span> Підгрупа
+                </span>
+                <span class="d-inline-flex align-items-center gap-1">
+                    <span class="d-inline-block rounded-1" style="width: 10px; height: 10px; background: #7c3aed;"></span> Індивідуально
+                </span>
+                <span class="d-inline-flex align-items-center gap-1">
+                    <span class="d-inline-block rounded-1" style="width: 10px; height: 10px; background: #d97706;"></span> Заміна
+                </span>
+            </div>
+        </div>
+    </div>
+
+    <div th:if="${scheduleCounts['total'] == 0}" class="surface-card p-5 text-center">
+        <div class="d-inline-flex align-items-center justify-content-center rounded-circle bg-primary bg-opacity-10 text-primary mb-3"
+             style="width: 56px; height: 56px;">
+            <i class="fas fa-calendar-times fa-lg"></i>
+        </div>
+        <h5 class="fw-bold text-dark mb-1">На обраний тиждень занять не заплановано</h5>
+        <p class="small text-muted mb-0">Можливо, цей тиждень припадає на канікули, вихідні дні або розклад для класу ще не заповнено.</p>
+    </div>
+
+    <th:block th:if="${scheduleCounts['total'] > 0}">
+        <div id="curatorFilterEmptyBanner" class="surface-card p-4 text-center mb-3 d-none">
+            <i class="fas fa-filter text-muted fa-lg mb-2"></i>
+            <div class="fw-bold text-dark">За обраними параметрами фільтра уроків не знайдено</div>
+            <div class="small text-muted mb-2">Спробуйте змінити категорію занять, підгрупу або пошуковий запит.</div>
+            <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-semibold"
+                    onclick="CuratorScheduleFilter.reset()">
+                Скинути всі фільтри
+            </button>
+        </div>
+
+        <div class="sch-matrix-wrap" id="curatorScheduleMatrixWrap"
+             th:with="rowLessonNumbers=${!#lists.isEmpty(shiftSlots) ? shiftSlots.![lessonNumber] : classSchedule.lessonNumbers}">
+            <table class="sch-matrix-table" id="curatorScheduleMatrix">
+                <thead>
+                    <tr>
+                        <th class="sch-col-bell">Урок / Час</th>
+                        <th th:each="day : ${classSchedule.days}"
+                            th:classappend="${day.today ? 'sch-today-col' : ''}">
+                            <div class="d-flex align-items-center justify-content-center gap-1">
+                                <span th:text="${day.dayName}">Понеділок</span>
+                                <span th:if="${day.today}" class="badge bg-primary rounded-pill" style="font-size: 0.62rem;">Сьогодні</span>
+                            </div>
+                            <div class="small fw-normal text-muted tabular-nums mt-0.5"
+                                 th:text="${#temporals.format(day.date, 'dd.MM')}">01.09</div>
+                        </th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="lessonNum : ${rowLessonNumbers}"
+                        th:with="bell=${classSchedule.getBell(lessonNum)}">
+                        <td class="sch-bell-cell">
+                            <div class="sch-bell-num tabular-nums" th:text="${lessonNum + ' урок'}">1 урок</div>
+                            <div class="sch-bell-time tabular-nums"
+                                 th:if="${bell != null && bell.startTime != null && bell.endTime != null}"
+                                 th:text="${#temporals.format(bell.startTime, 'HH:mm') + ' – ' + #temporals.format(bell.endTime, 'HH:mm')}">
+                                08:30 – 09:15
+                            </div>
+                        </td>
+
+                        <td th:each="day : ${classSchedule.days}"
+                            th:with="items=${classSchedule.getItems(lessonNum, day.dayOfWeek)}"
+                            th:classappend="${day.today ? 'sch-today-cell' : ''}">
+
+                            <div class="sch-cell-inner js-sch-cell">
+                                <th:block th:if="${items != null && !#lists.isEmpty(items)}">
+                                    <div th:each="item : ${items}"
+                                         class="sch-slot-card js-sch-slot-card"
+                                         th:classappend="${(item.subgroup ? 'cat-subgroup' : (item.individual ? 'cat-individual' : 'cat-whole')) + (item.substituted ? ' is-substituted' : '')}"
+                                         th:data-category="${item.categoryCode}"
+                                         th:data-subgroup-id="${item.subgroupId != null ? item.subgroupId : ''}"
+                                         th:data-student-id="${item.studentId != null ? item.studentId : ''}"
+                                         th:data-parity="${item.weekParity != null ? item.weekParity : 'ALL'}"
+                                         th:data-substituted="${item.substituted ? 'true' : 'false'}"
+                                         th:data-search="${#strings.toLowerCase((item.subjectName != null ? item.subjectName : '') + ' ' + (item.teacherName != null ? item.teacherName : '') + ' ' + (item.originalTeacherName != null ? item.originalTeacherName : '') + ' ' + (item.roomName != null ? item.roomName : '') + ' ' + (item.targetLabel != null ? item.targetLabel : ''))}">
+
+                                        <div class="sch-slot-meta">
+                                            <span th:if="${item.wholeClass}"
+                                                  class="sch-cat-badge cat-whole">Увесь клас</span>
+                                            <span th:if="${item.subgroup}"
+                                                  class="sch-cat-badge cat-subgroup"
+                                                  th:text="${item.targetLabel}"
+                                                  th:title="${item.targetLabel}">Підгрупа 1</span>
+                                            <span th:if="${item.individual}"
+                                                  class="sch-cat-badge cat-individual"
+                                                  th:text="${item.targetLabel}"
+                                                  th:title="${item.targetLabel}">Іванчук О.</span>
+
+                                            <div class="d-inline-flex align-items-center gap-1">
+                                                <span th:if="${item.substituted}" class="sch-sub-tag"
+                                                      th:title="${item.substitutionNote != null ? item.substitutionNote : 'Заміна викладача'}">
+                                                    Заміна
+                                                </span>
+                                                <span th:if="${item.weekParity == 'NUMERATOR'}" class="sch-parity-tag num">Чис.</span>
+                                                <span th:if="${item.weekParity == 'DENOMINATOR'}" class="sch-parity-tag den">Знам.</span>
+                                            </div>
+                                        </div>
+
+                                        <div class="sch-slot-subject" th:text="${item.subjectName}">Математика</div>
+
+                                        <div class="sch-slot-subline">
+                                            <div class="min-w-0">
+                                                <th:block th:if="${item.substituted}">
+                                                    <div th:if="${item.originalTeacherName != null && !#strings.isEmpty(item.originalTeacherName)}"
+                                                         class="text-muted text-decoration-line-through text-truncate"
+                                                         style="font-size: 0.68rem;"
+                                                         th:text="${item.originalTeacherName}">Основний вчитель</div>
+                                                    <div class="fw-semibold text-dark text-truncate">
+                                                        <i class="fas fa-user-check text-warning me-1"></i>
+                                                        <span th:text="${item.teacherName}">Замінюючий вчитель</span>
+                                                    </div>
+                                                </th:block>
+                                                <th:block th:unless="${item.substituted}">
+                                                    <span class="text-truncate d-inline-block" style="max-width: 145px;"
+                                                          th:title="${item.teacherName}">
+                                                        <i class="fas fa-chalkboard-teacher text-muted me-1"></i>
+                                                        <span th:text="${item.teacherName}">Викладач</span>
+                                                    </span>
+                                                </th:block>
+                                            </div>
+
+                                            <span th:if="${item.roomName != null && !#strings.isEmpty(item.roomName)}"
+                                                  class="sch-room-pill"
+                                                  th:text="'Каб. ' + ${item.roomName}">Каб. 204</span>
+                                        </div>
+                                    </div>
+                                </th:block>
+
+                                <div class="sch-empty-readonly js-sch-cell-placeholder"
+                                     th:classappend="${items != null && !#lists.isEmpty(items) ? 'd-none' : ''}">
+                                    —
+                                </div>
+                            </div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </th:block>
+</div>
+</body>
+</html>

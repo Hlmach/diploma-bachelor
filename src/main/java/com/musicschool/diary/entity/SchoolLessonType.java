@@ -53,12 +53,21 @@ public class SchoolLessonType {
     @Column(name = "is_active", nullable = false)
     private Boolean isActive = true;
 
+    @Column(name = "is_default", nullable = false)
+    private Boolean isDefault = true;
+
     public SchoolLessonType() {
     }
 
     public SchoolLessonType(School school, String code, String name, String shortName,
                             String badgeColor, String iconClass, Double weight,
                             Boolean isSummary, Integer sortOrder) {
+        this(school, code, name, shortName, badgeColor, iconClass, weight, isSummary, sortOrder, true);
+    }
+
+    public SchoolLessonType(School school, String code, String name, String shortName,
+                            String badgeColor, String iconClass, Double weight,
+                            Boolean isSummary, Integer sortOrder, Boolean isDefault) {
         this.school = school;
         this.code = code;
         this.name = name;
@@ -69,6 +78,7 @@ public class SchoolLessonType {
         this.isSummary = isSummary;
         this.sortOrder = sortOrder;
         this.isActive = true;
+        this.isDefault = (isDefault != null) ? isDefault : true;
     }
 
     public Integer getId() {
@@ -157,5 +167,13 @@ public class SchoolLessonType {
 
     public void setIsActive(Boolean isActive) {
         this.isActive = isActive;
+    }
+
+    public Boolean getIsDefault() {
+        return isDefault;
+    }
+
+    public void setIsDefault(Boolean isDefault) {
+        this.isDefault = isDefault;
     }
 }

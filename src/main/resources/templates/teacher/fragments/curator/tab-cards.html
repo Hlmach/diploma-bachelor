@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<div th:fragment="content" th:if="${activeYear != null && activeTab == 'cards'}" class="surface-card">
+    <div class="surface-card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div>
+            <h5 class="fw-bold mb-1">Індивідуальні табелі учнів класу <span class="text-primary" th:text="${selectedGroup.name}">7-А</span></h5>
+            <div class="small text-muted">Перевірте кількість пропущених уроків, внесіть рішення педагогічної ради та опублікуйте табелі.</div>
+        </div>
+
+        <div class="d-flex gap-2 flex-wrap">
+            <button type="button" class="btn btn-outline-primary btn-sm rounded-3 px-3 fw-semibold"
+                    onclick="openBulkDecisionModal()">
+                <i class="fas fa-gavel me-1"></i> Масове рішення педради
+            </button>
+
+            <form th:action="@{/teacher/curator/publish}" method="post" class="m-0" onsubmit="return submitPublishSelected(this);">
+                <input type="hidden" name="groupId" th:value="${selectedGroup.id}">
+                <input type="hidden" name="periodType" th:value="${periodType}">
+                <input type="hidden" name="publishAll" value="false">
+                <div id="bulkSelectedContainer"></div>
+                <button type="submit" class="btn btn-outline-success btn-sm rounded-3 px-3 fw-semibold">
+                    <i class="fas fa-paper-plane me-1"></i> Опублікувати обрані
+                </button>
+            </form>
+
+            <form id="publishAllCardsForm" th:action="@{/teacher/curator/publish}" method="post" class="m-0">
+                <input type="hidden" name="groupId" th:value="${selectedGroup.id}">
+                <input type="hidden" name="periodType" th:value="${periodType}">
+                <input type="hidden" name="publishAll" value="true">
+                <button type="button"
+                        class="btn btn-success btn-sm rounded-3 px-3 fw-semibold shadow-sm"
+                        data-bs-toggle="modal"
+                        data-bs-target="#publishAllConfirmModal">
+                    <i class="fas fa-check-double me-1"></i> Опублікувати всі
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <div class="p-3 px-4">
+        <div class="table-responsive">
+            <table class="table modern-table align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th style="width: 38px;" class="text-center">
+                            <input type="checkbox" class="form-check-input" id="selectAllCards" onclick="toggleAllReportCards(this)">
+                        </th>
+                        <th>Прізвище та ім'я учня</th>
+                        <th class="text-center">Середній бал</th>
+                        <th class="text-center">Пропуски (Усього / Хв.)</th>
+                        <th>Рішення педагогічної ради</th>
+                        <th class="text-center">Статус</th>
+                        <th class="text-end">Дії</th>
+                    </tr>
+                </thead>
+                <tbody id="curatorCardsBody">
+                    <tr th:each="row : ${overview.studentRows}">
+                        <td class="text-center">
+                            <input th:if="${row.reportCardId != null}"
+                                   type="checkbox"
+                                   class="form-check-input js-card-checkbox"
+                                   th:value="${row.reportCardId}"
+                                   onchange="updateBulkSelectedCount()">
+                        </td>
+                        <td>
+                            <div class="fw-semibold text-dark js-card-student-name" th:text="${row.studentName}">Іванов Іван</div>
+                            <span th:if="${row.individualStudy}" class="badge bg-info bg-opacity-10 text-info border border-info border-opacity-25" style="font-size: 0.65rem;">Індивідуальне навчання</span>
+                        </td>
+                        <td class="text-center fw-bold text-primary tabular-nums"
+                            th:text="${row.averageScore != null ? #numbers.formatDecimal(row.averageScore, 1, 1) : '—'}">
+                            10.2
+                        </td>
+                        <td class="text-center tabular-nums">
+                            <span class="badge bg-light text-dark border px-2.5 py-1.5 rounded-pill">
+                                <strong th:text="${row.missedTotal}">0</strong>
+                                <span class="text-muted">/</span>
+                                <span class="text-info fw-semibold" th:text="${row.missedIllness}">0</span>
+                            </span>
+                        </td>
+                        <td>
+                            <div th:if="${row.councilDecision != null && !#strings.isEmpty(row.councilDecision)}" class="small fw-semibold text-dark" th:text="${row.councilDecision}">
+                                Переведено до 6-А класу
+                            </div>
+                            <div th:if="${row.protocolNumber != null && !#strings.isEmpty(row.protocolNumber)}" class="text-muted" style="font-size: 0.74rem;">
+                                Протокол № <span th:text="${row.protocolNumber}">12</span>
+                                <span th:if="${row.protocolDate != null}" th:text="' від ' + ${#temporals.format(row.protocolDate, 'dd.MM.yyyy')}"></span>
+                            </div>
+                            <span th:if="${row.councilDecision == null || #strings.isEmpty(row.councilDecision)}" class="text-muted small">—</span>
+                        </td>
+                        <td class="text-center">
+                            <span th:if="${row.reportCardStatus == 'PUBLISHED'}"
+                                  class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 rounded-pill px-3 py-1.5">
+                                <i class="fas fa-check-circle me-1"></i> Опубліковано
+                            </span>
+                            <span th:if="${row.reportCardStatus == 'DRAFT'}"
+                                  class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25 rounded-pill px-3 py-1.5">
+                                Чернетка
+                            </span>
+                            <span th:if="${row.reportCardStatus == null}"
+                                  class="badge bg-warning bg-opacity-10 text-warning border border-warning border-opacity-25 rounded-pill px-3 py-1.5">
+                                Не сформовано
+                            </span>
+                        </td>
+                        <td class="text-end">
+                            <div class="d-inline-flex gap-1" th:if="${row.reportCardId != null}">
+                                <button type="button"
+                                        class="btn btn-sm btn-outline-primary rounded-3 px-2.5 fw-semibold js-edit-card-btn"
+                                        th:data-id="${row.reportCardId}"
+                                        th:data-student="${row.studentName}"
+                                        th:data-total="${row.missedTotal}"
+                                        th:data-illness="${row.missedIllness}"
+                                        th:data-decision="${row.councilDecision}"
+                                        th:data-protocol="${row.protocolNumber}"
+                                        th:data-date="${row.protocolDate}"
+                                        onclick="openEditCardModal(this)"
+                                        title="Редагувати пропуски та рішення педради">
+                                    <i class="fas fa-pen"></i>
+                                </button>
+
+                                <a th:href="@{/teacher/curator/print(groupId=${selectedGroup.id}, periodType=${periodType}, studentId=${row.studentId})}"
+                                   target="_blank"
+                                   class="btn btn-sm btn-outline-dark rounded-3 px-2.5"
+                                   title="Друкувати індивідуальний табель">
+                                    <i class="fas fa-print"></i>
+                                </a>
+
+                                <form th:if="${row.reportCardStatus == 'PUBLISHED'}"
+                                      th:action="@{/teacher/curator/unpublish}" method="post" class="m-0">
+                                    <input type="hidden" name="reportCardId" th:value="${row.reportCardId}">
+                                    <input type="hidden" name="groupId" th:value="${selectedGroup.id}">
+                                    <input type="hidden" name="periodType" th:value="${periodType}">
+                                    <button type="submit" class="btn btn-sm btn-outline-secondary rounded-3 px-2.5" title="Відкликати публікацію в чернетку">
+                                        <i class="fas fa-undo"></i>
+                                    </button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+</body>
+</html>

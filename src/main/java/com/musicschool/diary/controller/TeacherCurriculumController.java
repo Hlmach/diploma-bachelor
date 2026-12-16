@@ -12,7 +12,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -35,6 +34,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.musicschool.diary.dto.EffectiveLessonTypeDto;
 import com.musicschool.diary.entity.AcademicTerm;
 import com.musicschool.diary.entity.AcademicYear;
 import com.musicschool.diary.entity.CurriculumPlanItem;
@@ -43,7 +43,6 @@ import com.musicschool.diary.entity.LessonRecord;
 import com.musicschool.diary.entity.LessonSession;
 import com.musicschool.diary.entity.ScheduleSlot;
 import com.musicschool.diary.entity.School;
-import com.musicschool.diary.entity.SchoolLessonType;
 import com.musicschool.diary.entity.StudyGroup;
 import com.musicschool.diary.entity.User;
 import com.musicschool.diary.repository.AcademicYearRepository;
@@ -51,9 +50,9 @@ import com.musicschool.diary.repository.CurriculumPlanItemRepository;
 import com.musicschool.diary.repository.EnrollmentRepository;
 import com.musicschool.diary.repository.LessonSessionRepository;
 import com.musicschool.diary.repository.ScheduleSlotRepository;
-import com.musicschool.diary.repository.SchoolLessonTypeRepository;
 import com.musicschool.diary.repository.StudyGroupRepository;
 import com.musicschool.diary.service.AcademicCalendarService;
+import com.musicschool.diary.service.LessonTypeResolverService;
 
 import jakarta.servlet.http.HttpSession;
 
@@ -73,31 +72,31 @@ public class TeacherCurriculumController {
 
     private final EnrollmentRepository enrollmentRepo;
     private final AcademicYearRepository academicYearRepo;
-    private final SchoolLessonTypeRepository lessonTypeRepo;
     private final CurriculumPlanItemRepository planRepo;
     private final LessonSessionRepository sessionRepo;
     private final StudyGroupRepository groupRepo;
     private final ScheduleSlotRepository scheduleSlotRepo;
     private final AcademicCalendarService academicCalendarService;
+    private final LessonTypeResolverService lessonTypeResolver;
     private final RabbitTemplate rabbitTemplate;
 
     public TeacherCurriculumController(EnrollmentRepository enrollmentRepo,
                                        AcademicYearRepository academicYearRepo,
-                                       SchoolLessonTypeRepository lessonTypeRepo,
                                        CurriculumPlanItemRepository planRepo,
                                        LessonSessionRepository sessionRepo,
                                        StudyGroupRepository groupRepo,
                                        ScheduleSlotRepository scheduleSlotRepo,
                                        AcademicCalendarService academicCalendarService,
+                                       LessonTypeResolverService lessonTypeResolver,
                                        RabbitTemplate rabbitTemplate) {
         this.enrollmentRepo = enrollmentRepo;
         this.academicYearRepo = academicYearRepo;
-        this.lessonTypeRepo = lessonTypeRepo;
         this.planRepo = planRepo;
         this.sessionRepo = sessionRepo;
         this.groupRepo = groupRepo;
         this.scheduleSlotRepo = scheduleSlotRepo;
         this.academicCalendarService = academicCalendarService;
+        this.lessonTypeResolver = lessonTypeResolver;
         this.rabbitTemplate = rabbitTemplate;
     }
 
@@ -134,14 +133,14 @@ public class TeacherCurriculumController {
         return Collections.emptyList();
     }
 
-    private List<SchoolLessonType> getSchoolLessonTypes(School school) {
-        if (school == null || school.getId() == null) {
-            return Collections.emptyList();
+    private List<EffectiveLessonTypeDto> getEffectiveLessonTypes(Enrollment enrollment, School fallbackSchool) {
+        if (enrollment != null) {
+            return lessonTypeResolver.resolveAllForEnrollment(enrollment);
         }
-        return lessonTypeRepo.findAll().stream()
-                .filter(lt -> lt.getSchool() != null && Objects.equals(lt.getSchool().getId(), school.getId()))
-                .sorted(Comparator.comparing(SchoolLessonType::getId, Comparator.nullsLast(Comparator.naturalOrder())))
-                .collect(Collectors.toList());
+        if (fallbackSchool != null) {
+            return new ArrayList<>(lessonTypeResolver.getSchoolMapByCode(fallbackSchool).values());
+        }
+        return Collections.emptyList();
     }
 
     private AcademicTerm resolveSelectedTerm(School school, Integer termId) {
@@ -204,7 +203,7 @@ public class TeacherCurriculumController {
             User teacher,
             AcademicTerm term,
             List<CurriculumPlanItem> planItems,
-            List<SchoolLessonType> lessonTypes) {
+            List<EffectiveLessonTypeDto> lessonTypes) {
 
         School school = enrollment.getSchool();
         LocalDate startDate = null;
@@ -250,9 +249,7 @@ public class TeacherCurriculumController {
                     ls.setEnrollment(enrollment);
                     ls.setConductedByTeacher(teacher);
                     ls.setLessonDate(LocalDateTime.of(d, time));
-                    ls.setLessonType(slot.getLessonType() != null && !slot.getLessonType().isBlank()
-                            ? slot.getLessonType()
-                            : "LESSON");
+                    ls.setLessonType(resolveLessonTypeCode(slot.getLessonType(), lessonTypes));
                     ls.setTopic("");
                     ls.setHomework("");
                     ls.setStatus(LessonSession.STATUS_PLANNED);
@@ -318,6 +315,7 @@ public class TeacherCurriculumController {
     }
 
     @GetMapping
+    @Transactional(readOnly = true)
     public String viewCurriculum(
             @RequestParam(required = false) Integer enrollmentId,
             @RequestParam(required = false) Integer termId,
@@ -368,13 +366,15 @@ public class TeacherCurriculumController {
 
         AcademicTerm selectedTerm = resolveSelectedTerm(school, termId);
 
-        List<SchoolLessonType> lessonTypes = getSchoolLessonTypes(school);
-        Map<String, SchoolLessonType> lessonTypeByCode = new LinkedHashMap<>();
-        for (SchoolLessonType lt : lessonTypes) {
-            if (lt.getCode() != null) {
-                lessonTypeByCode.put(lt.getCode(), lt);
-            }
-        }
+        List<EffectiveLessonTypeDto> enabledLessonTypes = (selectedEnrollment != null)
+                ? lessonTypeResolver.getEnabledForEnrollment(selectedEnrollment)
+                : getEffectiveLessonTypes(null, school).stream()
+                        .filter(EffectiveLessonTypeDto::isEnabled)
+                        .toList();
+
+        Map<String, EffectiveLessonTypeDto> lessonTypeByCode = (selectedEnrollment != null)
+                ? lessonTypeResolver.getEffectiveMapByCode(selectedEnrollment)
+                : lessonTypeResolver.getSchoolMapByCode(school);
 
         List<CurriculumPlanItem> planItems = (selectedEnrollment != null)
                 ? loadPlanItems(selectedEnrollment.getId(), selectedTerm)
@@ -411,7 +411,7 @@ public class TeacherCurriculumController {
         model.addAttribute("terms", terms);
         model.addAttribute("selectedTerm", selectedTerm);
         model.addAttribute("selectedTermId", selectedTerm != null ? selectedTerm.getId() : null);
-        model.addAttribute("lessonTypes", lessonTypes);
+        model.addAttribute("lessonTypes", enabledLessonTypes);
         model.addAttribute("lessonTypeByCode", lessonTypeByCode);
         model.addAttribute("planItems", planItems);
         model.addAttribute("totalPlannedHours", totalPlannedHours);
@@ -450,7 +450,7 @@ public class TeacherCurriculumController {
         }
 
         AcademicTerm term = resolveSelectedTerm(enrollment.getSchool(), termId);
-        List<SchoolLessonType> lessonTypes = getSchoolLessonTypes(enrollment.getSchool());
+        List<EffectiveLessonTypeDto> lessonTypes = getEffectiveLessonTypes(enrollment, enrollment.getSchool());
 
         CurriculumPlanItem item = (id != null)
                 ? planRepo.findById(id).orElse(new CurriculumPlanItem())
@@ -572,7 +572,7 @@ public class TeacherCurriculumController {
         }
 
         AcademicTerm term = resolveSelectedTerm(enrollment.getSchool(), termId);
-        List<SchoolLessonType> lessonTypes = getSchoolLessonTypes(enrollment.getSchool());
+        List<EffectiveLessonTypeDto> lessonTypes = getEffectiveLessonTypes(enrollment, enrollment.getSchool());
 
         if ("REPLACE".equalsIgnoreCase(importMode)) {
             if (term != null && term.getId() != null) {
@@ -668,7 +668,7 @@ public class TeacherCurriculumController {
         }
 
         AcademicTerm term = resolveSelectedTerm(enrollment.getSchool(), termId);
-        List<SchoolLessonType> lessonTypes = getSchoolLessonTypes(enrollment.getSchool());
+        List<EffectiveLessonTypeDto> lessonTypes = getEffectiveLessonTypes(enrollment, enrollment.getSchool());
 
         if ("REPLACE".equalsIgnoreCase(importMode)) {
             if (term != null && term.getId() != null) {
@@ -742,7 +742,7 @@ public class TeacherCurriculumController {
         }
 
         AcademicTerm term = resolveSelectedTerm(enrollment.getSchool(), termId);
-        List<SchoolLessonType> lessonTypes = getSchoolLessonTypes(enrollment.getSchool());
+        List<EffectiveLessonTypeDto> lessonTypes = getEffectiveLessonTypes(enrollment, enrollment.getSchool());
         List<CurriculumPlanItem> planItems = loadPlanItems(enrollmentId, term);
         if (planItems.isEmpty()) {
             return "redirect:/teacher/curriculum?enrollmentId=" + enrollmentId
@@ -877,12 +877,12 @@ public class TeacherCurriculumController {
         return result;
     }
 
-    private String matchLessonTypeByKeywords(String rawType, List<SchoolLessonType> lessonTypes) {
+    private String matchLessonTypeByKeywords(String rawType, List<EffectiveLessonTypeDto> lessonTypes) {
         if (rawType == null || rawType.isBlank()) {
             return null;
         }
         String trimmed = rawType.trim();
-        for (SchoolLessonType lt : lessonTypes) {
+        for (EffectiveLessonTypeDto lt : lessonTypes) {
             if (lt.getCode() != null && lt.getCode().equalsIgnoreCase(trimmed)) {
                 return lt.getCode();
             }
@@ -892,7 +892,7 @@ public class TeacherCurriculumController {
         }
 
         String lower = trimmed.toLowerCase(Locale.ROOT);
-        for (SchoolLessonType lt : lessonTypes) {
+        for (EffectiveLessonTypeDto lt : lessonTypes) {
             String codeLower = lt.getCode() != null ? lt.getCode().toLowerCase(Locale.ROOT) : "";
             String nameLower = lt.getName() != null ? lt.getName().toLowerCase(Locale.ROOT) : "";
 
@@ -918,20 +918,27 @@ public class TeacherCurriculumController {
         return null;
     }
 
-    private String resolveLessonTypeCode(String rawType, List<SchoolLessonType> lessonTypes) {
+    private String resolveLessonTypeCode(String rawType, List<EffectiveLessonTypeDto> lessonTypes) {
         String matched = matchLessonTypeByKeywords(rawType, lessonTypes);
-        return matched != null ? matched : "LESSON";
+        if (matched != null) {
+            return matched;
+        }
+        return lessonTypes.stream()
+                .filter(lt -> lt.isEnabled() && !lt.isSummary() && lt.getCode() != null)
+                .map(EffectiveLessonTypeDto::getCode)
+                .findFirst()
+                .orElse("LESSON");
     }
 
-    private boolean isKnownLessonType(String rawType, List<SchoolLessonType> lessonTypes) {
+    private boolean isKnownLessonType(String rawType, List<EffectiveLessonTypeDto> lessonTypes) {
         return matchLessonTypeByKeywords(rawType, lessonTypes) != null;
     }
 
-    private CurriculumPlanItem parseRowToPlanItem(List<String> cols, int defaultOrder, List<SchoolLessonType> lessonTypes) {
+    private CurriculumPlanItem parseRowToPlanItem(List<String> cols, int defaultOrder, List<EffectiveLessonTypeDto> lessonTypes) {
         CurriculumPlanItem item = new CurriculumPlanItem();
         item.setLessonOrder(defaultOrder);
         item.setHours(1);
-        item.setLessonType("LESSON");
+        item.setLessonType(resolveLessonTypeCode(null, lessonTypes));
 
         if (cols.size() == 1) {
             String text = cols.get(0).replaceFirst("^\\d+[.)\\s-]+", "").trim();

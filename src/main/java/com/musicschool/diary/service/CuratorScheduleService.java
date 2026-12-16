@@ -181,10 +181,22 @@ public class CuratorScheduleService {
                 ? academicCalendarService.evaluateWeek(schoolId, weekStart, loadedGroup)
                 : AcademicCalendarService.WeekScheduleSummary.unconfigured(weekStart, weekEnd);
 
-        boolean hasSundayLessons = allSlots.stream()
+        boolean isSundayWorking = true;
+        if (schoolId != null) {
+            if (weekSummary.hideEntireGrid()) {
+                isSundayWorking = false;
+            } else if (weekSummary.days() != null && weekSummary.days().containsKey(weekEnd)) {
+                AcademicCalendarService.DayScheduleStatus sundayStatus = weekSummary.days().get(weekEnd);
+                isSundayWorking = (sundayStatus == null) || sundayStatus.isWorking();
+            } else {
+                isSundayWorking = !academicCalendarService.isLessonHiddenOnDate(schoolId, weekEnd, loadedGroup);
+            }
+        }
+
+        boolean hasSundayLessons = isSundayWorking && allSlots.stream()
                 .anyMatch(s -> s.getDayOfWeek() == DayOfWeek.SUNDAY && s.isActiveOnDate(weekEnd));
 
-        int totalDays = hasSundayLessons ? 7 : 6; // Пн-Сб за замовчуванням, Нд — якщо є заняття
+        int totalDays = hasSundayLessons ? 7 : 6; // Пн-Сб за замовчуванням, Нд — якщо є робочі заняття
         List<CuratorDayHeaderDto> dayHeaders = new ArrayList<>();
         Set<DayOfWeek> nonWorkingDays = new LinkedHashSet<>();
 
@@ -202,6 +214,9 @@ public class CuratorScheduleService {
                     reason = status.reason();
                     nonWorkingDays.add(dow);
                 }
+            } else if (dow == DayOfWeek.SUNDAY && !isSundayWorking) {
+                working = false;
+                nonWorkingDays.add(dow);
             }
 
             dayHeaders.add(new CuratorDayHeaderDto(

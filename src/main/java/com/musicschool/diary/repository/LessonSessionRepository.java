@@ -18,6 +18,8 @@ public interface LessonSessionRepository extends JpaRepository<LessonSession, In
 
     boolean existsByEnrollmentIdAndStatus(Integer enrollmentId, String status);
 
+    boolean existsByEnrollmentSchoolIdAndLessonType(Integer schoolId, String lessonType);
+
     long countByEnrollmentIdAndStatus(Integer enrollmentId, String status);
 
     List<LessonSession> findByEnrollmentIdOrderByLessonDateDesc(Integer enrollmentId);
@@ -25,6 +27,10 @@ public interface LessonSessionRepository extends JpaRepository<LessonSession, In
     List<LessonSession> findByEnrollmentIdAndStatusOrderByLessonDateAsc(Integer enrollmentId, String status);
 
     Optional<LessonSession> findFirstByEnrollmentIdAndStatusOrderByLessonDateAsc(Integer enrollmentId, String status);
+
+    @Query("SELECT DISTINCT s.lessonType FROM LessonSession s " +
+           "WHERE s.enrollment.id = :enrollmentId AND s.lessonType IS NOT NULL")
+    List<String> findDistinctLessonTypesByEnrollmentId(@Param("enrollmentId") Integer enrollmentId);
 
     @Transactional
     void deleteByEnrollmentIdAndStatus(Integer enrollmentId, String status);

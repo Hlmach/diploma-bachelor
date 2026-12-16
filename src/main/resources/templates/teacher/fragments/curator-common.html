@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="uk">
+<body>
+
+<header th:fragment="topbar"
+        class="tw-topbar d-flex align-items-center justify-content-between gap-3">
+    <div class="d-flex align-items-center gap-3 min-w-0">
+        <button type="button" class="btn btn-light border d-lg-none rounded-3" onclick="toggleTeacherSidebar()">
+            <i class="fas fa-bars"></i>
+        </button>
+        <div class="min-w-0">
+            <h1 class="h5 fw-bold mb-0 text-dark text-truncate">Кабінет класного керівника</h1>
+            <div class="small text-muted text-truncate d-none d-sm-block"
+                 th:if="${selectedGroup != null}"
+                 th:text="${selectedGroup.name} + ' — Зведена успішність, розклад класу, облік відвідуваності та табелі'">
+                Зведена успішність, розклад класу, облік відвідуваності та табелі
+            </div>
+        </div>
+    </div>
+
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+        <a th:href="@{/teacher/gradebook}"
+           class="btn btn-primary rounded-3 px-3 fw-semibold btn-sm d-inline-flex align-items-center gap-2 shadow-sm"
+           style="height: 38px;">
+            <i class="fas fa-th"></i>
+            <span>Журнал</span>
+        </a>
+        <a th:href="@{/teacher/dashboard}"
+           class="btn btn-light border rounded-3 px-3 fw-semibold btn-sm d-inline-flex align-items-center gap-2"
+           style="height: 38px;">
+            <i class="fas fa-list-ul text-primary"></i>
+            <span class="d-none d-sm-inline">Облік занять</span>
+        </a>
+        <th:block th:replace="~{teacher/fragments/notifications :: bell}"></th:block>
+    </div>
+</header>
+
+<th:block th:fragment="alerts">
+    <div id="curatorInlineNotice"
+         class="alert alert-modern alert-warning d-none align-items-center mb-3"
+         role="alert">
+        <i class="fas fa-exclamation-circle me-2 fs-5"></i>
+        <span id="curatorInlineNoticeText"></span>
+        <button type="button" class="btn-close ms-auto" onclick="hideCuratorInlineNotice()" aria-label="Закрити"></button>
+    </div>
+
+    <div class="tw-alert-overlay" id="twAlertOverlay">
+        <div th:if="${param.msg != null}" class="alert alert-modern alert-success d-flex align-items-center" role="alert">
+            <i class="fas fa-check-circle me-2 fs-5"></i>
+            <div>
+                <span th:if="${param.msg[0] == 'synced'}">
+                    Дані успішно синхронізовано із предметних журналів. Оновлено табелів: <strong th:text="${param.count != null ? param.count[0] : 0}">0</strong>.
+                </span>
+                <span th:if="${param.msg[0] == 'saved'}">Параметри табеля успішно збережено.</span>
+                <span th:if="${param.msg[0] == 'published'}">Обрані табелі опубліковано для учнів та батьків.</span>
+                <span th:if="${param.msg[0] == 'unpublished'}">Публікацію табеля відкликано у чернетку.</span>
+                <span th:if="${param.msg[0] == 'decision_saved' || param.msg[0] == 'bulk_decision_saved'}">Рішення педагогічної ради збережено.</span>
+                <span th:if="${param.msg[0] != 'synced' && param.msg[0] != 'saved' && param.msg[0] != 'published' && param.msg[0] != 'unpublished' && param.msg[0] != 'decision_saved' && param.msg[0] != 'bulk_decision_saved'}">
+                    Операцію успішно виконано.
+                </span>
+            </div>
+            <button type="button" class="btn-close ms-auto" onclick="dismissFloatingAlert(this.closest('.alert-modern'))" aria-label="Закрити"></button>
+        </div>
+
+        <div th:if="${param.error != null}" class="alert alert-modern alert-danger d-flex align-items-center" role="alert">
+            <i class="fas fa-exclamation-triangle me-2 fs-5"></i>
+            <div>
+                <span th:if="${param.error[0] == 'no_curated_group'}">За вами не закріплено жодного класу для класного керівництва.</span>
+                <span th:if="${param.error[0] == 'no_access' || param.error[0] == 'access_denied'}">У вас немає дозволу на перегляд або зміну даних цього класу.</span>
+                <span th:if="${param.error[0] == 'empty_selection'}">Спочатку оберіть хоча б один табель у таблиці.</span>
+                <span th:if="${param.error[0] != 'no_curated_group' && param.error[0] != 'no_access' && param.error[0] != 'access_denied' && param.error[0] != 'empty_selection'}">
+                    Не вдалося виконати дію. Перевірте коректність введених даних.
+                </span>
+            </div>
+            <button type="button" class="btn-close ms-auto" onclick="dismissFloatingAlert(this.closest('.alert-modern'))" aria-label="Закрити"></button>
+        </div>
+    </div>
+</th:block>
+
+<div th:fragment="toolbar(isGradebookPage)"
+     th:with="curTab=${activeTab != null ? activeTab : 'summary'},
+              groupLbl=${school != null && school.groupLabel != null ? school.groupLabel : 'Клас'}">
+
+    <div th:if="${selectedGroup == null}" class="surface-card p-5 text-center text-muted mb-4">
+        <div class="d-inline-flex align-items-center justify-content-center rounded-circle bg-light border mb-3"
+             style="width: 56px; height: 56px;">
+            <i class="fas fa-users-slash fa-lg text-secondary"></i>
+        </div>
+        <h5 class="fw-bold text-dark mb-1">За вами не закріплено класів</h5>
+        <p class="small mb-0">Зверніться до адміністратора навчального закладу для призначення класного керівництва.</p>
+    </div>
+
+    <div th:if="${selectedGroup != null}" class="surface-card p-3 px-4 mb-4">
+        <div class="d-flex justify-content-between align-items-end flex-wrap gap-3">
+            <div class="d-flex align-items-end flex-wrap gap-3">
+                <div th:with="isSingleGroup=${curatedGroups == null || #lists.size(curatedGroups) <= 1}">
+                    <label class="field-label" th:text="${groupLbl}">Клас</label>
+                    <form th:action="@{${isGradebookPage ? '/teacher/curator/gradebooks' : '/teacher/curator'}}" method="get" class="m-0">
+                        <input type="hidden" name="periodType" th:value="${periodType}">
+                        <input th:if="${!isGradebookPage}" type="hidden" name="tab" th:value="${curTab}">
+                        <select name="groupId"
+                                class="form-select modern-select curator-class-select fw-bold"
+                                th:disabled="${isSingleGroup}"
+                                onchange="this.form.submit()">
+                            <option th:each="g : ${curatedGroups}"
+                                    th:value="${g.id}"
+                                    th:text="${g.name + (g.academicYear != null ? ' (' + g.academicYear + ')' : '')}"
+                                    th:selected="${g.id == selectedGroup.id}">
+                                7-А (2026-2027)
+                            </option>
+                        </select>
+                    </form>
+                </div>
+
+                <div>
+                    <label class="field-label">Звітний період</label>
+                    <div class="period-segmented" role="group">
+                        <a th:if="${isGradebookPage}"
+                           th:href="@{/teacher/curator/gradebooks(groupId=${selectedGroup.id}, enrollmentId=${gradebookView != null ? gradebookView.selectedEnrollmentId : null}, periodType='TERM_1')}"
+                           class="seg-btn"
+                           th:classappend="${periodType == 'TERM_1' ? 'active' : ''}">
+                            І семестр
+                        </a>
+                        <a th:unless="${isGradebookPage}"
+                           th:href="@{/teacher/curator(groupId=${selectedGroup.id}, periodType='TERM_1', tab=${curTab})}"
+                           class="seg-btn"
+                           th:classappend="${periodType == 'TERM_1' ? 'active' : ''}">
+                            І семестр
+                        </a>
+
+                        <a th:if="${isGradebookPage}"
+                           th:href="@{/teacher/curator/gradebooks(groupId=${selectedGroup.id}, enrollmentId=${gradebookView != null ? gradebookView.selectedEnrollmentId : null}, periodType='TERM_2')}"
+                           class="seg-btn"
+                           th:classappend="${periodType == 'TERM_2' ? 'active' : ''}">
+                            ІІ семестр
+                        </a>
+                        <a th:unless="${isGradebookPage}"
+                           th:href="@{/teacher/curator(groupId=${selectedGroup.id}, periodType='TERM_2', tab=${curTab})}"
+                           class="seg-btn"
+                           th:classappend="${periodType == 'TERM_2' ? 'active' : ''}">
+                            ІІ семестр
+                        </a>
+
+                        <a th:href="@{/teacher/curator(groupId=${selectedGroup.id}, periodType='ANNUAL', tab=${isGradebookPage ? 'summary' : curTab})}"
+                           class="seg-btn"
+                           th:classappend="${periodType == 'ANNUAL' ? 'active' : ''}">
+                            Рік
+                        </a>
+                    </div>
+                </div>
+
+                <div th:if="${activeYear != null}">
+                    <span class="field-label">Навчальний рік</span>
+                    <div class="d-inline-flex align-items-center gap-2 bg-light border rounded-3 px-3 fw-semibold text-dark"
+                         style="height: 38px; font-size: 0.88rem;">
+                        <i class="fas fa-calendar-check text-primary"></i>
+                        <span th:text="${activeYear.name}">2026-2027</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="d-flex align-items-center flex-wrap gap-2" th:if="${activeYear != null}">
+                <form th:action="@{/teacher/curator/sync}" method="post" class="m-0">
+                    <input type="hidden" name="groupId" th:value="${selectedGroup.id}">
+                    <input type="hidden" name="periodType" th:value="${periodType}">
+                    <input type="hidden" name="tab" th:value="${isGradebookPage ? 'gradebooks' : curTab}">
+                    <input th:if="${isGradebookPage && gradebookView != null && gradebookView.selectedEnrollmentId != null}"
+                           type="hidden" name="enrollmentId" th:value="${gradebookView.selectedEnrollmentId}">
+                    <button type="submit"
+                            class="btn btn-primary rounded-3 px-3 py-2 fw-semibold shadow-sm d-inline-flex align-items-center gap-2"
+                            style="font-size: 0.86rem;">
+                        <i class="fas fa-sync-alt"></i>
+                        <span>Синхронізувати з журналів</span>
+                    </button>
+                </form>
+
+                <a th:href="@{/teacher/curator/print(groupId=${selectedGroup.id}, periodType=${periodType})}"
+                   target="_blank"
+                   class="btn btn-outline-dark rounded-3 px-3 py-2 fw-semibold d-inline-flex align-items-center gap-2"
+                   style="font-size: 0.86rem;">
+                    <i class="fas fa-print"></i>
+                    <span>Друк усіх табелів (А4)</span>
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div th:fragment="kpis"
+     th:if="${selectedGroup != null && activeYear != null && overview != null}"
+     class="row g-3 mb-4">
+    <div class="col-6 col-xl-3">
+        <div class="kpi-card">
+            <div>
+                <div class="field-label mb-1">Учнів у класі</div>
+                <div class="h3 fw-bold text-dark mb-0 tabular-nums" th:text="${#lists.size(overview.studentRows)}">0</div>
+            </div>
+            <div class="kpi-icon bg-primary bg-opacity-10 text-primary">
+                <i class="fas fa-users"></i>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-xl-3">
+        <div class="kpi-card">
+            <div>
+                <div class="field-label mb-1">Предметів за планом</div>
+                <div class="h3 fw-bold text-primary mb-0 tabular-nums" th:text="${#lists.size(overview.subjectColumns)}">0</div>
+            </div>
+            <div class="kpi-icon bg-info bg-opacity-10 text-info">
+                <i class="fas fa-book"></i>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-xl-3">
+        <div class="kpi-card">
+            <div>
+                <div class="field-label mb-1">Незакритих оцінок</div>
+                <div class="h3 fw-bold mb-0 tabular-nums"
+                     th:classappend="${overview.totalMissingGrades > 0 ? 'text-warning' : 'text-success'}"
+                     th:text="${overview.totalMissingGrades}">0</div>
+            </div>
+            <div class="kpi-icon"
+                 th:classappend="${overview.totalMissingGrades > 0 ? 'bg-warning bg-opacity-10 text-warning' : 'bg-success bg-opacity-10 text-success'}">
+                <i class="fas" th:classappend="${overview.totalMissingGrades > 0 ? 'fa-hourglass-half' : 'fa-check-circle'}"></i>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-xl-3">
+        <div class="kpi-card">
+            <div>
+                <div class="field-label mb-1">Опубліковано табелів</div>
+                <div class="h3 fw-bold text-success mb-0 tabular-nums">
+                    <span th:text="${overview.publishedCardsCount}">0</span>
+                    <span class="fs-6 text-muted fw-normal" th:text="'/ ' + ${#lists.size(overview.studentRows)}">/ 0</span>
+                </div>
+            </div>
+            <div class="kpi-icon bg-success bg-opacity-10 text-success">
+                <i class="fas fa-clipboard-check"></i>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div th:fragment="sectionTabs"
+     th:if="${selectedGroup != null}"
+     th:with="curTab=${activeTab != null ? activeTab : 'summary'}"
+     class="mb-3">
+    <ul class="nav section-tabs">
+        <li class="nav-item" th:if="${activeYear != null}">
+            <a class="nav-link"
+               th:classappend="${curTab == 'summary' ? 'active' : ''}"
+               th:href="@{/teacher/curator(groupId=${selectedGroup.id}, periodType=${periodType}, tab='summary')}">
+                <i class="fas fa-th me-1"></i> Зведена відомість класу
+            </a>
+        </li>
+        <li class="nav-item" th:if="${activeYear != null}">
+            <a class="nav-link"
+               th:classappend="${curTab == 'cards' ? 'active' : ''}"
+               th:href="@{/teacher/curator(groupId=${selectedGroup.id}, periodType=${periodType}, tab='cards')}">
+                <i class="fas fa-file-signature me-1"></i> Табелі
+            </a>
+        </li>
+        <li class="nav-item" th:if="${activeYear != null}">
+            <a class="nav-link"
+               th:classappend="${curTab == 'attendance' ? 'active' : ''}"
+               th:href="@{/teacher/curator(groupId=${selectedGroup.id}, periodType=${periodType}, tab='attendance')}">
+                <i class="fas fa-user-clock me-1"></i> Контроль пропусків
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link"
+               th:classappend="${curTab == 'schedule' ? 'active' : ''}"
+               th:href="@{/teacher/curator(groupId=${selectedGroup.id}, periodType=${periodType}, tab='schedule')}">
+                <i class="fas fa-calendar-week me-1"></i> Розклад класу
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link"
+               th:classappend="${curTab == 'gradebooks' ? 'active' : ''}"
+               th:href="@{/teacher/curator/gradebooks(groupId=${selectedGroup.id}, periodType=${periodType})}">
+                <i class="fas fa-book-open me-1"></i> Журнали класу
+            </a>
+        </li>
+    </ul>
+</div>
+
+</body>
+</html>

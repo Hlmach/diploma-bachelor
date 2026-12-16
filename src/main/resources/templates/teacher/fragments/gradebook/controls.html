@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<th:block th:fragment="gradebookAlerts">
+    <div th:if="${param.generated != null}" class="alert alert-modern alert-success mb-3 d-flex align-items-center">
+        <i class="fas fa-calendar-check me-2 fs-5"></i>
+        <span>Сформовано нових дат занять із розкладу (з урахуванням канікул та вихідних): <strong th:text="${param.generated[0]}">0</strong></span>
+        <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert"></button>
+    </div>
+
+    <div th:if="${param.msg != null && param.msg[0] == 'no_slots'}" class="alert alert-modern alert-warning mb-3 d-flex align-items-center">
+        <i class="fas fa-info-circle me-2 fs-5"></i>
+        <span>Для цього курсу ще не створено слотів у розкладі занять. Додайте їх у кабінеті адміністратора або створіть колонку вручну.</span>
+        <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert"></button>
+    </div>
+</th:block>
+
+<div th:fragment="substituteBanner"
+     th:if="${isSubstituteMode}"
+     class="alert alert-modern alert-warning mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <div>
+        <i class="fas fa-user-clock me-2"></i>
+        <strong>Режим заміни:</strong> ви відкрили журнал основного вчителя
+        (<span th:text="${selectedEnrollment.teacherDisplayName}">ПІБ</span>).
+        Редагування дозволено лише для дат вашої заміни:
+        <span th:each="sub, iter : ${enrollmentSubstitutions}" class="badge bg-dark text-white rounded-pill ms-1 tabular-nums">
+            <span th:text="${#temporals.format(sub.startDate, 'dd.MM.yyyy')}"></span>
+            <span th:if="${!sub.singleDay}" th:text="' — ' + ${#temporals.format(sub.endDate, 'dd.MM.yyyy')}"></span>
+        </span>
+    </div>
+</div>
+
+<div th:fragment="toolbar" class="surface-card p-3 px-4 mb-4">
+    <div class="row g-3 align-items-end">
+        <div class="col-md-7">
+            <label class="field-label">Курс (Клас / Учень — Предмет)</label>
+            <form th:action="@{/teacher/gradebook}" method="get" id="gbSelectCourseForm" class="m-0">
+                <input type="hidden" name="termId" th:value="${selectedTermId}">
+                <select name="enrollmentId" class="form-select modern-select course-select-dark fw-bold"
+                        onchange="this.form.submit()">
+                    <optgroup th:if="${ownEnrollments != null && !#lists.isEmpty(ownEnrollments)}" label="Мої основні курси">
+                        <option th:each="en : ${ownEnrollments}"
+                                th:value="${en.id}"
+                                th:text="${en.targetDisplayName} + ' — ' + ${en.subject.name}"
+                                th:selected="${en.id == selectedEnrollmentId}"></option>
+                    </optgroup>
+                    <optgroup th:if="${substituteEnrollments != null && !#lists.isEmpty(substituteEnrollments)}" label="Тимчасові заміни">
+                        <option th:each="en : ${substituteEnrollments}"
+                                th:value="${en.id}"
+                                th:text="'[ЗАМІНА] ' + ${en.targetDisplayName} + ' — ' + ${en.subject.name} + ' (осн. ' + ${en.teacherDisplayName} + ')'"
+                                th:selected="${en.id == selectedEnrollmentId}"></option>
+                    </optgroup>
+                </select>
+            </form>
+        </div>
+
+        <div class="col-md-5" th:if="${terms != null && !#lists.isEmpty(terms)}">
+            <label class="field-label">Навчальний семестр</label>
+            <form th:action="@{/teacher/gradebook}" method="get" class="m-0">
+                <input type="hidden" name="enrollmentId" th:value="${selectedEnrollmentId}">
+                <select name="termId" class="form-select modern-select fw-semibold text-dark tabular-nums"
+                        onchange="this.form.submit()">
+                    <option th:each="t : ${terms}"
+                            th:value="${t.id}"
+                            th:text="${t.name} + ' (' + ${#temporals.format(t.startDate, 'dd.MM')} + '–' + ${#temporals.format(t.endDate, 'dd.MM')} + ')'"
+                            th:selected="${t.id == selectedTermId}"></option>
+                </select>
+            </form>
+        </div>
+    </div>
+
+    <div th:if="${selectedEnrollment != null}" class="gb-actions-box mt-3">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <a th:if="${selectedEnrollment.groupEnrollment && selectedEnrollment.studyGroup != null && curatedGroups != null && curatedGroups.![id].contains(selectedEnrollment.studyGroup.id)}"
+               th:href="@{/teacher/curator(groupId=${selectedEnrollment.studyGroup.id}, tab='cards')}"
+               class="btn btn-sm btn-outline-primary rounded-pill fw-semibold"
+               title="Перейти до табелів та зведеної відомості цього класу">
+                <i class="fas fa-file-signature me-1"></i> Табелі класу
+            </a>
+            <a th:if="${!isSubstituteMode}"
+               th:href="@{/teacher/curriculum(enrollmentId=${selectedEnrollmentId}, termId=${selectedTermId})}"
+               class="btn btn-sm btn-outline-primary rounded-pill fw-semibold">
+                <i class="fas fa-tasks me-1"></i> КТП / Імпорт тем
+            </a>
+            <a th:if="${!isSubstituteMode}"
+               th:href="@{/admin/gradebooks/{id}/print(id=${selectedEnrollmentId}, termId=${selectedTermId})}"
+               target="_blank"
+               class="btn btn-sm btn-outline-secondary rounded-pill fw-semibold"
+               title="Відкрити друковану форму журналу (А4 / PDF)">
+                <i class="fas fa-print me-1"></i> Друк / PDF
+            </a>
+        </div>
+
+        <div class="d-flex flex-wrap align-items-center gap-2 ms-auto">
+            <button th:if="${!isSubstituteMode}" type="button"
+                    class="btn btn-sm btn-outline-success rounded-pill fw-semibold"
+                    data-bs-toggle="modal" data-bs-target="#generateDatesModal">
+                <i class="fas fa-calendar-plus me-1"></i> Сформувати з розкладу
+            </button>
+            <button type="button"
+                    class="btn btn-sm btn-primary rounded-pill fw-semibold shadow-sm"
+                    data-bs-toggle="modal" data-bs-target="#addColumnModal">
+                <i class="fas fa-plus me-1"></i> Додати урок / колонку
+            </button>
+        </div>
+    </div>
+
+    <div th:if="${selectedEnrollment != null}" class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-3 pt-2 border-top">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <span class="gb-info-chip bg-light text-dark border">
+                <i class="fas fa-users text-primary"></i>
+                <span>Учнів у журналі: <strong th:text="${#lists.size(rosterStudents)}">0</strong></span>
+            </span>
+            <span th:if="${individualStudentsCount > 0}"
+                  class="gb-info-chip border"
+                  style="background-color: #f0f9ff; color: #0369a1; border-color: #bae6fd !important;">
+                <i class="fas fa-user-shield"></i>
+                <span>У класі є <strong th:text="${individualStudentsCount}">0</strong> учнів на індивідуальній формі (ведуться в окремих журналах)</span>
+            </span>
+            <span th:if="${isElementaryNus}"
+                  class="gb-info-chip bg-warning bg-opacity-15 text-dark border border-warning border-opacity-50">
+                <i class="fas fa-child text-warning"></i>
+                <span>Молодша школа (1–4 клас): рівні НУШ (<strong>В, Д, С, П</strong>) та бали</span>
+            </span>
+        </div>
+
+        <div class="gb-codes-legend">
+            Коди комірки: <strong>1–<span th:text="${maxG}">12</span></strong> (оцінка),
+            <strong class="text-danger">Н</strong> / <strong class="text-danger">ХВ</strong> / <strong class="text-danger">ПП</strong> (відсутність),
+            <strong class="text-primary">Н/А</strong> / <strong class="text-primary">ЗВ</strong> / <strong class="text-primary">ЗАР</strong> (підсумкові)
+        </div>
+    </div>
+</div>
+
+<div th:fragment="emptyState"
+     th:if="${selectedEnrollment == null}"
+     class="surface-card p-5 text-center text-muted">
+    <div class="d-inline-flex align-items-center justify-content-center rounded-circle bg-light border mb-3" style="width: 60px; height: 60px;">
+        <i class="fas fa-book fa-lg text-secondary"></i>
+    </div>
+    <h5 class="fw-bold text-dark">У вас ще немає призначених курсів</h5>
+    <p class="mb-0 small">Зверніться до адміністратора закладу для призначення навчального навантаження.</p>
+</div>
+
+</body>
+</html>

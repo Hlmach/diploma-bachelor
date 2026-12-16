@@ -10,6 +10,7 @@ import com.musicschool.diary.entity.SchoolLessonType;
 public interface SchoolLessonTypeRepository extends JpaRepository<SchoolLessonType, Integer> {
     List<SchoolLessonType> findBySchoolIdOrderBySortOrderAscIdAsc(Integer schoolId);
     List<SchoolLessonType> findBySchoolIdAndIsActiveTrueOrderBySortOrderAscIdAsc(Integer schoolId);
+    List<SchoolLessonType> findBySchoolIdAndIsActiveTrueAndIsDefaultTrueOrderBySortOrderAscIdAsc(Integer schoolId);
     Optional<SchoolLessonType> findBySchoolIdAndCode(Integer schoolId, String code);
     void deleteBySchoolId(Integer schoolId);
 }

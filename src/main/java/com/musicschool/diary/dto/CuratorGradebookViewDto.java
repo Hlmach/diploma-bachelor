@@ -8,7 +8,6 @@ import com.musicschool.diary.entity.AcademicTerm;
 import com.musicschool.diary.entity.AcademicYear;
 import com.musicschool.diary.entity.Enrollment;
 import com.musicschool.diary.entity.LessonSession;
-import com.musicschool.diary.entity.SchoolLessonType;
 import com.musicschool.diary.entity.User;
 
 public class CuratorGradebookViewDto {
@@ -17,6 +16,7 @@ public class CuratorGradebookViewDto {
     private final List<Enrollment> subgroupEnrollments;
     private final List<Enrollment> individualEnrollments;
     private final List<Enrollment> allEnrollments;
+    private final Map<Integer, String> subgroupShortLabelMap;
 
     private final Enrollment selectedEnrollment;
     private final Enrollment previousEnrollment;
@@ -27,7 +27,7 @@ public class CuratorGradebookViewDto {
     private final List<AcademicTerm> terms;
     private final AcademicTerm selectedTerm;
 
-    private final Map<String, SchoolLessonType> lessonTypeByCode;
+    private final Map<String, EffectiveLessonTypeDto> lessonTypeByCode;
     private final List<User> rosterStudents;
     private final List<LessonSession> journalSessions;
     private final Map<String, String> cellDisplayMap;
@@ -44,6 +44,7 @@ public class CuratorGradebookViewDto {
             List<Enrollment> subgroupEnrollments,
             List<Enrollment> individualEnrollments,
             List<Enrollment> allEnrollments,
+            Map<Integer, String> subgroupShortLabelMap,
             Enrollment selectedEnrollment,
             Enrollment previousEnrollment,
             Enrollment nextEnrollment,
@@ -51,7 +52,7 @@ public class CuratorGradebookViewDto {
             AcademicYear activeYear,
             List<AcademicTerm> terms,
             AcademicTerm selectedTerm,
-            Map<String, SchoolLessonType> lessonTypeByCode,
+            Map<String, EffectiveLessonTypeDto> lessonTypeByCode,
             List<User> rosterStudents,
             List<LessonSession> journalSessions,
             Map<String, String> cellDisplayMap,
@@ -65,6 +66,7 @@ public class CuratorGradebookViewDto {
         this.subgroupEnrollments = subgroupEnrollments != null ? subgroupEnrollments : Collections.emptyList();
         this.individualEnrollments = individualEnrollments != null ? individualEnrollments : Collections.emptyList();
         this.allEnrollments = allEnrollments != null ? allEnrollments : Collections.emptyList();
+        this.subgroupShortLabelMap = subgroupShortLabelMap != null ? subgroupShortLabelMap : Collections.emptyMap();
         this.selectedEnrollment = selectedEnrollment;
         this.previousEnrollment = previousEnrollment;
         this.nextEnrollment = nextEnrollment;
@@ -98,6 +100,17 @@ public class CuratorGradebookViewDto {
 
     public List<Enrollment> getAllEnrollments() {
         return allEnrollments;
+    }
+
+    public Map<Integer, String> getSubgroupShortLabelMap() {
+        return subgroupShortLabelMap;
+    }
+
+    public String getSubgroupShortLabel(Integer enrollmentId) {
+        if (enrollmentId == null) {
+            return "";
+        }
+        return subgroupShortLabelMap.getOrDefault(enrollmentId, "");
     }
 
     public boolean hasAnyEnrollments() {
@@ -140,7 +153,7 @@ public class CuratorGradebookViewDto {
         return selectedTerm != null ? selectedTerm.getId() : null;
     }
 
-    public Map<String, SchoolLessonType> getLessonTypeByCode() {
+    public Map<String, EffectiveLessonTypeDto> getLessonTypeByCode() {
         return lessonTypeByCode;
     }
 

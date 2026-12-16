@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<div th:fragment="content" th:if="${activeYear != null && activeTab == 'attendance'}" class="surface-card">
+    <div class="surface-card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div>
+            <h5 class="fw-bold mb-1">Журнал обліку пропусків класу <span class="text-primary" th:text="${selectedGroup.name}">7-А</span></h5>
+            <div class="small text-muted">Зведена інформація про пропуски уроків із усіх предметних журналів із розбивкою за причинами.</div>
+        </div>
+        <div class="d-flex flex-wrap gap-2 tabular-nums">
+            <span class="badge bg-light text-dark border rounded-pill px-3 py-2">
+                Усього: <strong th:text="${#lists.size(absenceRecords)}">0</strong>
+            </span>
+            <span class="badge bg-info bg-opacity-10 text-info border border-info border-opacity-25 rounded-pill px-3 py-2">
+                Хвороба (ХВ): <strong th:text="${countIllness}">0</strong>
+            </span>
+            <span class="badge bg-warning bg-opacity-10 text-warning border border-warning border-opacity-25 rounded-pill px-3 py-2">
+                Поважна (ПП): <strong th:text="${countValid}">0</strong>
+            </span>
+            <span class="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25 rounded-pill px-3 py-2">
+                Без поважної (Н): <strong th:text="${countUnexcused}">0</strong>
+            </span>
+        </div>
+    </div>
+
+    <div class="p-3 px-4">
+        <form th:action="@{/teacher/curator}" method="get" id="attendanceFilterForm" class="att-filter-bar mb-4">
+            <input type="hidden" name="groupId" th:value="${selectedGroup.id}">
+            <input type="hidden" name="periodType" th:value="${periodType}">
+            <input type="hidden" name="tab" value="attendance">
+
+            <div class="row g-3 align-items-end">
+                <div class="col-12 col-sm-6 col-lg-3" th:if="${terms != null && !#lists.isEmpty(terms)}">
+                    <label class="field-label">Семестр</label>
+                    <select name="termId" class="form-select modern-select att-filter-control fw-semibold"
+                            onchange="document.getElementById('attFromInput').value=''; document.getElementById('attToInput').value=''; this.form.submit();">
+                        <option th:each="t : ${terms}"
+                                th:value="${t.id}"
+                                th:text="${t.name}"
+                                th:selected="${selectedTerm != null && t.id == selectedTerm.id}">
+                            І семестр
+                        </option>
+                    </select>
+                </div>
+
+                <div class="col-12 col-sm-6 col-lg-3">
+                    <label class="field-label">Учень класу</label>
+                    <select name="attStudentId" id="attStudentSelect" class="form-select modern-select att-filter-control fw-semibold">
+                        <option value="">Усі учні класу</option>
+                        <option th:each="st : ${classStudents}"
+                                th:value="${st.id}"
+                                th:text="${st.fullName}"
+                                th:selected="${attStudentId != null && st.id == attStudentId}">
+                            ПІБ учня
+                        </option>
+                    </select>
+                </div>
+
+                <div class="col-6 col-sm-4 col-lg-2">
+                    <label class="field-label">З дати</label>
+                    <input type="date" id="attFromInput" name="attFrom" th:value="${attFrom}" class="form-control modern-input att-filter-control tabular-nums">
+                </div>
+
+                <div class="col-6 col-sm-4 col-lg-2">
+                    <label class="field-label">По дату</label>
+                    <input type="date" id="attToInput" name="attTo" th:value="${attTo}" class="form-control modern-input att-filter-control tabular-nums">
+                </div>
+
+                <div class="col-12 col-sm-4 col-lg-2 d-flex align-items-center gap-2 ms-lg-auto">
+                    <button type="submit" class="btn btn-primary fw-semibold flex-grow-1 att-filter-btn">
+                        <i class="fas fa-filter"></i>
+                        <span>Показати</span>
+                    </button>
+                    <a th:href="@{/teacher/curator(groupId=${selectedGroup.id}, periodType=${periodType}, tab='attendance')}"
+                       class="btn btn-outline-secondary att-filter-reset-btn"
+                       title="Скинути фільтри">
+                        <i class="fas fa-times"></i>
+                    </a>
+                </div>
+            </div>
+        </form>
+
+        <div th:if="${#lists.isEmpty(absenceRecords)}" class="text-center py-5 text-muted">
+            <div class="d-inline-flex align-items-center justify-content-center rounded-circle bg-success bg-opacity-10 text-success mb-3" style="width: 52px; height: 52px;">
+                <i class="fas fa-user-check fa-lg"></i>
+            </div>
+            <p class="fw-semibold text-dark mb-1">За обраний період пропусків не зафіксовано</p>
+            <p class="small mb-0">Спробуйте змінити фільтр дат або оберіть інший семестр.</p>
+        </div>
+
+        <div th:unless="${#lists.isEmpty(absenceRecords)}" class="table-responsive">
+            <table class="table modern-table align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th style="width: 48px;">#</th>
+                        <th style="width: 165px;">Дата і час</th>
+                        <th>Прізвище та ім'я учня</th>
+                        <th>Предмет</th>
+                        <th>Вчитель</th>
+                        <th class="text-center" style="width: 185px;">Причина / Код</th>
+                        <th>Тема уроку</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="rec, iter : ${absenceRecords}"
+                        th:with="code=${rec.teacherComment != null && !#strings.isEmpty(rec.teacherComment) ? #strings.toUpperCase(#strings.trim(rec.teacherComment)) : 'Н'}">
+                        <td class="fw-semibold text-muted tabular-nums" th:text="${iter.count}">1</td>
+                        <td class="tabular-nums small fw-semibold text-dark"
+                            th:text="${rec.session != null && rec.session.lessonDate != null ? #temporals.format(rec.session.lessonDate, 'dd.MM.yyyy (HH:mm)') : '—'}">
+                            01.09.2026 (08:30)
+                        </td>
+                        <td class="fw-semibold text-dark js-att-student-name"
+                            th:text="${rec.student != null ? rec.student.fullName : '—'}">
+                            ПІБ учня
+                        </td>
+                        <td class="fw-semibold text-primary"
+                            th:text="${rec.session != null && rec.session.enrollment != null && rec.session.enrollment.subject != null ? rec.session.enrollment.subject.name : '—'}">
+                            Математика
+                        </td>
+                        <td class="small text-muted"
+                            th:text="${rec.session != null && rec.session.enrollment != null ? rec.session.enrollment.teacherDisplayName : '—'}">
+                            Вчитель
+                        </td>
+                        <td class="text-center">
+                            <span th:if="${code == 'ХВ'}"
+                                  class="badge bg-info bg-opacity-10 text-info border border-info border-opacity-25 rounded-pill px-3 py-1.5">
+                                ХВ — Хвороба
+                            </span>
+                            <span th:if="${code == 'ПП'}"
+                                  class="badge bg-warning bg-opacity-10 text-warning border border-warning border-opacity-25 rounded-pill px-3 py-1.5">
+                                ПП — Поважна причина
+                            </span>
+                            <span th:if="${code != 'ХВ' && code != 'ПП'}"
+                                  class="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25 rounded-pill px-3 py-1.5">
+                                Н — Без поважної
+                            </span>
+                        </td>
+                        <td class="small text-muted text-truncate" style="max-width: 240px;"
+                            th:text="${rec.session != null && rec.session.topic != null && !#strings.isEmpty(rec.session.topic) ? rec.session.topic : '—'}">
+                            Тема уроку
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+</body>
+</html>

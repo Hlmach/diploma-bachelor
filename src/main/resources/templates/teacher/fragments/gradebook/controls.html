@@ -38,9 +38,17 @@
             <form th:action="@{/teacher/gradebook}" method="get" id="gbSelectCourseForm" class="m-0">
                 <input type="hidden" name="termId" th:value="${selectedTermId}">
                 <select name="enrollmentId" class="form-select modern-select course-select-dark fw-bold"
-                        onchange="this.form.submit()">
-                    <optgroup th:if="${ownEnrollments != null && !#lists.isEmpty(ownEnrollments)}" label="Мої основні курси">
-                        <option th:each="en : ${ownEnrollments}"
+                        onchange="this.form.submit()"
+                        th:with="groupEnrollments=${ownEnrollments != null ? ownEnrollments.?[groupEnrollment] : null},
+                                indivEnrollments=${ownEnrollments != null ? ownEnrollments.?[!groupEnrollment] : null}">
+                    <optgroup th:if="${groupEnrollments != null && !#lists.isEmpty(groupEnrollments)}" label="Класи та групи">
+                        <option th:each="en : ${groupEnrollments}"
+                                th:value="${en.id}"
+                                th:text="${en.targetDisplayName} + ' — ' + ${en.subject.name}"
+                                th:selected="${en.id == selectedEnrollmentId}"></option>
+                    </optgroup>
+                    <optgroup th:if="${indivEnrollments != null && !#lists.isEmpty(indivEnrollments)}" label="Індивідуальні заняття">
+                        <option th:each="en : ${indivEnrollments}"
                                 th:value="${en.id}"
                                 th:text="${en.targetDisplayName} + ' — ' + ${en.subject.name}"
                                 th:selected="${en.id == selectedEnrollmentId}"></option>

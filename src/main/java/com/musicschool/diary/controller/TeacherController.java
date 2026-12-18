@@ -465,6 +465,95 @@ public class TeacherController {
         return "redirect:/teacher/dashboard?enrollmentId=" + enrollmentId;
     }
 
+    @PostMapping("/lessons/bulk-delete")
+    @Transactional
+    public String bulkDeleteLessons(
+            @RequestParam Integer enrollmentId,
+            @RequestParam(value = "selectedIds", required = false) List<Integer> selectedIds,
+            @RequestParam(defaultValue = "false") boolean groupMode,
+            HttpSession session) {
+
+        User teacher = (User) session.getAttribute("user");
+        if (teacher == null || !"TEACHER".equals(teacher.getRole())) {
+            return "redirect:/login";
+        }
+
+        if (selectedIds == null || selectedIds.isEmpty()) {
+            return "redirect:/teacher/dashboard?enrollmentId=" + enrollmentId;
+        }
+
+        Enrollment targetEnrollment = enrollmentRepo.findById(enrollmentId).orElse(null);
+        if (targetEnrollment == null) {
+            return "redirect:/teacher/dashboard?error=access_denied";
+        }
+
+        Set<Integer> uniqueIds = new LinkedHashSet<>(selectedIds);
+        int deletedCount = 0;
+
+        if (groupMode) {
+            for (Integer sessionId : uniqueIds) {
+                LessonSession lessonSession = sessionRepo.findById(sessionId).orElse(null);
+                if (lessonSession == null || lessonSession.getEnrollment() == null) {
+                    continue;
+                }
+                Enrollment en = lessonSession.getEnrollment();
+                if (!Objects.equals(en.getId(), enrollmentId)) {
+                    continue;
+                }
+                LocalDate checkDate = lessonSession.getLessonDate() != null
+                        ? lessonSession.getLessonDate().toLocalDate()
+                        : LocalDate.now();
+                if (!canAccessEnrollmentOnDate(en, teacher, checkDate)) {
+                    continue;
+                }
+                sessionRepo.delete(lessonSession);
+                deletedCount++;
+            }
+        } else {
+            for (Integer lessonId : uniqueIds) {
+                LessonRecord record = recordRepo.findById(lessonId).orElse(null);
+                if (record == null || record.getSession() == null || record.getSession().getEnrollment() == null) {
+                    continue;
+                }
+                LessonSession lessonSession = record.getSession();
+                Enrollment en = lessonSession.getEnrollment();
+                if (!Objects.equals(en.getId(), enrollmentId)) {
+                    continue;
+                }
+                LocalDate checkDate = lessonSession.getLessonDate() != null
+                        ? lessonSession.getLessonDate().toLocalDate()
+                        : LocalDate.now();
+                if (!canAccessEnrollmentOnDate(en, teacher, checkDate)) {
+                    continue;
+                }
+                if (lessonSession.getRecords().size() <= 1) {
+                    sessionRepo.delete(lessonSession);
+                } else {
+                    lessonSession.getRecords().remove(record);
+                    recordRepo.delete(record);
+                }
+                deletedCount++;
+            }
+        }
+
+        if (deletedCount > 0) {
+            boolean isSubstitute = !isOriginalTeacher(targetEnrollment, teacher);
+            String subNote = isSubstitute
+                    ? " (на заміні вчителя " + targetEnrollment.getTeacherDisplayName() + ")"
+                    : "";
+            String auditMsg = String.format(
+                    "Вчитель %s%s масово видалив заняття (%s). Предмет: %s. Кількість: %d.",
+                    teacher.getFullName(),
+                    subNote,
+                    targetEnrollment.getTargetDisplayName(),
+                    targetEnrollment.getSubject().getName(),
+                    deletedCount);
+            rabbitTemplate.convertAndSend("admin-audit-queue", auditMsg);
+        }
+
+        return "redirect:/teacher/dashboard?enrollmentId=" + enrollmentId + "&msg=bulk_deleted&count=" + deletedCount;
+    }
+
     // =========================================================================
     // ЕЛЕКТРОННИЙ КЛАСНИЙ / ПРЕДМЕТНИЙ ЖУРНАЛ (ДВОСТОРОННЯ МАТРИЦЯ + AJAX)
     // =========================================================================

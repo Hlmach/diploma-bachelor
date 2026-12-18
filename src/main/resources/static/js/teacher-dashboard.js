@@ -5,11 +5,15 @@ const lessonModalEl = document.getElementById('lessonModal');
 const groupLessonModalEl = document.getElementById('groupLessonModal');
 const sessionDetailsModalEl = document.getElementById('sessionDetailsModal');
 const deleteLessonModalEl = document.getElementById('deleteLessonModal');
+const deleteGroupSessionModalEl = document.getElementById('deleteGroupSessionModal');
+const bulkDeleteLessonsModalEl = document.getElementById('bulkDeleteLessonsModal');
 
 const lessonModal = lessonModalEl ? new bootstrap.Modal(lessonModalEl) : null;
 const groupLessonModal = groupLessonModalEl ? new bootstrap.Modal(groupLessonModalEl) : null;
 const sessionDetailsModal = sessionDetailsModalEl ? new bootstrap.Modal(sessionDetailsModalEl) : null;
 const deleteLessonModal = deleteLessonModalEl ? new bootstrap.Modal(deleteLessonModalEl) : null;
+const deleteGroupSessionModal = deleteGroupSessionModalEl ? new bootstrap.Modal(deleteGroupSessionModalEl) : null;
+const bulkDeleteLessonsModal = bulkDeleteLessonsModalEl ? new bootstrap.Modal(bulkDeleteLessonsModalEl) : null;
 
 function ensureSelectHasOption(selectEl, code) {
     if (!selectEl || !code) return;
@@ -342,3 +346,92 @@ function submitDeleteLesson() {
     document.getElementById('deleteLessonId').value = id;
     document.getElementById('deleteLessonForm').submit();
 }
+
+function confirmDeleteGroupSession(button) {
+    if (!deleteGroupSessionModal) return;
+    const sessionId = button.getAttribute('data-session-id');
+    const topic = button.getAttribute('data-topic') || 'Без теми';
+    const date = button.getAttribute('data-date') || '';
+
+    document.getElementById('deleteGroupSessionId').value = sessionId;
+    const infoEl = document.getElementById('deleteGroupSessionInfo');
+    if (infoEl) {
+        infoEl.innerText = date ? (date + ' — ' + topic) : topic;
+    }
+
+    deleteGroupSessionModal.show();
+}
+
+function getBulkCheckboxes() {
+    return Array.from(document.querySelectorAll('.js-bulk-lesson-checkbox'));
+}
+
+function updateBulkDeleteState() {
+    const checkboxes = getBulkCheckboxes();
+    const checked = checkboxes.filter(cb => cb.checked);
+    const countEl = document.getElementById('bulkSelectedCount');
+    const deleteBtn = document.getElementById('bulkDeleteBtn');
+
+    if (countEl) {
+        countEl.innerText = String(checked.length);
+    }
+    if (deleteBtn) {
+        deleteBtn.disabled = checked.length === 0;
+    }
+
+    document.querySelectorAll('.js-bulk-select-all').forEach(master => {
+        master.disabled = checkboxes.length === 0;
+        master.checked = checkboxes.length > 0 && checked.length === checkboxes.length;
+        master.indeterminate = checked.length > 0 && checked.length < checkboxes.length;
+    });
+}
+
+function toggleSelectAllLessons(masterCheckbox) {
+    const shouldCheck = Boolean(masterCheckbox.checked);
+    getBulkCheckboxes().forEach(cb => {
+        cb.checked = shouldCheck;
+    });
+    updateBulkDeleteState();
+}
+
+function selectPlannedLessons() {
+    getBulkCheckboxes().forEach(cb => {
+        cb.checked = cb.dataset.planned === 'true';
+    });
+    updateBulkDeleteState();
+}
+
+function openBulkDeleteModal() {
+    if (!bulkDeleteLessonsModal) return;
+    const checked = getBulkCheckboxes().filter(cb => cb.checked);
+    if (checked.length === 0) return;
+
+    const countText = document.getElementById('bulkDeleteCountText');
+    if (countText) {
+        countText.innerText = String(checked.length);
+    }
+    bulkDeleteLessonsModal.show();
+}
+
+function submitBulkDelete() {
+    const form = document.getElementById('bulkDeleteForm');
+    const container = document.getElementById('bulkDeleteHiddenIds');
+    if (!form || !container) return;
+
+    const checked = getBulkCheckboxes().filter(cb => cb.checked);
+    if (checked.length === 0) return;
+
+    container.innerHTML = '';
+    checked.forEach(cb => {
+        const input = document.createElement('input');
+        input.type = 'hidden';
+        input.name = 'selectedIds';
+        input.value = cb.value;
+        container.appendChild(input);
+    });
+
+    form.submit();
+}
+
+window.addEventListener('pageshow', updateBulkDeleteState);
+document.addEventListener('DOMContentLoaded', updateBulkDeleteState);

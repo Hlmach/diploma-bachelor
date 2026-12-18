@@ -1,7 +1,5 @@
 package com.musicschool.diary.controller;
 
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -22,7 +20,10 @@ import java.util.stream.Collectors;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.data.domain.Sort;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
@@ -69,6 +70,8 @@ public class TeacherCurriculumController {
 
     private static final Comparator<StudyGroup> GROUP_COMPARATOR = Comparator
             .comparing(StudyGroup::getName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER));
+
+    private static final DateTimeFormatter EXPORT_DATE_FORMATTER = DateTimeFormatter.ofPattern("dd.MM.yyyy");
 
     private final EnrollmentRepository enrollmentRepo;
     private final AcademicYearRepository academicYearRepo;
@@ -532,16 +535,79 @@ public class TeacherCurriculumController {
     public ResponseEntity<byte[]> downloadCsvTemplate() {
         StringBuilder sb = new StringBuilder();
         sb.append('\uFEFF');
-        sb.append("Номер уроку;Дата (РРРР-ММ-ДД або ДД.ММ.РРРР);Код виду роботи;Тема уроку;Домашнє завдання;Примітка\r\n");
-        sb.append("1;01.09.2026;LESSON;Вступний інструктаж з БЖД. Повторення вивченого матеріалу;Повторити основні поняття;1 год\r\n");
-        sb.append("2;04.09.2026;LESSON;Основні теоретичні відомості за темою розділу;Виконати вправи 1-3;\r\n");
-        sb.append("3;08.09.2026;PRACTICAL;Практична робота №1. Закріплення навичок;Підготуватися до опитування;\r\n");
-        sb.append("4;11.09.2026;THEMATIC;Тематичне оцінювання №1;Повторити розділ 1;Підсумкова\r\n");
+        sb.append("Номер уроку;Дата (РРРР-ММ-ДД або ДД.ММ.РРРР);Код виду роботи;Тема уроку;Домашнє завдання;Примітка;Годин\r\n");
+        sb.append("1;01.09.2026;LESSON;Вступний інструктаж з БЖД. Повторення вивченого матеріалу;Повторити основні поняття;1 год;1\r\n");
+        sb.append("2;04.09.2026;LESSON;Основні теоретичні відомості за темою розділу;Виконати вправи 1-3;;1\r\n");
+        sb.append("3;08.09.2026;PRACTICAL;Практична робота №1. Закріплення навичок;Підготуватися до опитування;;1\r\n");
+        sb.append("4;11.09.2026;THEMATIC;Тематичне оцінювання №1;Повторити розділ 1;Підсумкова;1\r\n");
 
         byte[] content = sb.toString().getBytes(StandardCharsets.UTF_8);
 
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"ktp_template.csv\"")
+                .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                .body(content);
+    }
+
+    @GetMapping("/export.csv")
+    @Transactional(readOnly = true)
+    public ResponseEntity<byte[]> exportCurriculumCsv(
+            @RequestParam Integer enrollmentId,
+            @RequestParam(required = false) Integer termId,
+            HttpSession session) {
+
+        User teacher = (User) session.getAttribute("user");
+        if (teacher == null || !"TEACHER".equals(teacher.getRole())) {
+            return ResponseEntity.status(HttpStatus.FOUND)
+                    .header(HttpHeaders.LOCATION, "/login")
+                    .build();
+        }
+
+        Enrollment enrollment = enrollmentRepo.findById(enrollmentId).orElse(null);
+        if (!isOwner(enrollment, teacher)) {
+            return ResponseEntity.status(HttpStatus.FOUND)
+                    .header(HttpHeaders.LOCATION, "/teacher/curriculum?error=access_denied")
+                    .build();
+        }
+
+        AcademicTerm term = resolveSelectedTerm(enrollment.getSchool(), termId);
+        List<CurriculumPlanItem> planItems = loadPlanItems(enrollmentId, term);
+
+        StringBuilder sb = new StringBuilder();
+        sb.append('\uFEFF');
+        sb.append("Номер уроку;Дата;Код виду роботи;Тема уроку;Домашнє завдання;Примітка;Годин\r\n");
+
+        for (int i = 0; i < planItems.size(); i++) {
+            CurriculumPlanItem item = planItems.get(i);
+            int lessonOrder = item.getLessonOrder() != null ? item.getLessonOrder() : (i + 1);
+            String dateStr = item.getPlannedDate() != null
+                    ? item.getPlannedDate().format(EXPORT_DATE_FORMATTER)
+                    : "";
+            String lessonType = item.getLessonType() != null ? item.getLessonType() : "LESSON";
+            String topic = item.getTopic() != null ? item.getTopic() : "";
+            String homework = item.getHomework() != null ? item.getHomework() : "";
+            String notes = item.getNotes() != null ? item.getNotes() : "";
+            int hours = (item.getHours() != null && item.getHours() > 0) ? item.getHours() : 1;
+
+            sb.append(escapeCsvField(String.valueOf(lessonOrder))).append(';')
+                    .append(escapeCsvField(dateStr)).append(';')
+                    .append(escapeCsvField(lessonType)).append(';')
+                    .append(escapeCsvField(topic)).append(';')
+                    .append(escapeCsvField(homework)).append(';')
+                    .append(escapeCsvField(notes)).append(';')
+                    .append(escapeCsvField(String.valueOf(hours)))
+                    .append("\r\n");
+        }
+
+        byte[] content = sb.toString().getBytes(StandardCharsets.UTF_8);
+        String fileName = buildExportFileName(enrollment, term);
+        ContentDisposition disposition = ContentDisposition.attachment()
+                .filename(fileName, StandardCharsets.UTF_8)
+                .build();
+
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+                .cacheControl(CacheControl.noStore())
                 .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
                 .body(content);
     }
@@ -589,22 +655,16 @@ public class TeacherCurriculumController {
                 .orElse(0);
 
         int importedCount = 0;
-        try (BufferedReader reader = new BufferedReader(
-                new InputStreamReader(file.getInputStream(), StandardCharsets.UTF_8))) {
+        try {
+            String rawContent = new String(file.getBytes(), StandardCharsets.UTF_8);
+            if (rawContent.startsWith("\uFEFF")) {
+                rawContent = rawContent.substring(1);
+            }
 
-            String line;
-            boolean firstLine = true;
-            while ((line = reader.readLine()) != null) {
-                if (firstLine) {
-                    line = line.replace("\uFEFF", "");
-                    firstLine = false;
-                }
-                if (line.trim().isEmpty()) {
-                    continue;
-                }
+            char delimiter = detectDelimiterOutsideQuotes(rawContent);
+            List<List<String>> rows = parseCsvRecords(rawContent, delimiter);
 
-                String delimiter = detectDelimiter(line);
-                List<String> cols = splitLine(line, delimiter);
+            for (List<String> cols : rows) {
                 if (cols.isEmpty()) {
                     continue;
                 }
@@ -858,10 +918,155 @@ public class TeacherCurriculumController {
                 + "&synced=" + sessions.size();
     }
 
-    private String detectDelimiter(String line) {
-        if (line.contains("\t")) return "\t";
-        if (line.contains(";")) return ";";
-        return ",";
+    private String escapeCsvField(String value) {
+        if (value == null) {
+            return "";
+        }
+        if (value.indexOf(';') >= 0
+                || value.indexOf('"') >= 0
+                || value.indexOf('\r') >= 0
+                || value.indexOf('\n') >= 0
+                || value.indexOf('\t') >= 0) {
+            return "\"" + value.replace("\"", "\"\"") + "\"";
+        }
+        return value;
+    }
+
+    private String buildExportFileName(Enrollment enrollment, AcademicTerm term) {
+        List<String> parts = new ArrayList<>();
+        parts.add("ktp");
+        if (enrollment.getTargetDisplayName() != null && !enrollment.getTargetDisplayName().isBlank()) {
+            parts.add(enrollment.getTargetDisplayName());
+        }
+        if (enrollment.getSubject() != null
+                && enrollment.getSubject().getName() != null
+                && !enrollment.getSubject().getName().isBlank()) {
+            parts.add(enrollment.getSubject().getName());
+        }
+        if (term != null && term.getName() != null && !term.getName().isBlank()) {
+            parts.add(term.getName());
+        }
+        parts.add(LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE));
+
+        String sanitized = sanitizeFileNamePart(String.join("_", parts));
+        if (sanitized.isBlank()) {
+            sanitized = "ktp_" + enrollment.getId();
+        }
+        if (sanitized.length() > 140) {
+            sanitized = sanitized.substring(0, 140);
+        }
+        return sanitized + ".csv";
+    }
+
+    private String sanitizeFileNamePart(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        return raw.trim()
+                .replaceAll("[\\\\/:*?\"<>|;\\p{Cntrl}]+", "_")
+                .replaceAll("\\s+", "_")
+                .replaceAll("_+", "_")
+                .replaceAll("^[_.]+|[_.]+$", "");
+    }
+
+    private char detectDelimiterOutsideQuotes(String content) {
+        if (content == null || content.isEmpty()) {
+            return ';';
+        }
+        int n = content.length();
+        boolean inQuotes = false;
+        boolean hasTab = false;
+        boolean hasSemi = false;
+        boolean hasContent = false;
+
+        for (int i = 0; i < n; i++) {
+            char c = content.charAt(i);
+            if (inQuotes) {
+                if (c == '"') {
+                    if (i + 1 < n && content.charAt(i + 1) == '"') {
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                }
+            } else if (c == '"') {
+                inQuotes = true;
+                hasContent = true;
+            } else if (c == '\t') {
+                hasTab = true;
+                hasContent = true;
+            } else if (c == ';') {
+                hasSemi = true;
+                hasContent = true;
+            } else if (c == '\r' || c == '\n') {
+                if (hasContent) {
+                    break;
+                }
+            } else if (!Character.isWhitespace(c)) {
+                hasContent = true;
+            }
+        }
+
+        if (hasTab) return '\t';
+        if (hasSemi) return ';';
+        return ',';
+    }
+
+    private List<List<String>> parseCsvRecords(String content, char delimiter) {
+        List<List<String>> records = new ArrayList<>();
+        List<String> currentRow = new ArrayList<>();
+        StringBuilder field = new StringBuilder();
+        boolean inQuotes = false;
+        boolean atFieldStart = true;
+        int n = content.length();
+
+        for (int i = 0; i < n; i++) {
+            char c = content.charAt(i);
+            if (inQuotes) {
+                if (c == '"') {
+                    if (i + 1 < n && content.charAt(i + 1) == '"') {
+                        field.append('"');
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                } else {
+                    field.append(c);
+                }
+            } else {
+                if (atFieldStart && c == '"') {
+                    inQuotes = true;
+                    atFieldStart = false;
+                } else if (c == delimiter) {
+                    currentRow.add(field.toString().trim());
+                    field.setLength(0);
+                    atFieldStart = true;
+                } else if (c == '\r' || c == '\n') {
+                    if (c == '\r' && i + 1 < n && content.charAt(i + 1) == '\n') {
+                        i++;
+                    }
+                    currentRow.add(field.toString().trim());
+                    field.setLength(0);
+                    atFieldStart = true;
+                    if (currentRow.stream().anyMatch(col -> !col.isEmpty())) {
+                        records.add(currentRow);
+                    }
+                    currentRow = new ArrayList<>();
+                } else if (!atFieldStart || (c != ' ' && c != '\t')) {
+                    field.append(c);
+                    atFieldStart = false;
+                }
+            }
+        }
+
+        if (field.length() > 0 || !currentRow.isEmpty()) {
+            currentRow.add(field.toString().trim());
+            if (currentRow.stream().anyMatch(col -> !col.isEmpty())) {
+                records.add(currentRow);
+            }
+        }
+
+        return records;
     }
 
     private List<String> splitLine(String line, String delimiter) {
@@ -990,6 +1195,12 @@ public class TeacherCurriculumController {
             item.setTopic(cols.get(3));
             if (cols.size() >= 5) item.setHomework(cols.get(4));
             if (cols.size() >= 6) item.setNotes(cols.get(5));
+            if (cols.size() >= 7) {
+                Integer parsedHours = tryParseInt(cols.get(6));
+                if (parsedHours != null && parsedHours > 0) {
+                    item.setHours(parsedHours);
+                }
+            }
         } else {
             item.setTopic(cols.get(1));
             if (cols.size() >= 3) item.setHomework(cols.get(2));

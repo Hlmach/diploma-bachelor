@@ -5,48 +5,73 @@
 <div th:fragment="alerts">
     <div class="alert alert-danger shadow-sm border-0 rounded-3 d-flex align-items-center mb-4" role="alert"
          th:if="${param.error != null}">
-        <i class="fas fa-exclamation-triangle fa-lg me-3"></i>
+        <i class="fas fa-exclamation-triangle fa-lg me-3 flex-shrink-0"></i>
         <div>
             <strong>Помилка!</strong>
-            <span th:if="${param.error[0] == 'last_admin'}">Неможливо видалити або деактивувати єдиного активного адміністратора закладу.</span>
-            <span th:if="${param.error[0] == 'conflict_teacher'}">Обраний викладач уже має заняття у цей час.</span>
-            <span th:if="${param.error[0] == 'conflict_room'}">Вказана аудиторія або кабінет уже зайняті у цей час.</span>
-            <span th:if="${param.error[0] == 'conflict_group'}">Для цієї групи вже заплановано інше заняття у цей час.</span>
-            <span th:if="${param.error[0] == 'conflict_student'}">У одного або кількох учнів виявлено накладку в розкладі.</span>
-            <span th:if="${param.error[0] == 'invalid_slot'}">Некоректний часовий інтервал або не обрано курс.</span>
-            <span th:if="${param.error[0] == 'invalid_bell'}">Час завершення уроку має бути пізнішим за час початку або дзвінок із таким номером у цій зміні вже існує.</span>
-            <span th:if="${param.error[0] == 'invalid_shift'}">Не вдалося зберегти зміну: перевірте унікальність назви зміни.</span>
-            <span th:if="${param.error[0] == 'last_shift'}">Неможливо видалити єдину зміну закладу.</span>
-            <span th:if="${param.error[0] == 'shift_in_use'}">Неможливо видалити зміну, оскільки за нею закріплені навчальні класи.</span>
-            <span th:if="${param.error[0] == 'summary_lesson_type'}">Системний підсумковий вид заняття не можна видалити, оскільки він необхідний для формування табелів.</span>
-            <span th:if="${param.error[0] == 'lesson_type_in_use'}">Неможливо видалити вид заняття, який уже використовується в журналах учителів. Ви можете деактивувати його в налаштуваннях.</span>
-            <span th:if="${param.error[0] == 'not_found'}">Запис не знайдено або доступ заборонено.</span>
+            <th:block th:switch="${param.error[0]}">
+                <span th:case="'last_admin'">Неможливо видалити або деактивувати єдиного активного адміністратора закладу.</span>
+                <span th:case="'conflict_teacher'">Обраний викладач уже має заняття у цей час.</span>
+                <span th:case="'conflict_room'">Вказана аудиторія або кабінет уже зайняті у цей час.</span>
+                <span th:case="'conflict_group'">Для цієї групи вже заплановано інше заняття у цей час.</span>
+                <span th:case="'conflict_student'">У одного або кількох учнів виявлено накладку в розкладі.</span>
+                <span th:case="'invalid_slot'">Некоректний часовий інтервал або не обрано курс.</span>
+                <span th:case="'invalid_calendar'">Некоректні дати навчального року або семестрів. Перевірте, щоб межі періодів не суперечили одна одній.</span>
+                <span th:case="'invalid_break'">Некоректний період канікул або вихідного дня. Дата завершення не може бути раніше дати початку.</span>
+                <span th:case="'invalid_bell'">Час завершення уроку має бути пізнішим за час початку або дзвінок із таким номером у цій зміні вже існує.</span>
+                <span th:case="'invalid_shift'">Не вдалося зберегти зміну: перевірте унікальність назви зміни.</span>
+                <span th:case="'last_shift'">Неможливо видалити єдину зміну закладу.</span>
+                <span th:case="'shift_in_use'">Неможливо видалити зміну, оскільки за нею закріплені навчальні класи.</span>
+                <span th:case="'summary_lesson_type'">Системний підсумковий вид заняття не можна видалити, оскільки він необхідний для формування табелів.</span>
+                <span th:case="'lesson_type_in_use'">Неможливо видалити вид заняття, який уже використовується в журналах учителів. Ви можете деактивувати його в налаштуваннях.</span>
+                <span th:case="'reset_confirmation_mismatch'">Для підтвердження очистки потрібно ввести точне слово ОЧИСТИТИ.</span>
+                <span th:case="'reset_invalid_password'">Невірний пароль адміністратора. Очистку не виконано.</span>
+                <span th:case="'reset_nothing_selected'">Не обрано жодної категорії даних для очистки.</span>
+                <span th:case="'reset_year_not_found'">Обраний навчальний рік не знайдено.</span>
+                <span th:case="'reset_failed'">Не вдалося виконати очистку даних. Усі зміни скасовано.</span>
+                <span th:case="'not_found'">Запис не знайдено або доступ заборонено.</span>
+                <span th:case="*">Не вдалося виконати операцію. Перевірте коректність введених даних.</span>
+            </th:block>
         </div>
-        <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert"></button>
+        <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert" aria-label="Закрити"></button>
     </div>
 
     <div class="alert alert-success shadow-sm border-0 rounded-3 d-flex align-items-center mb-4" role="alert"
          th:if="${param.saved != null}">
-        <i class="fas fa-check-circle fa-lg me-3"></i>
+        <i class="fas fa-check-circle fa-lg me-3 flex-shrink-0"></i>
         <div>
-            <span th:if="${param.saved[0] == 'school'}">Загальні налаштування та термінологію закладу збережено.</span>
-            <span th:if="${param.saved[0] == 'semester'}">Межі навчального семестру та правила парності тижнів оновлено.</span>
-            <span th:if="${param.saved[0] == 'semester_sync'}">Дати дії всіх активних слотів синхронізовано з межами семестру.</span>
-            <span th:if="${param.saved[0] == 'parity'}">Порядок чергування тижнів (Чисельник / Знаменник) змінено.</span>
-            <span th:if="${param.saved[0] == 'shift'}">Зміну навчання збережено.</span>
-            <span th:if="${param.saved[0] == 'shift_deleted'}">Зміну навчання видалено.</span>
-            <span th:if="${param.saved[0] == 'bells_generated'}">Розклад дзвінків закладу успішно згенеровано.</span>
-            <span th:if="${param.saved[0] == 'bell'}">Дзвінок уроку збережено.</span>
-            <span th:if="${param.saved[0] == 'bell_deleted'}">Дзвінок уроку видалено.</span>
-            <span th:if="${param.saved[0] == 'lesson_type'}">Вид заняття збережено.</span>
-            <span th:if="${param.saved[0] == 'lesson_type_deleted'}">Вид заняття видалено з довідника закладу.</span>
-            <span th:if="${param.saved[0] == 'group_type'}">Тип навчальної групи збережено.</span>
-            <span th:if="${param.saved[0] == 'schedule'}">Слот розкладу збережено без конфліктів.</span>
-            <span th:if="${param.saved[0] == 'schedule_duplicated'}">Слот розкладу успішно продубльовано.</span>
-            <span th:if="${param.saved[0] == 'schedule_split'}">Режим парності слота оновлено.</span>
-            <span th:if="${param.saved[0] == 'substitution'}">Тимчасову заміну викладача призначено.</span>
+            <th:block th:switch="${param.saved[0]}">
+                <span th:case="'school'">Загальні налаштування та термінологію закладу збережено.</span>
+                <span th:case="'academic_year'">Навчальний рік та межі семестрів збережено.</span>
+                <span th:case="'semester'">Межі навчального семестру та правила парності тижнів оновлено.</span>
+                <span th:case="'semester_sync'">Дати дії всіх активних слотів синхронізовано з межами семестру.</span>
+                <span th:case="'parity'">Порядок чергування тижнів (Чисельник / Знаменник) змінено.</span>
+                <span th:case="'academic_break'">Період канікул або вихідного дня збережено.</span>
+                <span th:case="'break_deleted'">Період канікул або вихідного дня видалено.</span>
+                <span th:case="'shift'">Зміну навчання збережено.</span>
+                <span th:case="'shift_deleted'">Зміну навчання видалено.</span>
+                <span th:case="'bells_generated'">Розклад дзвінків закладу успішно згенеровано.</span>
+                <span th:case="'bell'">Дзвінок уроку збережено.</span>
+                <span th:case="'bell_deleted'">Дзвінок уроку видалено.</span>
+                <span th:case="'lesson_type'">Вид заняття збережено.</span>
+                <span th:case="'lesson_type_deleted'">Вид заняття видалено з довідника закладу.</span>
+                <span th:case="'group_type'">Тип навчальної групи збережено.</span>
+                <span th:case="'academic_reset'">
+                    Очистку завершено. Видалено:
+                    занять — <strong th:text="${param.sessions != null ? param.sessions[0] : 0}">0</strong>,
+                    оцінок/відміток — <strong th:text="${param.records != null ? param.records[0] : 0}">0</strong>,
+                    тем КТП — <strong th:text="${param.ktp != null ? param.ktp[0] : 0}">0</strong>,
+                    табелів — <strong th:text="${param.reportCards != null ? param.reportCards[0] : 0}">0</strong>,
+                    замін — <strong th:text="${param.subs != null ? param.subs[0] : 0}">0</strong>,
+                    слотів розкладу — <strong th:text="${param.slots != null ? param.slots[0] : 0}">0</strong>.
+                </span>
+                <span th:case="'schedule'">Слот розкладу збережено без конфліктів.</span>
+                <span th:case="'schedule_duplicated'">Слот розкладу успішно продубльовано.</span>
+                <span th:case="'schedule_split'">Режим парності слота оновлено.</span>
+                <span th:case="'substitution'">Тимчасову заміну викладача призначено.</span>
+                <span th:case="*">Зміни успішно збережено.</span>
+            </th:block>
         </div>
-        <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert"></button>
+        <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert" aria-label="Закрити"></button>
     </div>
 </div>
 

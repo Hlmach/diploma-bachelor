@@ -22,6 +22,21 @@
                     Усього записів:
                     <strong th:text="${isGroupEnrollment ? (sessions != null ? #lists.size(sessions) : 0) : (lessons != null ? #lists.size(lessons) : 0)}">0</strong>
                 </span>
+                <th:block th:if="${isGroupEnrollment ? (sessions != null && !#lists.isEmpty(sessions)) : (lessons != null && !#lists.isEmpty(lessons))}">
+                    <button th:if="${plannedCnt > 0}"
+                            type="button"
+                            class="btn btn-sm btn-outline-secondary rounded-pill px-3 fw-semibold"
+                            onclick="selectPlannedLessons()">
+                        <i class="far fa-check-square me-1"></i> Обрати заплановані
+                    </button>
+                    <button type="button"
+                            id="bulkDeleteBtn"
+                            class="btn btn-sm btn-outline-danger rounded-pill px-3 fw-semibold"
+                            disabled
+                            onclick="openBulkDeleteModal()">
+                        <i class="fas fa-trash-alt me-1"></i> Видалити обрані (<span id="bulkSelectedCount">0</span>)
+                    </button>
+                </th:block>
             </div>
         </div>
 
@@ -70,7 +85,14 @@
             <table class="table tw-table mb-0">
                 <thead>
                     <tr>
-                        <th class="ps-4">
+                        <th class="ps-4" style="width: 44px;">
+                            <input type="checkbox"
+                                   class="form-check-input js-bulk-select-all"
+                                   title="Обрати всі"
+                                   aria-label="Обрати всі заняття"
+                                   onchange="toggleSelectAllLessons(this)">
+                        </th>
+                        <th>
                             <a th:href="@{/teacher/dashboard(enrollmentId=${selectedEnrollmentId}, sort='lessonDate', dir=${reverseSortDir}, dateFrom=${filterDateFrom}, dateTo=${filterDateTo}, type=${filterType})}"
                                class="text-decoration-none text-muted d-inline-flex align-items-center gap-1">
                                 Дата
@@ -111,9 +133,19 @@
                         th:with="typeInfo=${lessonTypeMap != null ? lessonTypeMap.get(l.lessonType) : null},
                                  isPlannedRow=${l.session != null && l.session.planned},
                                  isSubRow=${l.session != null && l.session.substituted},
-                                 conductedByTeacher=${l.session != null ? l.session.conductedByTeacher : null}"
+                                 conductedByTeacher=${l.session != null ? l.session.conductedByTeacher : null},
+                                 canModifyRow=${!isSubstituteMode || (conductedByTeacher != null && conductedByTeacher.id == currentTeacherId)}"
                         th:classappend="${isPlannedRow ? 'table-light' : ''}">
-                        <td class="ps-4 tabular-nums">
+                        <td class="ps-4">
+                            <input th:if="${canModifyRow}"
+                                   type="checkbox"
+                                   class="form-check-input js-bulk-lesson-checkbox"
+                                   th:value="${l.id}"
+                                   th:data-planned="${isPlannedRow}"
+                                   aria-label="Обрати заняття для видалення"
+                                   onchange="updateBulkDeleteState()">
+                        </td>
+                        <td class="tabular-nums">
                             <div class="fw-bold text-dark" th:text="${#temporals.format(l.lessonDate, 'dd.MM.yyyy')}"></div>
                             <div class="small text-muted" th:text="${#temporals.format(l.lessonDate, 'HH:mm')}"></div>
                         </td>
@@ -174,7 +206,7 @@
                             <span th:if="${l.grade == null}" class="badge bg-light text-muted border rounded-pill px-2.5 py-1">—</span>
                         </td>
                         <td class="text-end pe-4 align-middle">
-                            <button th:if="${!isSubstituteMode || (conductedByTeacher != null && conductedByTeacher.id == currentTeacherId)}"
+                            <button th:if="${canModifyRow}"
                                     type="button"
                                     class="btn btn-sm rounded-3 px-3 fw-semibold d-inline-flex align-items-center gap-1 text-nowrap"
                                     style="min-height: 34px;"
@@ -191,7 +223,7 @@
                                 <i class="fas" th:classappend="${isPlannedRow ? 'fa-check' : 'fa-pen'}"></i>
                                 <span th:text="${isPlannedRow ? 'Провести' : 'Відкрити'}">Відкрити</span>
                             </button>
-                            <span th:if="${isSubstituteMode && (conductedByTeacher == null || conductedByTeacher.id != currentTeacherId)}"
+                            <span th:unless="${canModifyRow}"
                                   class="badge bg-light text-muted border rounded-pill px-2.5 py-1"
                                   title="Запис створено основним викладачем">
                                 <i class="fas fa-lock me-1"></i> Осн.
@@ -199,7 +231,7 @@
                         </td>
                     </tr>
                     <tr th:if="${#lists.isEmpty(lessons)}">
-                        <td colspan="6" class="text-center py-5 text-muted">
+                        <td colspan="7" class="text-center py-5 text-muted">
                             <i class="fas fa-folder-open fa-2x mb-2 opacity-25"></i>
                             <div class="fw-semibold">Записів про заняття ще немає</div>
                             <div class="small">Натисніть «Новий запис» у верхній панелі, щоб додати перший урок.</div>
@@ -213,7 +245,14 @@
             <table class="table tw-table mb-0">
                 <thead>
                     <tr>
-                        <th class="ps-4">Дата та час</th>
+                        <th class="ps-4" style="width: 44px;">
+                            <input type="checkbox"
+                                   class="form-check-input js-bulk-select-all"
+                                   title="Обрати всі"
+                                   aria-label="Обрати всі групові заняття"
+                                   onchange="toggleSelectAllLessons(this)">
+                        </th>
+                        <th>Дата та час</th>
                         <th>Вид</th>
                         <th>Тема та домашнє завдання</th>
                         <th class="text-center">Присутність</th>
@@ -223,9 +262,19 @@
                 </thead>
                 <tbody>
                     <tr th:each="s : ${sessions}"
-                        th:with="typeInfo=${lessonTypeMap != null ? lessonTypeMap.get(s.lessonType) : null}"
+                        th:with="typeInfo=${lessonTypeMap != null ? lessonTypeMap.get(s.lessonType) : null},
+                                 canModifySession=${!isSubstituteMode || (s.conductedByTeacher != null && s.conductedByTeacher.id == currentTeacherId)}"
                         th:classappend="${s.planned ? 'table-light' : ''}">
-                        <td class="ps-4 tabular-nums">
+                        <td class="ps-4">
+                            <input th:if="${canModifySession}"
+                                   type="checkbox"
+                                   class="form-check-input js-bulk-lesson-checkbox"
+                                   th:value="${s.id}"
+                                   th:data-planned="${s.planned}"
+                                   aria-label="Обрати групове заняття для видалення"
+                                   onchange="updateBulkDeleteState()">
+                        </td>
+                        <td class="tabular-nums">
                             <div class="fw-bold text-dark" th:text="${#temporals.format(s.lessonDate, 'dd.MM.yyyy')}"></div>
                             <div class="small text-muted" th:text="${#temporals.format(s.lessonDate, 'HH:mm')}"></div>
                         </td>
@@ -279,8 +328,7 @@
                                   th:text="${#lists.size(s.records.?[grade != null])} + ' оцінок'">0 оцінок</span>
                         </td>
                         <td class="text-end pe-4 align-middle">
-                            <div class="d-inline-flex align-items-stretch justify-content-end gap-2"
-                                 th:with="canModifySession=${!isSubstituteMode || (s.conductedByTeacher != null && s.conductedByTeacher.id == currentTeacherId)}">
+                            <div class="d-inline-flex align-items-stretch justify-content-end gap-2">
                                 <button th:if="${canModifySession}"
                                         type="button"
                                         class="btn btn-sm rounded-3 px-3 fw-semibold d-inline-flex align-items-center gap-1 text-nowrap"
@@ -313,18 +361,17 @@
                                     <span>Переглянути</span>
                                 </button>
 
-                                <form th:if="${canModifySession}"
-                                      th:action="@{/teacher/session/delete}" method="post" class="m-0 d-flex"
-                                      onsubmit="return confirm('Видалити це групове заняття та всі оцінки учнів за нього?');">
-                                    <input type="hidden" name="enrollmentId" th:value="${selectedEnrollmentId}">
-                                    <input type="hidden" name="sessionId" th:value="${s.id}">
-                                    <button type="submit"
-                                            class="btn btn-sm btn-outline-danger rounded-3 d-inline-flex align-items-center justify-content-center px-2"
-                                            style="min-width: 34px; min-height: 34px;"
-                                            title="Видалити заняття">
-                                        <i class="fas fa-trash-alt fa-xs"></i>
-                                    </button>
-                                </form>
+                                <button th:if="${canModifySession}"
+                                        type="button"
+                                        class="btn btn-sm btn-outline-danger rounded-3 d-inline-flex align-items-center justify-content-center px-2"
+                                        style="min-width: 34px; min-height: 34px;"
+                                        title="Видалити заняття"
+                                        th:data-session-id="${s.id}"
+                                        th:data-topic="${s.topic != null && !#strings.isEmpty(s.topic) ? s.topic : 'Без теми'}"
+                                        th:data-date="${#temporals.format(s.lessonDate, 'dd.MM.yyyy HH:mm')}"
+                                        onclick="confirmDeleteGroupSession(this)">
+                                    <i class="fas fa-trash-alt fa-xs"></i>
+                                </button>
                             </div>
 
                             <div th:id="'session-records-' + ${s.id}" class="d-none">
@@ -338,7 +385,7 @@
                         </td>
                     </tr>
                     <tr th:if="${#lists.isEmpty(sessions)}">
-                        <td colspan="6" class="text-center py-5 text-muted">
+                        <td colspan="7" class="text-center py-5 text-muted">
                             <i class="fas fa-users fa-2x mb-2 opacity-25"></i>
                             <div class="fw-semibold">Групових занять ще не проведено</div>
                             <div class="small">Натисніть «Провести заняття» у верхній панелі для створення відомості.</div>

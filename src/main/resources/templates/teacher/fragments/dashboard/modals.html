@@ -260,6 +260,61 @@
             </div>
         </div>
     </div>
+    <div class="modal fade" id="deleteGroupSessionModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg rounded-4">
+                <div class="modal-body p-5 text-center">
+                    <div class="mb-4">
+                        <div class="d-inline-flex align-items-center justify-content-center rounded-circle bg-danger bg-opacity-10 text-danger icon-circle-xl">
+                            <i class="fas fa-trash-alt fa-3x"></i>
+                        </div>
+                    </div>
+                    <h5 class="fw-bold text-danger mb-3">Видалити групове заняття?</h5>
+                    <p class="text-muted mb-2">
+                        Ви збираєтесь безповоротно видалити це групове заняття та всі оцінки учнів за нього.
+                    </p>
+                    <p class="small fw-semibold text-dark mb-4" id="deleteGroupSessionInfo"></p>
+                    <form id="deleteGroupSessionForm" th:action="@{/teacher/session/delete}" method="post" class="m-0">
+                        <input type="hidden" name="enrollmentId" th:value="${selectedEnrollmentId}">
+                        <input type="hidden" id="deleteGroupSessionId" name="sessionId">
+                        <div class="d-flex justify-content-center gap-2 mt-4">
+                            <button type="button" class="btn btn-light rounded-pill px-4" data-bs-dismiss="modal">Скасувати</button>
+                            <button type="submit" class="btn btn-danger rounded-pill px-4">Так, видалити</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="bulkDeleteLessonsModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg rounded-4">
+                <div class="modal-body p-5 text-center">
+                    <div class="mb-4">
+                        <div class="d-inline-flex align-items-center justify-content-center rounded-circle bg-danger bg-opacity-10 text-danger icon-circle-xl">
+                            <i class="fas fa-trash-alt fa-3x"></i>
+                        </div>
+                    </div>
+                    <h5 class="fw-bold text-danger mb-3">Масове видалення занять</h5>
+                    <p class="text-muted mb-4">
+                        Ви збираєтесь безповоротно видалити обрані заняття
+                        (<strong id="bulkDeleteCountText" class="text-dark">0</strong>)
+                        та всі пов'язані з ними оцінки. Цю дію неможливо скасувати.
+                    </p>
+                    <form id="bulkDeleteForm" th:action="@{/teacher/lessons/bulk-delete}" method="post" class="m-0">
+                        <input type="hidden" name="enrollmentId" th:value="${selectedEnrollmentId}">
+                        <input type="hidden" name="groupMode" th:value="${isGroupEnrollment}">
+                        <div id="bulkDeleteHiddenIds"></div>
+                        <div class="d-flex justify-content-center gap-2 mt-4">
+                            <button type="button" class="btn btn-light rounded-pill px-4" data-bs-dismiss="modal">Скасувати</button>
+                            <button type="button" class="btn btn-danger rounded-pill px-4" onclick="submitBulkDelete()">Так, видалити всі</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
 </th:block>
 
 </body>

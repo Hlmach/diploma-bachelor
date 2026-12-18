@@ -9,7 +9,7 @@
     <div class="tw-main">
         <th:block th:replace="~{teacher/fragments/common :: topbar(
             'Календарно-тематичне планування',
-            ${selectedEnrollment != null ? selectedEnrollment.targetDisplayName + ' — ' + selectedEnrollment.subject.name : null},
+            ${selectedEnrollment != null ? selectedEnrollment.targetDisplayName + (selectedEnrollment.subject != null ? ' — ' + selectedEnrollment.subject.name : '') : null},
             ~{::topActions}
         )}"></th:block>
 
@@ -88,14 +88,14 @@
                                           label="Класи / Групи">
                                     <option th:each="en : ${ownEnrollments.?[groupEnrollment]}"
                                             th:value="${en.id}"
-                                            th:text="${en.targetDisplayName} + ' — ' + ${en.subject.name}"
+                                            th:text="${en.targetDisplayName + (en.subject != null ? ' — ' + en.subject.name : '')}"
                                             th:selected="${en.id == selectedEnrollmentId}"></option>
                                 </optgroup>
                                 <optgroup th:if="${ownEnrollments != null && !#lists.isEmpty(ownEnrollments.?[!groupEnrollment])}"
                                           label="Індивідуальне навчання">
                                     <option th:each="en : ${ownEnrollments.?[!groupEnrollment]}"
                                             th:value="${en.id}"
-                                            th:text="${en.targetDisplayName} + ' — ' + ${en.subject.name}"
+                                            th:text="${en.targetDisplayName + (en.subject != null ? ' — ' + en.subject.name : '')}"
                                             th:selected="${en.id == selectedEnrollmentId}"></option>
                                 </optgroup>
                             </select>
@@ -189,12 +189,18 @@
                         <h5 class="fw-bold mb-0 text-dark">Зміст календарно-тематичного планування</h5>
                     </div>
 
-                    <button th:if="${planItems != null && !#lists.isEmpty(planItems)}"
-                            type="button"
-                            class="btn btn-sm btn-outline-danger rounded-pill px-3 fw-semibold"
-                            data-bs-toggle="modal" data-bs-target="#clearPlanModal">
-                        <i class="fas fa-trash-alt me-1"></i> Очистити план
-                    </button>
+                    <div th:if="${planItems != null && !#lists.isEmpty(planItems)}"
+                         class="d-flex align-items-center gap-2 flex-wrap">
+                        <a th:href="@{/teacher/curriculum/export.csv(enrollmentId=${selectedEnrollmentId}, termId=${selectedTermId})}"
+                           class="btn btn-sm btn-outline-success rounded-pill px-3 fw-semibold">
+                            <i class="fas fa-file-export me-1"></i> Експорт CSV
+                        </a>
+                        <button type="button"
+                                class="btn btn-sm btn-outline-danger rounded-pill px-3 fw-semibold"
+                                data-bs-toggle="modal" data-bs-target="#clearPlanModal">
+                            <i class="fas fa-trash-alt me-1"></i> Очистити план
+                        </button>
+                    </div>
                 </div>
 
                 <div th:if="${planItems == null || #lists.isEmpty(planItems)}" class="p-5 text-center text-muted">
@@ -225,13 +231,15 @@
                                 <th class="ktp-col-topic">Тема уроку</th>
                                 <th class="ktp-col-homework">Домашнє завдання</th>
                                 <th class="ktp-col-notes">Примітка</th>
+                                <th class="text-center ktp-col-num">Годин</th>
                                 <th class="text-end pe-4 ktp-col-actions">Дії</th>
                             </tr>
                         </thead>
                         <tbody>
                             <tr th:each="item, iter : ${planItems}"
                                 th:with="ltInfo=${lessonTypeByCode != null && item.lessonType != null ? lessonTypeByCode.get(item.lessonType) : null},
-                                         lessonNum=${item.lessonOrder != null ? item.lessonOrder : (iter.index + 1)}">
+                                         lessonNum=${item.lessonOrder != null ? item.lessonOrder : (iter.index + 1)},
+                                         lessonHours=${item.hours != null && item.hours > 0 ? item.hours : 1}">
                                 <td class="ps-4">
                                     <span class="ktp-num-badge tabular-nums" th:text="${lessonNum}">1</span>
                                 </td>
@@ -251,13 +259,17 @@
                                 <td class="text-dark fw-medium" th:text="${item.topic}">Тема уроку</td>
                                 <td class="text-secondary small" th:text="${item.homework != null && !#strings.isEmpty(item.homework) ? item.homework : '—'}">—</td>
                                 <td class="text-muted small" th:text="${item.notes != null && !#strings.isEmpty(item.notes) ? item.notes : ''}"></td>
+                                <td class="text-center tabular-nums">
+                                    <span class="badge bg-light text-dark border rounded-pill px-2 py-1 fw-semibold"
+                                          th:text="${lessonHours}">1</span>
+                                </td>
                                 <td class="text-end pe-4">
                                     <div class="d-inline-flex align-items-center gap-1">
                                         <button type="button"
                                                 class="btn btn-sm btn-outline-primary rounded-3 d-inline-flex align-items-center justify-content-center ktp-action-btn"
                                                 th:data-id="${item.id}"
                                                 th:data-lesson-order="${lessonNum}"
-                                                th:data-hours="${item.hours != null ? item.hours : 1}"
+                                                th:data-hours="${lessonHours}"
                                                 th:data-planned-date="${item.plannedDate != null ? #temporals.format(item.plannedDate, 'yyyy-MM-dd') : ''}"
                                                 th:data-lesson-type="${item.lessonType}"
                                                 th:data-topic="${item.topic}"
@@ -376,7 +388,7 @@
         <div class="modal-content">
             <div class="modal-header border-bottom px-4 py-3">
                 <h5 class="modal-title fw-bold fs-6"><i class="fas fa-pen-nib me-2 text-success"></i>Заповнити журнал темами з КТП</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрити"></button>
             </div>
             <div class="modal-body p-4">
                 <p class="small text-muted mb-3">
@@ -412,7 +424,7 @@
                 <h5 class="modal-title fw-bold fs-6" id="topicModalTitle">
                     <i class="fas fa-plus-circle me-2 text-primary"></i>Додати тему до КТП
                 </h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрити"></button>
             </div>
             <div class="modal-body p-4">
                 <form th:action="@{/teacher/curriculum/item/save}" method="post">
@@ -480,12 +492,13 @@
         <div class="modal-content">
             <div class="modal-header border-bottom px-4 py-3">
                 <h5 class="modal-title fw-bold fs-6"><i class="fas fa-file-csv me-2 text-primary"></i>Імпорт КТП з файлу CSV</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрити"></button>
             </div>
             <div class="modal-body p-4">
                 <p class="small text-muted mb-2">
-                    Завантажте файл <strong>.csv</strong> (кодування UTF-8, роздільник <code>;</code> або табуляція) зі стовпцями:
-                    <em>Номер уроку; Дата; Код виду роботи; Тема уроку; Домашнє завдання; Примітка</em>.
+                    Завантажте файл <strong>.csv</strong> (кодування UTF-8, роздільник <code>;</code>, табуляція або <code>,</code>; підтримуються лапки та багаторядкові поля) зі стовпцями:
+                    <em>Номер уроку; Дата; Код виду роботи; Тема уроку; Домашнє завдання; Примітка; Годин</em>.
+                    Колонка <em>«Годин»</em> необов’язкова (за замовчуванням — 1).
                 </p>
                 <div class="mb-3">
                     <a th:href="@{/teacher/curriculum/template.csv}" class="btn btn-sm btn-outline-secondary rounded-pill px-3 fw-semibold">
@@ -523,7 +536,7 @@
         <div class="modal-content">
             <div class="modal-header border-bottom px-4 py-3">
                 <h5 class="modal-title fw-bold fs-6"><i class="fas fa-clipboard-list me-2 text-primary"></i>Швидке додавання списком</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрити"></button>
             </div>
             <div class="modal-body p-4">
                 <p class="small text-muted mb-3">

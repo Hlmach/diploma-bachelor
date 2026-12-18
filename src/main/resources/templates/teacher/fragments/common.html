@@ -94,7 +94,8 @@
             <span th:if="${param.msg[0] == 'saved'}">Дані табеля успішно збережено.</span>
             <span th:if="${param.msg[0] == 'published'}">Обрані табелі опубліковано для учнів та батьків.</span>
             <span th:if="${param.msg[0] == 'decision_saved'}">Рішення педагогічної ради збережено.</span>
-            <span th:if="${param.msg[0] != 'synced' && param.msg[0] != 'saved' && param.msg[0] != 'published' && param.msg[0] != 'decision_saved'}">Операцію успішно виконано.</span>
+            <span th:if="${param.msg[0] == 'bulk_deleted'}">Видалено обраних занять: <strong th:text="${param.count != null ? param.count[0] : 0}">0</strong>.</span>
+            <span th:if="${param.msg[0] != 'synced' && param.msg[0] != 'saved' && param.msg[0] != 'published' && param.msg[0] != 'decision_saved' && param.msg[0] != 'bulk_deleted'}">Операцію успішно виконано.</span>
         </div>
         <button type="button" class="btn-close ms-auto" onclick="dismissFloatingAlert(this.closest('.alert-modern'))" aria-label="Закрити"></button>
     </div>

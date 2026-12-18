@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<div th:fragment="content"
+     class="modern-card p-4 mb-4 border border-danger border-opacity-25">
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3 pb-3 border-bottom">
+        <div>
+            <h5 class="fw-bold mb-1 text-danger">
+                <i class="fas fa-broom me-2"></i>Очистка журналів, КТП та оцінок перед новим навчальним роком
+            </h5>
+            <p class="text-muted small mb-0">
+                Масове незворотне видалення навчальних записів за обраний рік або по всьому закладу.
+            </p>
+        </div>
+        <span class="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25 rounded-pill px-3 py-2">
+            Незворотна операція
+        </span>
+    </div>
+
+    <div class="row g-3 mb-3">
+        <div class="col-lg-5">
+            <label class="form-label small fw-bold text-muted text-uppercase">Область очистки</label>
+            <div class="d-flex flex-column gap-2">
+                <label class="border rounded-3 p-3 bg-light d-flex align-items-start gap-2 mb-0"
+                       th:classappend="${academicYears == null || #lists.isEmpty(academicYears) ? 'opacity-50' : ''}">
+                    <input class="form-check-input mt-1" type="radio" name="resetScopeUi" id="resetScopeYear"
+                           value="YEAR"
+                           th:checked="${academicYears != null && !#lists.isEmpty(academicYears)}"
+                           th:disabled="${academicYears == null || #lists.isEmpty(academicYears)}"
+                           onchange="onResetScopeChange()">
+                    <span>
+                        <span class="fw-semibold d-block">Конкретний навчальний рік</span>
+                        <span class="small text-muted">Журнали за датами року, КТП його семестрів і річні табелі</span>
+                    </span>
+                </label>
+
+                <label class="border rounded-3 p-3 bg-light d-flex align-items-start gap-2 mb-0">
+                    <input class="form-check-input mt-1" type="radio" name="resetScopeUi" id="resetScopeAll"
+                           value="ALL"
+                           th:checked="${academicYears == null || #lists.isEmpty(academicYears)}"
+                           onchange="onResetScopeChange()">
+                    <span>
+                        <span class="fw-semibold d-block">Увесь заклад (повний скид записів)</span>
+                        <span class="small text-muted">Усі журнали, оцінки, КТП і табелі закладу незалежно від дат</span>
+                    </span>
+                </label>
+            </div>
+
+            <div class="mt-3" id="resetYearSelectWrap"
+                 th:classappend="${academicYears == null || #lists.isEmpty(academicYears) ? 'd-none' : ''}">
+                <label class="form-label small fw-bold text-muted text-uppercase">Навчальний рік для очистки</label>
+                <select id="resetYearSelect" class="form-select bg-light border-0 fw-semibold">
+                    <option th:each="ay : ${academicYears}"
+                            th:value="${ay.id}"
+                            th:selected="${activeAcademicYear != null && activeAcademicYear.id == ay.id}"
+                            th:text="${ay.name + ' (' + ay.startDate + ' - ' + ay.endDate + ')'}">
+                        2026-2027
+                    </option>
+                </select>
+            </div>
+        </div>
+
+        <div class="col-lg-4">
+            <label class="form-label small fw-bold text-muted text-uppercase">Що видалити</label>
+            <div class="d-flex flex-column gap-2">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="optClearJournals" checked>
+                    <label class="form-check-label small fw-semibold" for="optClearJournals">
+                        Журнали, теми занять, ДЗ та оцінки
+                    </label>
+                </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="optClearKtp" checked
+                           onchange="onResetKtpToggle()">
+                    <label class="form-check-label small fw-semibold" for="optClearKtp">
+                        Календарно-тематичні плани (КТП)
+                    </label>
+                </div>
+                <div class="form-check ms-4" id="optUnlinkedKtpWrap">
+                    <input class="form-check-input" type="checkbox" id="optClearUnlinkedKtp">
+                    <label class="form-check-label small text-muted" for="optClearUnlinkedKtp">
+                        Включити теми КТП без прив'язки до семестру
+                    </label>
+                </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="optClearReportCards" checked>
+                    <label class="form-check-label small fw-semibold" for="optClearReportCards">
+                        Табелі учнів (чернетки та опубліковані)
+                    </label>
+                </div>
+                <hr class="my-1">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="optClearSubs">
+                    <label class="form-check-label small" for="optClearSubs">
+                        Тимчасові заміни вчителів
+                    </label>
+                </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="optClearSlots">
+                    <label class="form-check-label small text-danger" for="optClearSlots">
+                        Слоти розкладу всього закладу (усі тижні)
+                    </label>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-3">
+            <div class="rounded-3 p-3 bg-success bg-opacity-10 border border-success border-opacity-25 h-100">
+                <div class="small fw-bold text-success text-uppercase mb-2">
+                    <i class="fas fa-shield-alt me-1"></i>Збережеться
+                </div>
+                <ul class="small text-dark ps-3 mb-0">
+                    <li>Облікові записи та зв'язки батьків</li>
+                    <li>Класи, групи та склад учнів</li>
+                    <li>Предмети та призначення вчителів</li>
+                    <li>Налаштовані види уроків і ваги</li>
+                    <li>Дзвінки, зміни, канікули, аудит</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+
+    <div id="resetInlineError" class="alert alert-danger small py-2 d-none mb-3"></div>
+
+    <div class="d-flex justify-content-end">
+        <button type="button" class="btn btn-danger rounded-pill px-4 fw-bold shadow-sm"
+                onclick="openAcademicResetPreview()">
+            <i class="fas fa-search me-2"></i>Переглянути обсяг і підтвердити очистку
+        </button>
+    </div>
+
+    <div class="modal fade" id="academicResetConfirmModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content border-0 shadow-lg rounded-4">
+                <form th:action="@{/admin/settings/academic-reset/execute}" method="post" id="academicResetForm">
+                    <div class="modal-header border-0 px-4 pt-4 pb-2">
+                        <div>
+                            <h5 class="modal-title fw-bold text-danger">
+                                <i class="fas fa-exclamation-triangle me-2"></i>Підтвердження очистки даних
+                            </h5>
+                            <small class="text-muted" id="resetModalSubtitle"></small>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрити"></button>
+                    </div>
+
+                    <div class="modal-body px-4 pb-3">
+                        <input type="hidden" name="scope" id="formResetScope">
+                        <input type="hidden" name="yearId" id="formResetYearId">
+                        <input type="hidden" name="clearJournalsAndGrades" id="formClearJournals">
+                        <input type="hidden" name="clearCurriculum" id="formClearKtp">
+                        <input type="hidden" name="clearUnlinkedCurriculum" id="formClearUnlinkedKtp">
+                        <input type="hidden" name="clearReportCards" id="formClearReportCards">
+                        <input type="hidden" name="clearSubstitutions" id="formClearSubs">
+                        <input type="hidden" name="clearScheduleSlots" id="formClearSlots">
+
+                        <div class="table-responsive border rounded-3 mb-3">
+                            <table class="table table-sm align-middle mb-0">
+                                <thead class="bg-light">
+                                    <tr>
+                                        <th class="ps-3">Категорія даних</th>
+                                        <th class="text-end">Буде видалено</th>
+                                        <th class="pe-3">Статус</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="resetPreviewTableBody"></tbody>
+                            </table>
+                        </div>
+
+                        <div id="resetExtraNotices" class="small text-muted mb-3"></div>
+
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold text-muted text-uppercase">
+                                    Введіть слово: <span class="text-danger">ОЧИСТИТИ</span>
+                                </label>
+                                <input type="text" name="confirmPhrase" id="resetConfirmPhrase"
+                                       class="form-control bg-light border-0 fw-bold"
+                                       autocomplete="off" oninput="updateResetSubmitState()"
+                                       placeholder="ОЧИСТИТИ">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold text-muted text-uppercase">
+                                    Пароль адміністратора
+                                </label>
+                                <input type="password" name="adminPassword" id="resetAdminPassword"
+                                       class="form-control bg-light border-0"
+                                       autocomplete="current-password" oninput="updateResetSubmitState()"
+                                       placeholder="Підтвердьте ваш пароль">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="modal-footer border-0 px-4 pb-4 pt-2">
+                        <button type="button" class="btn btn-light border rounded-pill px-4 fw-semibold"
+                                data-bs-dismiss="modal">Скасувати</button>
+                        <button type="submit" id="resetSubmitBtn"
+                                class="btn btn-danger rounded-pill px-4 fw-bold shadow-sm" disabled>
+                            <i class="fas fa-trash-alt me-2"></i>Виконати очистку
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function getSelectedResetScope() {
+            const yearRadio = document.getElementById('resetScopeYear');
+            return (yearRadio && yearRadio.checked) ? 'YEAR' : 'ALL';
+        }
+
+        function onResetScopeChange() {
+            const scope = getSelectedResetScope();
+            const yearWrap = document.getElementById('resetYearSelectWrap');
+            const unlinkedWrap = document.getElementById('optUnlinkedKtpWrap');
+            if (yearWrap) yearWrap.classList.toggle('d-none', scope !== 'YEAR');
+            if (unlinkedWrap) unlinkedWrap.classList.toggle('d-none', scope !== 'YEAR');
+        }
+
+        function onResetKtpToggle() {
+            const ktpChecked = document.getElementById('optClearKtp').checked;
+            const unlinked = document.getElementById('optClearUnlinkedKtp');
+            if (!ktpChecked) {
+                unlinked.checked = false;
+            }
+            unlinked.disabled = !ktpChecked;
+        }
+
+        function updateResetSubmitState() {
+            const phrase = (document.getElementById('resetConfirmPhrase').value || '').trim().toUpperCase();
+            const pwd = document.getElementById('resetAdminPassword').value || '';
+            document.getElementById('resetSubmitBtn').disabled = !(phrase === 'ОЧИСТИТИ' && pwd.length > 0);
+        }
+
+        function appendPreviewRow(tbody, label, countText, statusText, statusClass) {
+            const tr = document.createElement('tr');
+            const tdLabel = document.createElement('td');
+            tdLabel.className = 'ps-3 fw-semibold';
+            tdLabel.textContent = label;
+
+            const tdCount = document.createElement('td');
+            tdCount.className = 'text-end tabular-nums fw-bold';
+            tdCount.textContent = countText;
+
+            const tdStatus = document.createElement('td');
+            tdStatus.className = 'pe-3 small ' + statusClass;
+            tdStatus.textContent = statusText;
+
+            tr.appendChild(tdLabel);
+            tr.appendChild(tdCount);
+            tr.appendChild(tdStatus);
+            tbody.appendChild(tr);
+        }
+
+        async function openAcademicResetPreview() {
+            const errBox = document.getElementById('resetInlineError');
+            errBox.classList.add('d-none');
+
+            const scope = getSelectedResetScope();
+            const yearSelect = document.getElementById('resetYearSelect');
+            const yearId = (scope === 'YEAR' && yearSelect) ? yearSelect.value : '';
+
+            const opts = {
+                journals: document.getElementById('optClearJournals').checked,
+                ktp: document.getElementById('optClearKtp').checked,
+                unlinkedKtp: scope === 'YEAR' && document.getElementById('optClearUnlinkedKtp').checked,
+                reportCards: document.getElementById('optClearReportCards').checked,
+                subs: document.getElementById('optClearSubs').checked,
+                slots: document.getElementById('optClearSlots').checked
+            };
+
+            if (!opts.journals && !opts.ktp && !opts.unlinkedKtp && !opts.reportCards && !opts.subs && !opts.slots) {
+                errBox.textContent = 'Оберіть хоча б одну категорію даних для очистки.';
+                errBox.classList.remove('d-none');
+                return;
+            }
+
+            const params = new URLSearchParams({ scope: scope });
+            if (scope === 'YEAR' && yearId) {
+                params.set('yearId', yearId);
+            }
+
+            try {
+                const resp = await fetch('/admin/settings/academic-reset/preview?' + params.toString(), {
+                    credentials: 'same-origin'
+                });
+                if (!resp.ok) {
+                    const txt = await resp.text();
+                    errBox.textContent = txt || 'Не вдалося отримати зведення перед очисткою.';
+                    errBox.classList.remove('d-none');
+                    return;
+                }
+
+                const data = await resp.json();
+
+                document.getElementById('formResetScope').value = scope;
+                document.getElementById('formResetYearId').value = yearId;
+                document.getElementById('formClearJournals').value = String(opts.journals);
+                document.getElementById('formClearKtp').value = String(opts.ktp);
+                document.getElementById('formClearUnlinkedKtp').value = String(opts.unlinkedKtp);
+                document.getElementById('formClearReportCards').value = String(opts.reportCards);
+                document.getElementById('formClearSubs').value = String(opts.subs);
+                document.getElementById('formClearSlots').value = String(opts.slots);
+
+                const subtitle = document.getElementById('resetModalSubtitle');
+                subtitle.textContent = scope === 'YEAR'
+                    ? ('Навчальний рік: ' + data.yearName + ' (' + data.yearStart + ' - ' + data.yearEnd + ')')
+                    : 'Режим: повне очищення обраних категорій по всьому закладу';
+
+                const tbody = document.getElementById('resetPreviewTableBody');
+                tbody.textContent = '';
+
+                appendPreviewRow(
+                    tbody,
+                    'Заняття та оцінки / відвідуваність',
+                    opts.journals ? (data.sessionsCount + ' занять / ' + data.recordsCount + ' записів') : '0',
+                    opts.journals ? 'Видалити' : 'Пропустити',
+                    opts.journals ? 'text-danger fw-semibold' : 'text-muted'
+                );
+
+                const ktpTotal = (opts.ktp ? data.ktpCount : 0) + (opts.unlinkedKtp ? data.unlinkedKtpCount : 0);
+                appendPreviewRow(
+                    tbody,
+                    'Теми КТП',
+                    String(ktpTotal),
+                    (opts.ktp || opts.unlinkedKtp) ? 'Видалити' : 'Пропустити',
+                    (opts.ktp || opts.unlinkedKtp) ? 'text-danger fw-semibold' : 'text-muted'
+                );
+
+                appendPreviewRow(
+                    tbody,
+                    'Табелі та рядки предметів',
+                    opts.reportCards ? (data.reportCardsCount + ' табелів / ' + data.reportCardItemsCount + ' рядків') : '0',
+                    opts.reportCards ? 'Видалити' : 'Пропустити',
+                    opts.reportCards ? 'text-danger fw-semibold' : 'text-muted'
+                );
+
+                appendPreviewRow(
+                    tbody,
+                    'Тимчасові заміни вчителів',
+                    opts.subs ? String(data.substitutionsCount) : '0',
+                    opts.subs ? 'Видалити' : 'Пропустити',
+                    opts.subs ? 'text-danger fw-semibold' : 'text-muted'
+                );
+
+                appendPreviewRow(
+                    tbody,
+                    'Слоти розкладу',
+                    opts.slots ? String(data.scheduleSlotsCount) : '0',
+                    opts.slots ? 'Видалити' : 'Пропустити',
+                    opts.slots ? 'text-danger fw-semibold' : 'text-muted'
+                );
+
+                const notices = [];
+                if (scope === 'YEAR' && data.sessionsOutsideYearCount > 0) {
+                    notices.push('За межами дат цього року є ще занять: ' + data.sessionsOutsideYearCount + ' (вони залишаться в БД).');
+                }
+                if (scope === 'YEAR' && data.unlinkedKtpCount > 0 && !opts.unlinkedKtp) {
+                    notices.push('Тем КТП без прив\'язки до семестру: ' + data.unlinkedKtpCount + ' (залишаться в БД).');
+                }
+                document.getElementById('resetExtraNotices').textContent = notices.join(' ');
+
+                document.getElementById('resetConfirmPhrase').value = '';
+                document.getElementById('resetAdminPassword').value = '';
+                updateResetSubmitState();
+
+                bootstrap.Modal.getOrCreateInstance(document.getElementById('academicResetConfirmModal')).show();
+            } catch (err) {
+                errBox.textContent = 'Помилка мережі при отриманні прев\'ю очистки.';
+                errBox.classList.remove('d-none');
+            }
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', onResetScopeChange);
+        } else {
+            onResetScopeChange();
+        }
+    </script>
+</div>
+
+</body>
+</html>
